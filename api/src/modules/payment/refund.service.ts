@@ -1,0 +1,473 @@
+import type { EntityManager } from "typeorm";
+import { getDataSource } from "@/database/data-source";
+import { env } from "@/config/env";
+import { appError, Errors } from "@/lib/errors/errors";
+import { ErrorCodes } from "@/lib/errors/errorCodes";
+import { writeAuditLog } from "@/lib/audit/writeAuditLog";
+import { AuditAction, AuditCategory } from "@/lib/audit/auditActions";
+import { buildPaginationMeta } from "@/lib/http/pagination";
+import { formatGhs, pesewasToGhs, proportional, rowsOf } from "@/lib/money/money";
+import { PaystackApiError, PaystackClient, createRefund, fetchRefund } from "@/lib/paystack";
+import { adminIdsWith, dispatchAfterCommit, notify } from "@/lib/notifications/notify";
+import { NotificationType } from "@/lib/notifications/types";
+import { EmailService } from "@/lib/email/email.service";
+import { Permission } from "@/lib/auth/permissions";
+import { addWorkingDays, formatDay, workingDaysLabel } from "@/lib/time/workingDays";
+import { PlatformSettingService } from "@/modules/platform-setting/platform-setting.service";
+import type { OrderRow } from "@/modules/order/order.shared";
+import { VendorDebtService } from "@/modules/vendor/vendorDebt.service";
+
+type Initiator = "CUSTOMER" | "VENDOR" | "ADMIN" | "SYSTEM";
+export type RefundStatus = "PENDING_APPROVAL" | "REQUESTED" | "PROCESSING" | "COMPLETED" | "FAILED" | "NEEDS_ATTENTION";
+export const REFUND_STATUSES: RefundStatus[] = ["PENDING_APPROVAL", "REQUESTED", "PROCESSING", "COMPLETED", "FAILED", "NEEDS_ATTENTION"];
+
+interface RefundRow {
+  id: string; order_id: string; payment_id: string; amount_pesewas: number; reason: string; initiated_by: Initiator; initiated_by_user_id: string | null;
+  status: RefundStatus; paystack_refund_id: string | null; attempts: number; last_error: string | null;
+  due_by: Date | null; approved_by_user_id: string | null; approved_at: Date | null; alerts_sent_at: Date | null; last_reminded_at: Date | null;
+  completed_at: Date | null; created_at: Date;
+}
+interface PayRef {
+  id: string; reference: string; status: string; amount_pesewas: number; commission_pesewas: number; recovery_pesewas: number;
+  payer_user_id: string | null; payer_phone: string | null; payer_email?: string | null; payer_name?: string | null; payer_kind: string; is_duplicate: boolean;
+}
+/** What create() hands back: the row plus the promise made to the payer, so callers can repeat it in their own messages. */
+export type CreatedRefund = RefundRow & { workingDays: number; dueBy: Date; requiresApproval: boolean };
+
+const BACKOFF_MINUTES = [1, 5, 15, 60, 180, 720];
+/** Open = still owed to the payer. */
+const OPEN = `('PENDING_APPROVAL','REQUESTED','PROCESSING','FAILED','NEEDS_ATTENTION')`;
+const client = () => new PaystackClient({ secretKey: env.paystackSecretKey, baseUrl: env.paystackBaseUrl });
+const adminLink = (id: string) => `${env.frontendUrl}/admin/refunds/${id}`;
+/** Guests pay with a generated address (pay+ref@guest domain): never e-mail those. */
+const realEmail = (e: string | null | undefined) => (e && !e.toLowerCase().endsWith(`@${env.paymentGuestEmailDomain}`) ? e : null);
+
+export const refundDto = (r: RefundRow & { order_code?: string; reference?: string; vendor_name?: string }, audience: "admin" | "customer" = "admin") => {
+  const open = r.status !== "COMPLETED";
+  const base = {
+    id: r.id, orderId: r.order_id, orderCode: r.order_code ?? null, amountGhs: pesewasToGhs(r.amount_pesewas), reason: r.reason, status: r.status,
+    dueBy: r.due_by, overdue: open && !!r.due_by && new Date(r.due_by) < new Date(), completedAt: r.completed_at, createdAt: r.created_at,
+  };
+  if (audience === "customer") return base;
+  return {
+    ...base, paymentReference: r.reference ?? null, vendorName: r.vendor_name ?? null, initiatedBy: r.initiated_by, attempts: r.attempts, lastError: r.last_error,
+    approvedAt: r.approved_at, approvedByUserId: r.approved_by_user_id,
+  };
+};
+
+async function adminEmails(m: EntityManager, ids: string[]): Promise<string[]> {
+  if (!ids.length) return [];
+  const rows = (await m.query(`SELECT email FROM users WHERE id = ANY($1::uuid[]) AND email IS NOT NULL`, [ids])) as { email: string }[];
+  return [...new Set(rows.map((r) => r.email))];
+}
+const refundAdmins = (m: EntityManager) => adminIdsWith(m, [Permission.PAYMENTS_MANAGE]);
+const sendAll = async (to: string[], p: Parameters<typeof EmailService.sendNotice>[1]) => { for (const e of to) await EmailService.sendNotice(e, p); };
+
+/**
+ * Refunds go back to the payer's original payment method through Paystack (never as ChooLink credit, because the payer may be a guest).
+ *
+ * Life: PENDING_APPROVAL (recorded; the platform team must approve) -> REQUESTED (approved, being sent) -> PROCESSING (Paystack accepted it)
+ *       -> COMPLETED (refund.processed). Sending problems end in NEEDS_ATTENTION; an administrator retries or records a manual refund.
+ *       With refunds.require_approval = false the first step is skipped.
+ *
+ * Who is told what, every time a refund is created (order rejected by the vendor, not accepted in time, cancelled, extra payment...):
+ *  - administrators with PAYMENTS_MANAGE (super administrators included): in-app "needs attention" alert + push + e-mail with a link;
+ *  - the payer (registered or guest): in-app + push when registered, SMS to the phone they paid with, e-mail when they gave a real one,
+ *    saying why, how much, and that the ChooLink team will refund it within refunds.working_days working days (the date is stored as due_by).
+ * Every day, administrators get one reminder listing refunds due within a day or already late; failed refunds alert them at once.
+ *
+ * Money: Paystack takes refunds out of ChooLink's balance, while the vendor's share was settled to the vendor. So for a refund of R out
+ * of a payment of T the ledger records REFUND R, COMMISSION_REVERSED (ChooLink's part) and VENDOR_RECOVERY_DUE (the vendor's part, plus
+ * any earlier debt this payment had paid off). What the vendor owes is taken back automatically from its next payments.
+ */
+export const RefundService = {
+  /**
+   * Records a refund INSIDE the caller's transaction (the payment row is locked) and queues the in-app/push/SMS messages with it.
+   * After commit the caller MUST call afterCreate(id) (e-mails, and the Paystack call when approval is not required); the cron job
+   * catches up if that never happens.
+   * skipPayerNotice: the caller tells the payer itself in the same words (the customer paid for their own order and gets the
+   * "order rejected" message, which already carries the refund promise), so the payer is not messaged twice.
+   */
+  async create(m: EntityManager, input: { order: OrderRow; payment?: PayRef; amount?: number; reason: string; initiatedBy: Initiator; userId: string | null; markOrder?: boolean; skipPayerNotice?: boolean }): Promise<CreatedRefund> {
+    const payment = input.payment ?? rowsOf<PayRef>(await m.query(
+      `SELECT * FROM payments WHERE order_id = $1 AND status = 'PAID' AND NOT is_duplicate FOR UPDATE`, [input.order.id]))[0];
+    if (!payment || payment.status !== "PAID") throw appError(ErrorCodes.REFUND_NOT_ALLOWED, "There is no completed payment to refund on this order.", 409, "refund_not_allowed");
+    const already = rowsOf<{ s: string }>(await m.query(
+      `SELECT COALESCE(sum(amount_pesewas), 0)::text AS s FROM refunds WHERE payment_id = $1 AND status <> 'FAILED'`, [payment.id]))[0].s;
+    const left = payment.amount_pesewas - Number(already);
+    const amount = input.amount ?? left;
+    if (amount <= 0 || amount > left) throw appError(ErrorCodes.REFUND_NOT_ALLOWED, `At most ${formatGhs(Math.max(0, left))} can still be refunded on this payment.`, 409, "refund_not_allowed");
+
+    const workingDays = await PlatformSettingService.value("refunds.working_days", m);
+    const requiresApproval = await PlatformSettingService.value("refunds.require_approval", m);
+    const dueBy = addWorkingDays(new Date(), workingDays);
+    const r = rowsOf<RefundRow>(await m.query(
+      `INSERT INTO refunds (order_id, payment_id, amount_pesewas, reason, initiated_by, initiated_by_user_id, status, due_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+      [input.order.id, payment.id, amount, input.reason.slice(0, 300), input.initiatedBy, input.userId, requiresApproval ? "PENDING_APPROVAL" : "REQUESTED", dueBy]))[0];
+    if (input.markOrder !== false) await m.query(`UPDATE orders SET payment_status = 'REFUND_PENDING' WHERE id = $1`, [input.order.id]);
+    await writeAuditLog({ actorUserId: input.userId, vendorId: input.order.vendor_id, category: AuditCategory.PAYMENT, action: AuditAction.REFUND_CREATED, entityType: "refunds", entityId: r.id,
+      summary: `Refund of ${formatGhs(amount)} for order ${input.order.code}: ${input.reason}`, newValues: { amount, initiatedBy: input.initiatedBy, status: r.status, dueBy } }, m);
+
+    // Platform team: "needs attention".
+    const when = `${workingDaysLabel(workingDays)} (by ${formatDay(dueBy)})`;
+    await notify(m, { type: NotificationType.ADMIN_ALERT, userIds: await refundAdmins(m),
+      title: requiresApproval ? `Refund to approve: ${formatGhs(amount)}` : `Refund started: ${formatGhs(amount)}`,
+      body: `Order ${input.order.code} (${input.order.vendor_name}): ${input.reason}. ${requiresApproval ? "Approve it so the money goes back" : "It is being sent automatically"}; the payer was promised ${when}.`,
+      url: `/admin/refunds/${r.id}`, dedupeKey: `refund-new:${r.id}`, data: { refundId: r.id, orderId: input.order.id, needsAttention: requiresApproval }, push: { urgency: "high" } });
+
+    // The person who paid. When the caller already told the customer (who paid themselves), only an SMS to a different phone is added.
+    const smsTo = payment.payer_phone && !(input.skipPayerNotice && payment.payer_phone === input.order.recipient_phone) ? payment.payer_phone : null;
+    const inAppTo = payment.payer_user_id && !input.skipPayerNotice ? [payment.payer_user_id] : [];
+    if (inAppTo.length || smsTo) {
+      const body = `Order ${input.order.code}: ${input.reason}. The ChooLink team will refund your ${formatGhs(amount)} to the account you paid with within ${when}.`;
+      const sms = `ChooLink: order ${input.order.code} ${smsReason(input.reason)}. Your ${formatGhs(amount)} will be refunded to the account you paid with within ${when}.`;
+      await notify(m, { type: NotificationType.REFUND_UPDATE, userIds: inAppTo, title: "Your money will be refunded", body,
+        url: payment.payer_user_id && payment.payer_user_id === input.order.customer_user_id ? `/orders/${input.order.id}` : `/payments/${payment.reference}`,
+        dedupeKey: `refund-created:${r.id}`, data: { refundId: r.id, dueBy }, sms: smsTo ? { to: [smsTo], orderId: input.order.id, body: sms } : undefined });
+    }
+    return { ...r, workingDays, dueBy, requiresApproval };
+  },
+
+  /** E-mail every administrator who manages payments (for money problems outside a refund row). Never throws. */
+  async emailAdmins(p: Parameters<typeof EmailService.sendNotice>[1]) {
+    try {
+      const db = await getDataSource();
+      await sendAll(await adminEmails(db.manager, await refundAdmins(db.manager)), { footer: "You get this because you manage payments on ChooLink.", ...p });
+    } catch (e) { console.error("admin e-mail failed", e instanceof Error ? e.message : e); }
+  },
+
+  /** Wording callers use in their own messages: " Your GH₵25.00 will be refunded ... within 3 working days (by Wednesday 2 December)." */
+  promise(r: CreatedRefund, whose: "yours" | "payer" = "yours") {
+    const when = `within ${workingDaysLabel(r.workingDays)} (by ${formatDay(r.dueBy)})`;
+    return whose === "yours"
+      ? ` The ChooLink team will refund your ${formatGhs(r.amount_pesewas)} to the account you paid with ${when}.`
+      : ` The ${formatGhs(r.amount_pesewas)} that was paid will be refunded to the person who paid ${when}.`;
+  },
+
+  /** After the creating transaction committed: e-mails, then (when no approval is needed) the Paystack call. Never throws. */
+  async afterCreate(refundId: string | null | undefined): Promise<void> {
+    if (!refundId) return;
+    try {
+      await this.sendAlerts(refundId);
+      const db = await getDataSource();
+      const s = rowsOf<{ status: string }>(await db.query(`SELECT status FROM refunds WHERE id = $1`, [refundId]))[0];
+      if (s?.status === "REQUESTED") await this.process(refundId);
+    } catch (e) {
+      console.error("refund follow-up failed", e instanceof Error ? e.message : e);
+    }
+  },
+
+  /** E-mails for a new refund (administrators and payer). Claimed first, so they go out once even if two workers race. */
+  async sendAlerts(refundId: string): Promise<boolean> {
+    const db = await getDataSource();
+    const r = rowsOf<RefundRow & { code: string; vendor_name: string; payer_email: string; payer_user_id: string | null; customer_user_id: string; payer_name: string | null }>(await db.query(
+      `UPDATE refunds r SET alerts_sent_at = now() FROM orders o, vendors v, payments p
+        WHERE r.id = $1 AND r.alerts_sent_at IS NULL AND o.id = r.order_id AND v.id = o.vendor_id AND p.id = r.payment_id
+       RETURNING r.*, o.code, o.customer_user_id, v.name AS vendor_name, p.payer_email, p.payer_user_id, p.payer_name`, [refundId]))[0];
+    if (!r) return false;
+    const due = r.due_by ? formatDay(new Date(r.due_by)) : null;
+    const pending = r.status === "PENDING_APPROVAL";
+    const admins = await adminEmails(db.manager, await refundAdmins(db.manager));
+    await sendAll(admins, {
+      subject: `${env.appName}: ${pending ? "refund to approve" : "refund started"}, ${formatGhs(r.amount_pesewas)} for order ${r.code}`,
+      title: pending ? "A refund needs your approval" : "A refund was started",
+      intro: `Order ${r.code} from ${r.vendor_name}: ${r.reason}. Amount: ${formatGhs(r.amount_pesewas)}.${due ? ` The payer was told to expect it by ${due}.` : ""} ${pending ? "Open the refund to approve it, or record it if you paid it back another way." : "It is being sent back through Paystack; you will be told if it fails."}`,
+      actionLabel: "Open the refund", actionUrl: adminLink(r.id),
+      footer: "You get this because you manage payments on ChooLink.",
+    });
+    const payerEmail = realEmail(r.payer_email);
+    if (payerEmail) {
+      await EmailService.sendNotice(payerEmail, {
+        subject: `${env.appName}: your ${formatGhs(r.amount_pesewas)} for order ${r.code} will be refunded`,
+        title: "Your money will be refunded",
+        intro: `${r.payer_name ? `Hi ${r.payer_name}, o` : "O"}rder ${r.code} from ${r.vendor_name} did not go ahead: ${r.reason}. The ChooLink team will refund ${formatGhs(r.amount_pesewas)} to the account or Mobile Money wallet you paid with${due ? ` by ${due}` : ""}. Your bank or network may take a little longer to show it.`,
+        footer: "You do not need to do anything. Reply to this e-mail or contact ChooLink support if you have a question.",
+      });
+    }
+    return true;
+  },
+
+  /** Administrator: let the money go back. PENDING_APPROVAL -> REQUESTED, then sent to Paystack straight away. */
+  async approve(refundId: string, userId: string) {
+    const db = await getDataSource();
+    const r = rowsOf<RefundRow & { code: string }>(await db.query(
+      `UPDATE refunds r SET status = 'REQUESTED', approved_by_user_id = $2, approved_at = now(), next_attempt_at = now(), last_error = NULL
+         FROM orders o WHERE r.id = $1 AND o.id = r.order_id AND r.status = 'PENDING_APPROVAL' RETURNING r.*, o.code`, [refundId, userId]))[0];
+    if (!r) {
+      const exists = rowsOf<{ status: string }>(await db.query(`SELECT status FROM refunds WHERE id = $1`, [refundId]))[0];
+      if (!exists) throw Errors.notFound("Refund");
+      throw Errors.invalidState(`This refund is already ${exists.status.toLowerCase().replace(/_/g, " ")}; only a refund waiting for approval can be approved.`);
+    }
+    await writeAuditLog({ actorUserId: userId, category: AuditCategory.PAYMENT, action: AuditAction.REFUND_APPROVED, entityType: "refunds", entityId: r.id,
+      summary: `Refund of ${formatGhs(r.amount_pesewas)} for ${r.code} approved`, oldValues: { status: "PENDING_APPROVAL" }, newValues: { status: "REQUESTED" } });
+    await this.process(r.id);
+    return this.get(r.id);
+  },
+
+  /** Sends a REQUESTED refund to Paystack. Safe to call repeatedly and concurrently (the row is claimed first). */
+  async process(refundId: string): Promise<void> {
+    if (!env.paystackSecretKey) return;
+    const db = await getDataSource();
+    const claimed = rowsOf<RefundRow & { reference: string }>(await db.query(
+      `UPDATE refunds r SET attempts = attempts + 1, next_attempt_at = now() + interval '10 minutes'
+         FROM payments p WHERE r.id = $1 AND p.id = r.payment_id AND r.status = 'REQUESTED' AND r.next_attempt_at <= now()
+       RETURNING r.*, p.reference`, [refundId]))[0];
+    if (!claimed) return;
+    try {
+      const res = await createRefund(client(), { transaction: claimed.reference, amount: claimed.amount_pesewas, currency: "GHS",
+        customer_note: claimed.reason.slice(0, 100), merchant_note: `ChooLink refund ${claimed.id}` });
+      await db.query(`UPDATE refunds SET status = 'PROCESSING', paystack_refund_id = $2, last_error = NULL, next_attempt_at = now() + interval '30 minutes' WHERE id = $1`, [claimed.id, res.id]);
+      if (res.status === "processed") await this.complete(claimed.id);
+      await writeAuditLog({ category: AuditCategory.PAYMENT, action: AuditAction.REFUND_RETRIED, entityType: "refunds", entityId: claimed.id, summary: `Refund sent to Paystack (attempt ${claimed.attempts})` });
+    } catch (err) {
+      const msg = (err instanceof Error ? err.message : "Refund failed").slice(0, 300);
+      const permanent = err instanceof PaystackApiError && err.statusCode !== null && err.statusCode >= 400 && err.statusCode < 500 && err.statusCode !== 429;
+      const giveUp = permanent || claimed.attempts >= BACKOFF_MINUTES.length;
+      if (giveUp) await this.markNeedsAttention(claimed.id, msg);
+      else await db.query(`UPDATE refunds SET last_error = $2, next_attempt_at = now() + make_interval(mins => $3) WHERE id = $1`, [claimed.id, msg, BACKOFF_MINUTES[claimed.attempts - 1]]);
+    }
+  },
+
+  /** The money is back with the payer: ledger entries, order and contribution states, notifications. Runs once per refund. */
+  async complete(refundId: string): Promise<void> {
+    const db = await getDataSource();
+    await db.transaction(async (m) => {
+      const r = rowsOf<RefundRow>(await m.query(`SELECT * FROM refunds WHERE id = $1 FOR UPDATE`, [refundId]))[0];
+      if (!r || r.status === "COMPLETED") return;
+      const p = rowsOf<PayRef & { order_id: string }>(await m.query(`SELECT * FROM payments WHERE id = $1`, [r.payment_id]))[0];
+      const o = rowsOf<{ id: string; code: string; vendor_id: string; customer_user_id: string; status: string }>(await m.query(`SELECT id, code, vendor_id, customer_user_id, status FROM orders WHERE id = $1 FOR UPDATE`, [r.order_id]))[0];
+      await m.query(`UPDATE refunds SET status = 'COMPLETED', completed_at = now(), last_error = NULL WHERE id = $1`, [r.id]);
+      const commissionPart = proportional(p.commission_pesewas, r.amount_pesewas, p.amount_pesewas);
+      const recoveryPart = proportional(p.recovery_pesewas, r.amount_pesewas, p.amount_pesewas);
+      const vendorPart = r.amount_pesewas - commissionPart - recoveryPart;
+      const entry = (type: string, amount: number, note?: string) => amount > 0 || type === "REFUND"
+        ? m.query(`INSERT INTO ledger_entries (entry_type, vendor_id, order_id, payment_id, refund_id, amount_pesewas, note) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`,
+          [type, o.vendor_id, o.id, p.id, r.id, amount, note ?? null]) : Promise.resolve();
+      await entry("REFUND", r.amount_pesewas);
+      await entry("COMMISSION_REVERSED", commissionPart);
+      await entry("VENDOR_RECOVERY_DUE", vendorPart + recoveryPart, "Vendor share of a refund, already settled to the vendor; taken back from future payments");
+      // The vendor is told what will be taken from their next payments; a store owing too much (or for too long) stops taking orders.
+      await VendorDebtService.onRefundCharged(m, { vendorId: o.vendor_id, orderCode: o.code, refundId: r.id, charged: vendorPart + recoveryPart });
+      if (!p.is_duplicate) {
+        const totals = rowsOf<{ refunded: string }>(await m.query(`SELECT COALESCE(sum(amount_pesewas), 0)::text AS refunded FROM refunds WHERE payment_id = $1 AND status = 'COMPLETED'`, [p.id]))[0];
+        await m.query(`UPDATE orders SET payment_status = $2 WHERE id = $1`, [o.id, Number(totals.refunded) >= p.amount_pesewas ? "REFUNDED" : "PARTIALLY_REFUNDED"]);
+        await m.query(`UPDATE contributions SET status = 'REFUNDED' WHERE payment_id = $1`, [p.id]);
+      }
+      await writeAuditLog({ vendorId: o.vendor_id, category: AuditCategory.PAYMENT, action: AuditAction.REFUND_COMPLETED, entityType: "refunds", entityId: r.id, summary: `Refund of ${formatGhs(r.amount_pesewas)} completed for ${o.code}` }, m);
+      const done = `${formatGhs(r.amount_pesewas)} for order ${o.code} has been refunded to the account you paid with. Your bank or Mobile Money provider may take a few days to show it.`;
+      await notify(m, { type: NotificationType.REFUND_UPDATE, userIds: p.payer_user_id ? [p.payer_user_id] : [], title: "Refund completed", body: done,
+        url: p.payer_user_id === o.customer_user_id ? `/orders/${o.id}` : `/payments/${p.reference}`, dedupeKey: `refund-done:${r.id}`,
+        sms: p.payer_phone ? { to: [p.payer_phone], orderId: o.id, body: `ChooLink: your ${formatGhs(r.amount_pesewas)} for order ${o.code} has been refunded to the account you paid with.` } : undefined });
+    });
+    dispatchAfterCommit();
+  },
+
+  /** Sending failed for good (or Paystack reported a failure): administrators are alerted at once, in the app, by push and by e-mail. */
+  async markNeedsAttention(refundId: string, error: string) {
+    const db = await getDataSource();
+    let alert: { id: string; code: string; amount: number } | null = null;
+    let adminIds: string[] = [];
+    await db.transaction(async (m) => {
+      const r = rowsOf<RefundRow & { code: string }>(await m.query(
+        `UPDATE refunds r SET status = 'NEEDS_ATTENTION', last_error = $2 FROM orders o WHERE r.id = $1 AND o.id = r.order_id AND r.status IN ('REQUESTED','PROCESSING','FAILED') RETURNING r.*, o.code`, [refundId, error.slice(0, 300)]))[0];
+      if (!r) return;
+      await writeAuditLog({ category: AuditCategory.PAYMENT, action: AuditAction.REFUND_FAILED, entityType: "refunds", entityId: r.id, summary: `Refund for ${r.code} needs attention: ${error}` }, m);
+      adminIds = await refundAdmins(m);
+      await notify(m, { type: NotificationType.ADMIN_ALERT, userIds: adminIds, title: "A refund needs attention",
+        body: `The ${formatGhs(r.amount_pesewas)} refund for order ${r.code} could not be completed: ${error}`, url: `/admin/refunds/${r.id}`,
+        dedupeKey: `refund-attn:${r.id}:${r.attempts}`, data: { refundId: r.id, needsAttention: true }, push: { urgency: "high" } });
+      alert = { id: r.id, code: r.code, amount: r.amount_pesewas };
+    });
+    dispatchAfterCommit();
+    const a = alert as { id: string; code: string; amount: number } | null;
+    if (a) {
+      await sendAll(await adminEmails(db.manager, adminIds), {
+        subject: `${env.appName}: refund failed for order ${a.code}`, title: "A refund needs attention",
+        intro: `The ${formatGhs(a.amount)} refund for order ${a.code} could not be sent back through Paystack: ${error}. Check the Paystack balance, then retry it, or record it if you paid it back another way.`,
+        actionLabel: "Open the refund", actionUrl: adminLink(a.id), footer: "You get this because you manage payments on ChooLink.",
+      });
+    }
+  },
+
+  /** Webhook: refund.processed / refund.failed / refund.pending. Matched by Paystack refund id, then by transaction reference. */
+  async onWebhook(event: string, data: Record<string, unknown>) {
+    const db = await getDataSource();
+    const prId = data.id ?? (data as { refund_id?: unknown }).refund_id;
+    const txRef = typeof data.transaction_reference === "string" ? data.transaction_reference
+      : typeof (data.transaction as { reference?: unknown } | undefined)?.reference === "string" ? (data.transaction as { reference: string }).reference : null;
+    const r = rowsOf<{ id: string }>(await db.query(
+      `SELECT r.id FROM refunds r JOIN payments p ON p.id = r.payment_id
+        WHERE (r.paystack_refund_id::text = $1::text) OR ($2::text IS NOT NULL AND p.reference = $2 AND r.status = 'PROCESSING')
+        ORDER BY (r.paystack_refund_id::text = $1::text) DESC, r.created_at LIMIT 1`, [prId === undefined || prId === null ? null : String(prId), txRef]))[0];
+    if (!r) return;
+    if (event === "refund.processed") await this.complete(r.id);
+    else if (event === "refund.failed") await this.markNeedsAttention(r.id, "Paystack reported the refund as failed");
+  },
+
+  /**
+   * Cron: e-mails that were missed, the daily reminder, then (with Paystack configured) send approved refunds and poll ones Paystack
+   * has been processing for a while. Refunds waiting for approval are never sent from here.
+   */
+  async runDue(): Promise<{ alerted: number; reminded: number; sent: number; polled: number; completed: number }> {
+    const db = await getDataSource();
+    const missed = (await db.query(`SELECT id FROM refunds WHERE alerts_sent_at IS NULL AND created_at < now() - interval '2 minutes' ORDER BY created_at LIMIT 30`)) as { id: string }[];
+    let alerted = 0;
+    for (const r of missed) if (await this.sendAlerts(r.id).catch((e) => { console.error("refund alert failed", e instanceof Error ? e.message : e); return false; })) alerted += 1;
+    const reminded = await this.remindDue().catch((e) => { console.error("refund reminder failed", e instanceof Error ? e.message : e); return 0; });
+
+    if (!env.paystackSecretKey) return { alerted, reminded, sent: 0, polled: 0, completed: 0 };
+    const due = (await db.query(`SELECT id FROM refunds WHERE status = 'REQUESTED' AND next_attempt_at <= now() ORDER BY created_at LIMIT 30`)) as { id: string }[];
+    for (const r of due) await this.process(r.id).catch((e) => console.error("refund process failed", e instanceof Error ? e.message : e));
+    const processing = (await db.query(
+      `SELECT id, paystack_refund_id FROM refunds WHERE status = 'PROCESSING' AND paystack_refund_id IS NOT NULL AND next_attempt_at <= now() ORDER BY created_at LIMIT 30`)) as { id: string; paystack_refund_id: string }[];
+    let completed = 0;
+    for (const r of processing) {
+      try {
+        const res = await fetchRefund(client(), r.paystack_refund_id);
+        if (res.status === "processed") { await this.complete(r.id); completed += 1; }
+        else if (res.status === "failed") await this.markNeedsAttention(r.id, "Paystack reported the refund as failed");
+        else await db.query(`UPDATE refunds SET next_attempt_at = now() + interval '1 hour' WHERE id = $1`, [r.id]);
+      } catch (e) { console.error("refund poll failed", e instanceof Error ? e.message : e); }
+    }
+    return { alerted, reminded, sent: due.length, polled: processing.length, completed };
+  },
+
+  /**
+   * One reminder (in-app + push + e-mail) to the platform team listing open refunds that are due within a day or already late, at most
+   * once a day per refund. Rows are claimed with SKIP LOCKED so two cron runs never remind twice.
+   */
+  async remindDue(): Promise<number> {
+    const db = await getDataSource();
+    let rows: { id: string; code: string; amount_pesewas: number; status: string; due_by: Date }[] = [];
+    let adminIds: string[] = [];
+    await db.transaction(async (m) => {
+      rows = rowsOf<{ id: string; code: string; amount_pesewas: number; status: string; due_by: Date }>(await m.query(
+        `WITH due AS (
+           SELECT r.id FROM refunds r
+            WHERE r.status IN ${OPEN} AND r.due_by IS NOT NULL AND r.due_by < now() + interval '1 day'
+              AND (r.last_reminded_at IS NULL OR r.last_reminded_at < now() - interval '20 hours')
+            ORDER BY r.due_by LIMIT 100 FOR UPDATE SKIP LOCKED)
+         UPDATE refunds r SET last_reminded_at = now() FROM due, orders o WHERE r.id = due.id AND o.id = r.order_id
+         RETURNING r.id, o.code, r.amount_pesewas, r.status, r.due_by`));
+      if (!rows.length) return;
+      rows.sort((a, b) => new Date(a.due_by).getTime() - new Date(b.due_by).getTime());
+      const late = rows.filter((r) => new Date(r.due_by) < new Date()).length;
+      const total = rows.reduce((s, r) => s + r.amount_pesewas, 0);
+      adminIds = await refundAdmins(m);
+      await notify(m, { type: NotificationType.ADMIN_ALERT, userIds: adminIds,
+        title: late ? `${late} refund${late === 1 ? " is" : "s are"} late` : `${rows.length} refund${rows.length === 1 ? "" : "s"} due soon`,
+        body: `${rows.length} refund${rows.length === 1 ? "" : "s"} (${formatGhs(total)}) ${late ? `include${rows.length === 1 ? "s" : ""} ${late} past the date payers were promised` : "are due within a day"}. Oldest: order ${rows[0].code}.`,
+        url: "/admin/refunds?open=true", dedupeKey: `refund-reminder:${new Date().toISOString().slice(0, 13)}`, data: { needsAttention: true, refundIds: rows.map((r) => r.id) }, push: { urgency: "high" } });
+    });
+    if (!rows.length) return 0;
+    dispatchAfterCommit();
+    const lines = rows.slice(0, 20).map((r) => `${r.code}: ${formatGhs(r.amount_pesewas)}, ${r.status.toLowerCase().replace(/_/g, " ")}, due ${formatDay(new Date(r.due_by))}`);
+    await sendAll(await adminEmails(db.manager, adminIds), {
+      subject: `${env.appName}: ${rows.length} refund${rows.length === 1 ? "" : "s"} due or late`, title: "Refunds waiting for the platform team",
+      intro: `These refunds are due within a day or already past the date payers were promised. ${lines.join("; ")}${rows.length > 20 ? `; and ${rows.length - 20} more` : ""}.`,
+      actionLabel: "Open refunds", actionUrl: `${env.frontendUrl}/admin/refunds?open=true`, footer: "You get this once a day while refunds are open.",
+    });
+    return rows.length;
+  },
+
+  /** Administrator: send a refund that needs attention again (for example after topping up the Paystack balance). */
+  async retry(refundId: string, userId: string) {
+    const db = await getDataSource();
+    const r = rowsOf<{ id: string }>(await db.query(
+      `UPDATE refunds SET status = 'REQUESTED', next_attempt_at = now(), last_error = NULL WHERE id = $1 AND status IN ('NEEDS_ATTENTION','FAILED') RETURNING id`, [refundId]));
+    if (!r.length) throw Errors.invalidState("Only a refund that failed or needs attention can be retried");
+    await writeAuditLog({ actorUserId: userId, category: AuditCategory.PAYMENT, action: AuditAction.REFUND_RETRIED, entityType: "refunds", entityId: refundId, summary: "Refund retried by an administrator" });
+    await this.process(refundId);
+    return this.get(refundId);
+  },
+
+  /** Administrator: the refund was paid back by hand outside Paystack (e.g. a MoMo transfer): record it as completed. */
+  async markCompletedManually(refundId: string, userId: string, note: string) {
+    const db = await getDataSource();
+    const r = rowsOf<{ id: string }>(await db.query(
+      `UPDATE refunds SET last_error = left($2, 300), approved_by_user_id = COALESCE(approved_by_user_id, $3), approved_at = COALESCE(approved_at, now())
+        WHERE id = $1 AND status IN ('PENDING_APPROVAL','NEEDS_ATTENTION','FAILED') RETURNING id`, [refundId, `Completed manually: ${note}`, userId]));
+    if (!r.length) throw Errors.invalidState("Only a refund that is waiting for approval, failed or needs attention can be marked as done by hand");
+    await writeAuditLog({ actorUserId: userId, category: AuditCategory.PAYMENT, action: AuditAction.REFUND_COMPLETED, entityType: "refunds", entityId: refundId, summary: `Marked completed by hand: ${note}` });
+    await this.complete(refundId);
+    return this.get(refundId);
+  },
+
+  async list(q: { page: number; limit: number; skip: number; status?: string; orderId?: string; open?: boolean; overdue?: boolean; dueSoon?: boolean }) {
+    const db = await getDataSource();
+    const where: string[] = []; const args: unknown[] = [];
+    if (q.status) { args.push(q.status); where.push(`r.status = $${args.length}`); }
+    if (q.orderId) { args.push(q.orderId); where.push(`r.order_id = $${args.length}`); }
+    if (q.open || q.overdue || q.dueSoon) where.push(`r.status IN ${OPEN}`);
+    if (q.overdue) where.push(`r.due_by < now()`);
+    // Same rule as summary().dueSoon: not late yet, but due within the next 24 hours.
+    if (q.dueSoon) where.push(`r.due_by >= now() AND r.due_by < now() + interval '1 day'`);
+    const w = where.length ? `WHERE ${where.join(" AND ")}` : "";
+    const total = rowsOf<{ n: number }>(await db.query(`SELECT count(*)::int AS n FROM refunds r ${w}`, args))[0].n;
+    const rows = rowsOf<RefundRow & { order_code: string; reference: string; vendor_name: string }>(await db.query(
+      `SELECT r.*, o.code AS order_code, p.reference, v.name AS vendor_name FROM refunds r JOIN orders o ON o.id = r.order_id JOIN payments p ON p.id = r.payment_id
+         JOIN vendors v ON v.id = o.vendor_id ${w}
+        ORDER BY CASE r.status WHEN 'NEEDS_ATTENTION' THEN 0 WHEN 'FAILED' THEN 0 WHEN 'PENDING_APPROVAL' THEN 1 WHEN 'REQUESTED' THEN 2 WHEN 'PROCESSING' THEN 3 ELSE 4 END,
+                 CASE WHEN r.status <> 'COMPLETED' THEN r.due_by END NULLS LAST, r.created_at DESC
+        LIMIT $${args.length + 1} OFFSET $${args.length + 2}`, [...args, q.limit, q.skip]));
+    return { items: rows.map((r) => refundDto(r)), meta: buildPaginationMeta(total, q.page, q.limit) };
+  },
+
+  /** Counts for the admin "needs attention" badge and dashboard. */
+  async summary() {
+    const db = await getDataSource();
+    const s = rowsOf<{ pending_approval: number; needs_attention: number; in_progress: number; overdue: number; due_soon: number; attention: number; open_pesewas: string; oldest_open_at: Date | null }>(await db.query(
+      `SELECT count(*) FILTER (WHERE status = 'PENDING_APPROVAL')::int AS pending_approval,
+              count(*) FILTER (WHERE status IN ('NEEDS_ATTENTION','FAILED'))::int AS needs_attention,
+              count(*) FILTER (WHERE status IN ('REQUESTED','PROCESSING'))::int AS in_progress,
+              count(*) FILTER (WHERE due_by < now())::int AS overdue,
+              count(*) FILTER (WHERE due_by >= now() AND due_by < now() + interval '1 day')::int AS due_soon,
+              count(*) FILTER (WHERE status IN ('PENDING_APPROVAL','NEEDS_ATTENTION','FAILED') OR due_by < now())::int AS attention,
+              COALESCE(sum(amount_pesewas), 0)::text AS open_pesewas, min(created_at) AS oldest_open_at
+         FROM refunds WHERE status IN ${OPEN}`))[0];
+    return {
+      pendingApproval: s.pending_approval, needsAttention: s.needs_attention, inProgress: s.in_progress, overdue: s.overdue, dueSoon: s.due_soon,
+      attentionTotal: s.attention, openAmountGhs: pesewasToGhs(Number(s.open_pesewas)), oldestOpenAt: s.oldest_open_at,
+      workingDays: await PlatformSettingService.value("refunds.working_days"), requiresApproval: await PlatformSettingService.value("refunds.require_approval"),
+    };
+  },
+
+  /** One refund with what the platform team needs to act on it: order, vendor, payer, who approved it. */
+  async get(refundId: string) {
+    const db = await getDataSource();
+    const r = rowsOf<RefundRow & { order_code: string; reference: string; vendor_name: string; vendor_id: string; order_status: string; payment_mode: string;
+      payer_kind: string; payer_name: string | null; payer_phone: string | null; payer_email: string; payment_amount: number; channel: string | null; paid_at: Date | null;
+      approved_by_name: string | null }>(await db.query(
+      `SELECT r.*, o.code AS order_code, o.status AS order_status, o.payment_mode, v.id AS vendor_id, v.name AS vendor_name,
+              p.reference, p.payer_kind, p.payer_name, p.payer_phone, p.payer_email, p.amount_pesewas AS payment_amount, p.channel, p.paid_at,
+              NULLIF(trim(COALESCE(a.first_name, '') || ' ' || COALESCE(a.last_name, '')), '') AS approved_by_name
+         FROM refunds r JOIN orders o ON o.id = r.order_id JOIN vendors v ON v.id = o.vendor_id JOIN payments p ON p.id = r.payment_id
+         LEFT JOIN users a ON a.id = r.approved_by_user_id WHERE r.id = $1`, [refundId]))[0];
+    if (!r) throw Errors.notFound("Refund");
+    return {
+      ...refundDto(r), vendorId: r.vendor_id, orderStatus: r.order_status, paymentMode: r.payment_mode, approvedByName: r.approved_by_name,
+      payment: { reference: r.reference, amountGhs: pesewasToGhs(r.payment_amount), channel: r.channel, paidAt: r.paid_at,
+        payer: { kind: r.payer_kind, name: r.payer_name, phone: r.payer_phone, email: realEmail(r.payer_email) } },
+      canApprove: r.status === "PENDING_APPROVAL", canRetry: r.status === "NEEDS_ATTENTION" || r.status === "FAILED",
+      canRecordManual: ["PENDING_APPROVAL", "NEEDS_ATTENTION", "FAILED"].includes(r.status),
+    };
+  },
+
+  /** Refunds of one payment, payer-safe (for the public payment status page, guests included). */
+  async forPayment(paymentId: string) {
+    const db = await getDataSource();
+    return rowsOf<RefundRow>(await db.query(`SELECT * FROM refunds WHERE payment_id = $1 ORDER BY created_at`, [paymentId])).map((r) => refundDto(r, "customer"));
+  },
+
+  async forOrder(orderId: string, audience: "admin" | "customer" = "admin") {
+    const db = await getDataSource();
+    return rowsOf<RefundRow>(await db.query(`SELECT * FROM refunds WHERE order_id = $1 ORDER BY created_at`, [orderId])).map((r) => refundDto(r, audience));
+  },
+};
+
+/** "Rejected by Mama's Kitchen: out of rice" -> "could not go ahead (Rejected by Mama's Kitchen: out of rice)", kept short for SMS. */
+function smsReason(reason: string): string {
+  const r = reason.length > 70 ? `${reason.slice(0, 67)}...` : reason;
+  return `could not go ahead (${r.replace(/\.$/, "")})`;
+}

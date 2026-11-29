@@ -1,0 +1,90 @@
+import type { EmailMessage } from "./emailProvider";
+import { env } from "@/config/env";
+
+type Template = Omit<EmailMessage, "to">;
+
+// ChooLink brand: deep navy and warm gold on soft off-white.
+const NAVY = "#102D59";
+const GOLD = "#DDAF36";
+const INK = "#333333";
+const MUTED = "#667085";
+const BORDER = "#E3E8F0";
+const BACKGROUND = "#F5F7FA";
+
+/** Escapes dynamic text before inserting it into HTML. */
+export function esc(value: unknown): string {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+/** Accepts only absolute HTTP(S) URLs without credentials or control characters. */
+function safeUrl(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const candidate = value.trim();
+  if (!candidate || /[\u0000- \u007f\\]/.test(candidate)) return null;
+  try {
+    const parsed = new URL(candidate);
+    if (!["http:", "https:"].includes(parsed.protocol) || !parsed.hostname || parsed.username || parsed.password) return null;
+    return parsed.href;
+  } catch {
+    return null;
+  }
+}
+
+function wordmark(): string {
+  return `<span style="font-family:Arial,sans-serif;font-size:26px;line-height:32px;font-weight:700;color:#FFFFFF;">Choo<span style="color:${GOLD};">Link</span></span>`;
+}
+
+/** Shared ChooLink email layout: navy header with the wordmark, white card, short footer. */
+function wrap(bodyHtml: string, preheader = ""): string {
+  const support = env.supportEmail ? ` Need help? Contact ${esc(env.supportEmail)}.` : "";
+  const year = new Date().getFullYear();
+  return `<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>${esc(env.appName)}</title></head>
+<body style="margin:0;padding:0;background:${BACKGROUND};">
+<span style="display:none;max-height:0;overflow:hidden;">${esc(preheader)}</span>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${BACKGROUND};"><tr><td align="center" style="padding:24px 12px;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#FFFFFF;border:1px solid ${BORDER};border-radius:12px;overflow:hidden;">
+    <tr><td style="background:${NAVY};padding:22px 28px;">${wordmark()}</td></tr>
+    <tr><td style="padding:28px;font-family:Arial,sans-serif;color:${INK};font-size:15px;line-height:23px;">${bodyHtml}</td></tr>
+    <tr><td style="padding:16px 28px;border-top:1px solid ${BORDER};font-family:Arial,sans-serif;color:${MUTED};font-size:12px;line-height:18px;">© ${year} ${esc(env.appName)}.${support}</td></tr>
+  </table>
+</td></tr></table></body></html>`;
+}
+
+function button(label: string, url: string): string {
+  return `<p style="margin:24px 0;"><a href="${esc(url)}" style="display:inline-block;background:${GOLD};color:${NAVY};font-weight:700;text-decoration:none;padding:12px 22px;border-radius:8px;">${esc(label)}</a></p>`;
+}
+
+/** General notice: a title, a paragraph, an optional button and an optional footer line. Used for most operational emails. */
+export function noticeTemplate(p: { subject: string; title: string; intro: string; actionLabel?: string; actionUrl?: string; footer?: string }): Template {
+  const url = p.actionUrl ? safeUrl(p.actionUrl) : null;
+  const html = wrap(
+    `<h1 style="margin:0 0 12px;font-size:22px;line-height:29px;color:${NAVY};">${esc(p.title)}</h1>
+     <p style="margin:0;">${esc(p.intro)}</p>
+     ${url && p.actionLabel ? button(p.actionLabel, url) : ""}
+     ${p.footer ? `<p style="margin:16px 0 0;color:${MUTED};font-size:13px;">${esc(p.footer)}</p>` : ""}`,
+    p.intro.slice(0, 90));
+  const text = [p.title, "", p.intro, url && p.actionLabel ? `\n${p.actionLabel}: ${url}` : "", p.footer ? `\n${p.footer}` : ""].join("\n");
+  return { subject: p.subject, html, text };
+}
+
+/** Invitation for a platform administrator account: set a password through the link. */
+export function adminActivationTemplate(p: { firstName: string; activationUrl: string; expiresInHours: number }): Template {
+  return noticeTemplate({
+    subject: `Your ${env.appName} administrator account`,
+    title: `Welcome, ${p.firstName}`,
+    intro: `An administrator account was created for you on ${env.appName}. Choose your password to activate it. The link works for ${p.expiresInHours} hours and only once.`,
+    actionLabel: "Set my password",
+    actionUrl: p.activationUrl,
+    footer: "If you did not expect this email, you can ignore it.",
+  });
+}
+
+export function passwordChangedTemplate(p: { firstName: string }): Template {
+  return noticeTemplate({
+    subject: `${env.appName}: your password was changed`,
+    title: "Your password was changed",
+    intro: `Hi ${p.firstName}, the password of your ${env.appName} account was just changed and your other devices were signed out. If this was not you, reset your password now and contact support.`,
+  });
+}

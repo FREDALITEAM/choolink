@@ -1,0 +1,179 @@
+@import "tailwindcss";
+
+@theme {
+  --color-navy: #102d59;
+  --color-navy-900: #0b1f3e;
+  --color-navy-700: #1a3d72;
+  --color-navy-100: #e3e9f3;
+  --color-navy-50: #f0f4fa;
+  --color-gold: #ddaf36;
+  --color-gold-600: #c79a24;
+  --color-gold-100: #fbf1d6;
+  --color-canvas: #f5f7fa;
+  --color-ink: #333333;
+  --color-ink-muted: #5f6673;
+  --color-line: #e2e6ec;
+
+  --color-success: #1e7a46;
+  --color-success-50: #e6f4ec;
+  --color-warning: #8a5c00;
+  --color-warning-50: #fff4d6;
+  --color-danger: #b42318;
+  --color-danger-50: #fdecea;
+  --color-info: #1d5fae;
+  --color-info-50: #e8f0fb;
+
+  --font-sans: var(--font-plus-jakarta-sans), ui-sans-serif, system-ui, sans-serif;
+
+  --radius-lg: 0.625rem;
+  --radius-xl: 0.75rem;
+
+  --shadow-card: 0 1px 2px rgba(16, 45, 89, 0.06);
+  --shadow-raised: 0 8px 24px rgba(16, 45, 89, 0.12);
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
+  --animate-shimmer: shimmer 1.4s ease-in-out infinite;
+
+  --animate-fade-in: fade-in 150ms var(--ease-out);
+  --animate-fade-out: fade-out 120ms var(--ease-out) forwards;
+  --animate-pop-in: pop-in 150ms var(--ease-out);
+  --animate-sheet-up: sheet-up 240ms var(--ease-out);
+  --animate-sheet-down: sheet-down 200ms var(--ease-out) forwards;
+  --animate-sheet-right: sheet-right 240ms var(--ease-out);
+  --animate-sheet-right-out: sheet-right-out 200ms var(--ease-out) forwards;
+  --animate-lid: lid 1.2s ease-in-out infinite;
+  --animate-confirm: confirm 400ms var(--ease-out);
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes fade-out {
+    to {
+      opacity: 0;
+    }
+  }
+  @keyframes pop-in {
+    from {
+      opacity: 0;
+      transform: scale(0.96);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+  @keyframes sheet-up {
+    from {
+      transform: translateY(100%);
+    }
+    to {
+      transform: translateY(0);
+    }
+  }
+  @keyframes sheet-down {
+    to {
+      transform: translateY(100%);
+    }
+  }
+  @keyframes sheet-right {
+    from {
+      transform: translateX(100%);
+    }
+    to {
+      transform: translateX(0);
+    }
+  }
+  @keyframes sheet-right-out {
+    to {
+      transform: translateX(100%);
+    }
+  }
+  @keyframes lid {
+    0%,
+    100% {
+      transform: translateY(0);
+    }
+    40%,
+    60% {
+      transform: translateY(-5px);
+    }
+  }
+  @keyframes confirm {
+    from {
+      opacity: 0;
+      transform: scale(0.6);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+
+  @keyframes shimmer {
+    0% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.55;
+    }
+    100% {
+      opacity: 1;
+    }
+  }
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  body {
+    min-height: 100dvh;
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 22px;
+    font-weight: 400;
+  }
+
+  h1,
+  h2,
+  h3 {
+    color: var(--color-navy);
+  }
+
+  ::selection {
+    background-color: var(--color-navy-100);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-gold);
+    outline-offset: 2px;
+  }
+}
+
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

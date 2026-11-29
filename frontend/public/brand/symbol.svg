@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="ChooLink">
+  <title>ChooLink</title>
+  <rect x="1" y="1" width="62" height="62" rx="19" fill="#102D59"/>
+  <rect x="4" y="4" width="56" height="56" rx="17" fill="none" stroke="#fff" stroke-opacity=".1" stroke-width="1.5"/>
+  <circle cx="32" cy="15.5" r="3.5" fill="#DDAF36"/>
+  <path d="M32 19v3" fill="none" stroke="#DDAF36" stroke-width="3" stroke-linecap="round"/>
+  <path d="M18 35a14 14 0 0 1 28 0H18Z" fill="#DDAF36"/>
+  <path d="M22 32c2.3-5.1 6-7.5 10-7.5" fill="none" stroke="#fff" stroke-width="2.25" stroke-linecap="round"/>
+  <defs>
+    <pattern id="net" width="4" height="4" patternUnits="userSpaceOnUse">
+      <path d="M0 0 4 4M4 0 0 4" fill="none" stroke="#102D59" stroke-width=".6" opacity=".78"/>
+    </pattern>
+    <clipPath id="dome">
+      <path d="M18 35a14 14 0 0 1 28 0H18Z"/>
+    </clipPath>
+  </defs>
+  <path d="M18 35a14 14 0 0 1 28 0H18Z" fill="url(#net)" clip-path="url(#dome)"/>
+  <path d="M14 37h36M17 39h30c-2.5 3.4-7.8 5-15 5s-12.5-1.6-15-5Z" fill="#DDAF36" stroke="#DDAF36" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M25 46h14" fill="none" stroke="#DDAF36" stroke-width="2" stroke-linecap="round"/>
+</svg>

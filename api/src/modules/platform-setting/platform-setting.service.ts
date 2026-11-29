@@ -1,0 +1,127 @@
+import type { EntityManager } from "typeorm";
+import { getDataSource } from "@/database/data-source";
+import { Errors } from "@/lib/errors/errors";
+import { writeAuditLog } from "@/lib/audit/writeAuditLog";
+import { AuditAction, AuditCategory } from "@/lib/audit/auditActions";
+import type { Actor, RequestMeta } from "@/lib/auth/actor";
+
+/**
+ * Business rules the operator can change without a deployment. Every key has a default, so a fresh database works; a value is stored
+ * only after someone changes it. Values are validated here and audited. Orders keep the values that applied when they were placed
+ * (commission rate is copied onto each order), so changing a setting never rewrites history.
+ */
+type Def =
+  | { kind: "int"; default: number; min: number; max: number; description: string; public?: boolean }
+  /** A number with up to 2 decimals, typed as people say it: a percentage (10 = 10%) or an amount in cedis (2.50 = GH₵2.50). */
+  | { kind: "percent" | "ghs"; default: number; min: number; max: number; description: string; public?: boolean }
+  | { kind: "bool"; default: boolean; description: string; public?: boolean }
+  | { kind: "text"; default: string | null; max: number; description: string; public?: boolean; email?: boolean; phone?: boolean };
+
+export const SETTINGS = {
+  "commission.rate_percent": { kind: "percent", default: 10, min: 0, max: 50, description: "ChooLink commission on the food subtotal, as a percentage (10 = 10%, 7.5 = 7.5%). Delivery fees go to the vendor in full. A vendor can have its own rate; changes apply to new orders only." },
+  "commission.min_ghs": { kind: "ghs", default: 0, min: 0, max: 1000, description: "Smallest commission per order, in cedis (e.g. 1.50). Never more than the food subtotal. Use it to cover the Paystack fee on very small orders." },
+  "orders.acceptance_minutes": { kind: "int", default: 10, min: 2, max: 60, public: true, description: "Minutes a vendor has to accept a paid order. After that the order is rejected automatically and refunded." },
+  "orders.unpaid_expiry_minutes": { kind: "int", default: 30, min: 10, max: 240, description: "Minutes an order paid by the customer themselves may wait for payment before it expires." },
+  "orders.handover_max_attempts": { kind: "int", default: 3, min: 2, max: 5, description: "Wrong 2-digit collection codes (pickup orders) allowed before the handover is locked and needs an administrator. Keep it low: a 2-digit code can be guessed." },
+  "orders.max_items": { kind: "int", default: 20, min: 1, max: 50, description: "Most lines one order may have." },
+  "refunds.working_days": { kind: "int", default: 3, min: 1, max: 14, public: true, description: "Working days (Monday to Friday) the platform team promises to refund a payer in. Shown to payers when an order is rejected or cancelled after payment, and administrators are reminded about refunds close to or past this date." },
+  "refunds.require_approval": { kind: "bool", default: true, description: "When on, every refund waits for a platform administrator to approve it before the money is sent back through Paystack. When off, refunds are sent automatically (administrators are still alerted)." },
+  "vendor_debt.limit_ghs": { kind: "ghs", default: 100, min: 0, max: 10000, description: "A vendor's store stops taking new orders while it owes ChooLink at least this much after refunds (in cedis). 0 turns the limit off." },
+  "vendor_debt.repay_days": { kind: "int", default: 7, min: 1, max: 60, description: "Days a vendor has to clear money owed after a refund. Still owing after that, the store stops taking new orders until it is repaid." },
+  "vendor_debt.repay_instructions": { kind: "text", default: null, max: 300, description: "How vendors pay ChooLink back by hand, shown in their dashboard and reminders (e.g. 'Send to MTN MoMo 0240000000 (ChooLink Ltd), reference: your store name')." },
+  "pay_for_me.expiry_minutes": { kind: "int", default: 60, min: 10, max: 1440, public: true, description: "How long a Pay for Me link can be paid." },
+  "community.enabled": { kind: "bool", default: true, public: true, description: "Shows the community feed and lets customers post public meal requests." },
+  "community.expiry_hours": { kind: "int", default: 24, min: 1, max: 72, public: true, description: "How long a public community request stays open." },
+  "community.max_open_per_user": { kind: "int", default: 1, min: 1, max: 5, description: "Open public requests one person may have at a time." },
+  "community.min_account_age_hours": { kind: "int", default: 24, min: 0, max: 720, description: "How old an account must be before it can post a public request (fraud protection)." },
+  "community.report_hide_threshold": { kind: "int", default: 3, min: 1, max: 20, description: "Reports from different people that hide a request until an administrator reviews it." },
+  "community.reservation_minutes": { kind: "int", default: 15, min: 5, max: 30, description: "While someone is on the payment page for a community request, others are asked to wait this long (prevents double funding)." },
+  "marketplace.trending_min_orders": { kind: "int", default: 5, min: 1, max: 1000, description: "Paid orders in the last 48 hours the platform needs before the Trending section shows real data instead of picks by ChooLink." },
+  "support.contact_email": { kind: "text", default: null, max: 254, email: true, public: true, description: "Support email shown in the app." },
+  "support.contact_phone": { kind: "text", default: null, max: 13, phone: true, public: true, description: "Support phone shown in the app (Ghana number)." },
+  "maintenance.banner": { kind: "text", default: null, max: 300, public: true, description: "Optional banner shown at the top of the app (planned maintenance, holidays)." },
+} as const satisfies Record<string, Def>;
+
+export type SettingKey = keyof typeof SETTINGS;
+type ValueOf<K extends SettingKey> = (typeof SETTINGS)[K]["default"] extends number ? number : (typeof SETTINGS)[K]["default"] extends boolean ? boolean : string | null;
+
+const CACHE_MS = 30_000;
+let cache: { at: number; values: Map<string, unknown> } | null = null;
+
+async function loadAll(m?: EntityManager): Promise<Map<string, unknown>> {
+  if (!m && cache && Date.now() - cache.at < CACHE_MS) return cache.values;
+  const runner = m ?? (await getDataSource());
+  const rows = (await runner.query(`SELECT key, value FROM platform_settings`)) as { key: string; value: unknown }[];
+  const values = new Map(rows.map((r) => [r.key, r.value]));
+  if (!m) cache = { at: Date.now(), values };
+  return values;
+}
+
+function validate(key: SettingKey, raw: unknown): unknown {
+  const def = SETTINGS[key] as Def;
+  if (def.kind === "int") {
+    if (typeof raw !== "number" || !Number.isInteger(raw) || raw < def.min || raw > def.max) throw Errors.validation([{ field: "value", message: `${key} must be a whole number from ${def.min} to ${def.max}` }]);
+    return raw;
+  }
+  if (def.kind === "percent" || def.kind === "ghs") {
+    const unit = def.kind === "percent" ? "a percentage" : "an amount in cedis";
+    if (typeof raw !== "number" || !Number.isFinite(raw) || raw < def.min || raw > def.max || Math.abs(raw * 100 - Math.round(raw * 100)) > 1e-6)
+      throw Errors.validation([{ field: "value", message: `${key} must be ${unit} from ${def.min} to ${def.max}, with at most 2 decimals` }]);
+    return Math.round(raw * 100) / 100;
+  }
+  if (def.kind === "bool") {
+    if (typeof raw !== "boolean") throw Errors.validation([{ field: "value", message: `${key} must be true or false` }]);
+    return raw;
+  }
+  if (raw === null) return null;
+  if (typeof raw !== "string" || raw.trim().length > def.max) throw Errors.validation([{ field: "value", message: `${key} must be text of at most ${def.max} characters, or null` }]);
+  const s = raw.trim();
+  if (s === "") return null;
+  if ("email" in def && def.email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(s)) throw Errors.validation([{ field: "value", message: `${key} must be an email address` }]);
+  if ("phone" in def && def.phone && !/^\+233[235]\d{8}$/.test(s)) throw Errors.validation([{ field: "value", message: `${key} must be a Ghana number such as +233241234567` }]);
+  return s;
+}
+
+export const PlatformSettingService = {
+  /** Current value (or default). Pass `m` inside a transaction to read without the cache. */
+  async value<K extends SettingKey>(key: K, m?: EntityManager): Promise<ValueOf<K>> {
+    const all = await loadAll(m);
+    return (all.has(key) ? all.get(key) : SETTINGS[key].default) as ValueOf<K>;
+  },
+
+  async list() {
+    const all = await loadAll();
+    return (Object.keys(SETTINGS) as SettingKey[]).map((key) => {
+      const def = SETTINGS[key] as Def;
+      return { key, value: all.has(key) ? all.get(key) : def.default, default: def.default, isDefault: !all.has(key), type: def.kind, description: def.description, ...(def.kind === "int" || def.kind === "percent" || def.kind === "ghs" ? { min: def.min, max: def.max } : {}) };
+    });
+  },
+
+  /** Values the app may show before sign-in (support contacts, banner, time limits). */
+  async publicValues(): Promise<Record<string, unknown>> {
+    const all = await loadAll();
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(SETTINGS) as SettingKey[]) {
+      const def = SETTINGS[key] as Def;
+      if (def.public) out[key] = all.has(key) ? all.get(key) : def.default;
+    }
+    return out;
+  },
+
+  async update(actor: Actor, key: string, raw: unknown, meta: RequestMeta) {
+    if (!(key in SETTINGS)) throw Errors.notFound("Setting");
+    const k = key as SettingKey;
+    const value = validate(k, raw);
+    const db = await getDataSource();
+    const before = await this.value(k);
+    await db.transaction(async (m) => {
+      await m.query(
+        `INSERT INTO platform_settings (key, value, updated_by_user_id, updated_at) VALUES ($1, $2::jsonb, $3, now())
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by_user_id = EXCLUDED.updated_by_user_id, updated_at = now()`,
+        [k, JSON.stringify(value), actor.userId]);
+      await writeAuditLog({ actorUserId: actor.userId, category: AuditCategory.PLATFORM, action: AuditAction.PLATFORM_SETTING_UPDATED, entityType: "platform_setting", summary: `${k} changed`, oldValues: { [k]: before }, newValues: { [k]: value }, meta }, m);
+    });
+    cache = null;
+    return { key: k, value };
+  },
+};

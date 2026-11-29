@@ -1,0 +1,52 @@
+{
+  "name": "choolink-api",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint",
+    "typecheck": "next typegen && tsc --noEmit",
+    "typeorm": "ts-node -P tsconfig.typeorm.json -r tsconfig-paths/register ./node_modules/typeorm/cli.js -d src/database/cli-data-source.ts",
+    "db:migrate": "ts-node -P tsconfig.typeorm.json -r tsconfig-paths/register scripts/db/migrate.ts up",
+    "db:revert": "ts-node -P tsconfig.typeorm.json -r tsconfig-paths/register scripts/db/migrate.ts down",
+    "db:status": "ts-node -P tsconfig.typeorm.json -r tsconfig-paths/register scripts/db/migrate.ts status",
+    "seed": "ts-node -P tsconfig.typeorm.json -r tsconfig-paths/register scripts/seeds/run-seed.ts",
+    "seed:admin": "ts-node -P tsconfig.typeorm.json -r tsconfig-paths/register scripts/seeds/seed-admin.ts",
+    "keys:data": "ts-node -P tsconfig.typeorm.json scripts/security/generate-data-key.ts",
+    "push:keys": "ts-node -P tsconfig.typeorm.json scripts/push/generate-vapid-keys.ts",
+    "routes:generate": "node scripts/routes/generate.mjs",
+    "insomnia:generate": "node scripts/routes/insomnia.mjs"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.800.0",
+    "bcrypt": "^6.0.0",
+    "dotenv": "^18.0.9",
+    "jsonwebtoken": "^9.0.3",
+    "next": "^16.4.6",
+    "nodemailer": "^7.0.3",
+    "pg": "^8.23.1",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "reflect-metadata": "^0.2.2",
+    "sharp": "^0.34.2",
+    "typeorm": "^1.1.2",
+    "web-push": "^3.6.7"
+  },
+  "devDependencies": {
+    "@types/bcrypt": "^6.0.0",
+    "@types/jsonwebtoken": "^9.0.10",
+    "@types/node": "^20.19.43",
+    "@types/nodemailer": "^6.4.17",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@types/web-push": "^3.6.4",
+    "eslint": "^9",
+    "eslint-config-next": "16.4.3",
+    "ts-node": "^10.9.2",
+    "tsconfig-paths": "^4.2.0",
+    "typescript": "^5.9.3"
+  }
+}

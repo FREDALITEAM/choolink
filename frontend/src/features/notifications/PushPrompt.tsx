@@ -1,0 +1,123 @@
+"use client";
+
+import { useState } from "react";
+import { BellRing, X } from "lucide-react";
+import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { FormAlert } from "@/components/ui/FormAlert";
+import { IconButton } from "@/components/ui/IconButton";
+import { errorMessage } from "@/lib/api/errors";
+import { PushSetupError, enablePush } from "@/lib/pwa/push";
+import { toast } from "@/lib/toast";
+import { useLocalPush, usePushConfig, useRefreshPush } from "./push";
+
+const COPY = {
+  order: {
+    title: "Know when your food is ready",
+    body: "Get a notification when the vendor accepts, when it's ready and when it's on the way.",
+  },
+  vendor: {
+    title: "Hear about new orders on this device",
+    body: "Get a notification for every new order, even when ChooLink isn't open.",
+  },
+  account: {
+    title: "Notifications on this device",
+    body: "Order updates, Pay for Me payments and thank-yous, even when ChooLink isn't open.",
+  },
+} as const;
+
+const dismissedKey = (where: string) => `cl_push_prompt_${where}`;
+
+/**
+ * A clear card that asks for notification permission only when tapped. Hidden when the browser can't do push, when the
+ * API says push can't be delivered right now (in-app and SMS still work), when it is already on, or after "Not now".
+ */
+export function PushPrompt({ where }: { where: keyof typeof COPY }) {
+  const config = usePushConfig();
+  const local = useLocalPush();
+  const refresh = useRefreshPush();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [dismissed, setDismissed] = useState(() => {
+    try {
+      return typeof window !== "undefined" && localStorage.getItem(dismissedKey(where)) === "1";
+    } catch {
+      return false;
+    }
+  });
+
+  if (dismissed && where === "order") return null;
+  if (!local.data?.supported || !config.data?.enabled || !config.data.publicKey) return null;
+  if (local.data.subscribed && local.data.permission === "granted") return null;
+  if (local.data.permission === "denied" && where === "order") return null;
+
+  async function turnOn() {
+    if (!config.data) return;
+    setPending(true);
+    setError(null);
+    try {
+      await enablePush(config.data);
+      toast.success("Notifications are on for this device.");
+      refresh();
+    } catch (err) {
+      setError(err instanceof PushSetupError ? err.message : errorMessage(err));
+      refresh();
+    } finally {
+      setPending(false);
+    }
+  }
+
+  function notNow() {
+    try {
+      localStorage.setItem(dismissedKey(where), "1");
+    } catch {
+      // It shows again next time.
+    }
+    setDismissed(true);
+  }
+
+  return (
+    <Card className="flex items-start gap-3 p-4">
+      <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-gold-100 text-navy">
+        <BellRing size={20} strokeWidth={1.75} aria-hidden />
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
+        <p className="text-[15px] leading-5 font-bold text-navy">{COPY[where].title}</p>
+        <p className="text-[13px] leading-[18px] text-ink-muted">{COPY[where].body}</p>
+        {local.data.permission === "denied" ? (
+          <FormAlert tone="info">
+            Notifications are blocked for ChooLink in this browser. Allow them in the site settings
+            (the icon next to the address), then come back here.
+          </FormAlert>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={pending}
+              loadingLabel="Turning on…"
+              onClick={() => void turnOn()}
+            >
+              Turn on notifications
+            </Button>
+            {where === "order" ? (
+              <Button size="sm" variant="ghost" onClick={notNow}>
+                Not now
+              </Button>
+            ) : null}
+          </div>
+        )}
+        {error ? (
+          <p role="alert" className="text-[13px] font-semibold text-danger">
+            {error}
+          </p>
+        ) : null}
+      </div>
+      {where === "order" ? (
+        <IconButton label="Dismiss" size="sm" onClick={notNow}>
+          <X size={18} strokeWidth={1.75} />
+        </IconButton>
+      ) : null}
+    </Card>
+  );
+}

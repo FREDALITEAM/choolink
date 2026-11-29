@@ -1,0 +1,178 @@
+# ChooLink API endpoints
+
+Base URL: `/api/v1`. Generated from `scripts/routes/manifest.mjs`.
+
+Vendor endpoints accept `X-Vendor-Id` when the user belongs to several vendors. *owner* = vendor owner only.
+
+| Method | Path | Access | Description |
+|---|---|---|---|
+| GET | `/health` | none | Liveness and database check |
+| GET | `/config` | none | App configuration for the web app (public settings, regions, feature availability) |
+| GET | `/policies/vendor-refund` | none | Current vendor refund policy (title, summary, markdown body, version) |
+| GET | `/policies/vendor-refund/{version}` | none | An earlier version of the vendor refund policy |
+| POST | `/cron/tick` | none | Run all background jobs (Bearer CRON_SECRET) |
+| POST | `/cron/{job}` | none | Run one background job (Bearer CRON_SECRET) |
+| POST | `/webhooks/paystack` | none | Paystack webhook (signature verified) |
+| POST | `/auth/register` | none | Create a customer account (phone + password); sends an SMS code |
+| POST | `/auth/verify-phone` | none | Confirm the phone with the SMS code; signs in |
+| POST | `/auth/resend-code` | none | Send a new SMS code |
+| POST | `/auth/login` | none | Sign in with phone (customers/vendors) or email (administrators) + password |
+| POST | `/auth/refresh` | none | Exchange a refresh token for new tokens |
+| POST | `/auth/forgot-password` | none | Send a reset code by SMS |
+| POST | `/auth/reset-password` | none | Set a new password with the SMS code |
+| GET | `/auth/activation` | none | Check an administrator activation link (?token=) |
+| POST | `/auth/activation` | none | Activate an administrator account and set its password |
+| POST | `/auth/logout` | signed in | Sign out this device |
+| POST | `/auth/logout-all` | signed in | Sign out every device |
+| GET | `/auth/me` | signed in | Current user, roles, permissions and vendor memberships |
+| GET | `/auth/sessions` | signed in | Signed-in devices |
+| DELETE | `/auth/sessions/{id}` | signed in | Sign out one device |
+| POST | `/auth/change-password` | signed in | Change password (signs out other devices) |
+| PATCH | `/account/profile` | signed in | Update name, email, community display name |
+| POST | `/account/avatar` | signed in | Upload a profile photo (multipart: image). Not for vendor owners: their store logo is their profile picture |
+| DELETE | `/account/avatar` | signed in | Remove the profile photo |
+| POST | `/account/phone` | signed in | Start a phone number change (SMS code to the new number) |
+| POST | `/account/phone/confirm` | signed in | Confirm the new phone number |
+| GET | `/account/addresses` | signed in | Saved delivery addresses |
+| POST | `/account/addresses` | signed in | Save an address |
+| PATCH | `/account/addresses/{id}` | signed in | Edit an address |
+| DELETE | `/account/addresses/{id}` | signed in | Delete an address |
+| GET | `/seo/sitemap` | none | Everything indexable for sitemap.xml and landing pages: selling vendors, live meals, categories, places with food (cached 10 min) |
+| GET | `/marketplace/home` | none | Home sections: trending, popular, featured, available now, categories |
+| GET | `/marketplace/categories` | none | Food categories |
+| GET | `/marketplace/meals` | none | Search and filter meals |
+| GET | `/marketplace/meals/{id}` | optional | Meal detail with extras and vendor |
+| GET | `/marketplace/vendors` | none | Search vendors |
+| GET | `/marketplace/vendors/{slug}` | none | Vendor storefront with menu |
+| POST | `/vendor/apply` | signed in | Apply to sell on ChooLink (acceptRefundPolicy: true and refundPolicyVersion required) |
+| GET | `/vendor` | vendor member | My vendor profile, status, hours, zones, payout |
+| PATCH | `/vendor` | vendor member (owner) | Update the vendor profile |
+| POST | `/vendor/resubmit` | vendor member (owner) | Send the application back for review after changes (with acceptRefundPolicy + refundPolicyVersion when the current policy is not accepted yet) |
+| GET | `/vendor/balance` | vendor member (owner) | What the store owes ChooLink after refunds, repay-by date, pause status, how to repay, history |
+| POST | `/vendor/refund-policy/accept` | vendor member (owner) | Owner accepts the current vendor refund policy ({ acceptRefundPolicy: true, refundPolicyVersion }) |
+| PATCH | `/vendor/availability` | vendor member | Open / close / pause new orders |
+| PUT | `/vendor/hours` | vendor member (owner) | Replace opening hours |
+| POST | `/vendor/zones` | vendor member (owner) | Add a delivery zone |
+| PATCH | `/vendor/zones/{id}` | vendor member (owner) | Edit a delivery zone |
+| DELETE | `/vendor/zones/{id}` | vendor member (owner) | Remove a delivery zone |
+| POST | `/vendor/logo` | vendor member (owner) | Upload the logo (multipart: image). Also the owner's profile picture |
+| DELETE | `/vendor/logo` | vendor member (owner) | Remove the logo |
+| POST | `/vendor/cover` | vendor member (owner) | Upload the cover photo (multipart: image) |
+| DELETE | `/vendor/cover` | vendor member (owner) | Remove the cover photo |
+| GET | `/payout/banks` | signed in | Banks and Mobile Money providers for payouts (used by the vendor application too) |
+| PUT | `/vendor/payout` | vendor member (owner) | Set the payout account (creates/updates the Paystack subaccount) |
+| GET | `/vendor/staff` | vendor member (owner) | Staff members |
+| POST | `/vendor/staff` | vendor member (owner) | Add a staff member by phone |
+| DELETE | `/vendor/staff/{id}` | vendor member (owner) | Remove a staff member |
+| GET | `/vendor/analytics` | vendor member | Sales analytics (?period=today|week|month|last30, or custom with from/to) |
+| GET | `/vendor/analytics/orders.csv` | vendor member (owner) | Orders export (CSV) |
+| GET | `/vendor/meals` | vendor member | Menu |
+| POST | `/vendor/meals` | vendor member | Add a meal with extras |
+| GET | `/vendor/meals/{id}` | vendor member | Meal detail |
+| PATCH | `/vendor/meals/{id}` | vendor member | Edit a meal (extras are synced) |
+| DELETE | `/vendor/meals/{id}` | vendor member | Archive a meal |
+| POST | `/vendor/meals/{id}/restore` | vendor member | Restore an archived meal |
+| PATCH | `/vendor/meals/{id}/availability` | vendor member | Mark available / sold out |
+| PATCH | `/vendor/meals/{id}/extras/{extraId}/availability` | vendor member | Mark an extra available / sold out |
+| POST | `/vendor/meals/{id}/images` | vendor member | Add a photo (multipart: image), max 3 |
+| DELETE | `/vendor/meals/{id}/images/{imageId}` | vendor member | Remove a photo |
+| PUT | `/vendor/meals/{id}/images/order` | vendor member | Reorder photos (first = cover) |
+| GET | `/vendor/orders` | vendor member | Incoming and past orders |
+| GET | `/vendor/orders/{id}` | vendor member | Order detail |
+| POST | `/vendor/orders/{id}/accept` | vendor member | Accept a paid order |
+| POST | `/vendor/orders/{id}/reject` | vendor member | Reject a paid order (refunds the customer) |
+| POST | `/vendor/orders/{id}/cancel` | vendor member | Cancel an accepted order (refunds the customer) |
+| POST | `/vendor/orders/{id}/cancellation` | vendor member | Approve or decline a customer's cancellation request |
+| POST | `/vendor/orders/{id}/preparing` | vendor member | Mark preparing |
+| POST | `/vendor/orders/{id}/ready` | vendor member | Mark ready for pickup / dispatch |
+| POST | `/vendor/orders/{id}/dispatch` | vendor member | Send out for delivery with the delivery guy's name and phone (both get each other's details by SMS) |
+| POST | `/vendor/orders/{id}/attempt-failed` | vendor member | Record a failed delivery attempt |
+| POST | `/vendor/orders/{id}/redispatch` | vendor member | Send out again after a failed attempt |
+| POST | `/vendor/orders/{id}/complete` | vendor member | Pickup: complete with the customer's 2-digit collection code |
+| POST | `/vendor/orders/{id}/delivered` | vendor member | Delivery: mark the order delivered |
+| GET | `/delivery/{token}` | none | Delivery guy's page: buyer's name, phone and directions |
+| POST | `/delivery/{token}/delivered` | none | Delivery guy marks the order delivered |
+| POST | `/orders/quote` | signed in | Price a cart (no order is created) |
+| POST | `/orders` | signed in | Place an order (SELF, PAY_FOR_ME or COMMUNITY) |
+| GET | `/orders` | signed in | My orders |
+| GET | `/orders/{id}` | signed in | Order detail (pickup: 2-digit collection code once paid; delivery: the delivery guy's name and phone once sent out) |
+| POST | `/orders/{id}/received` | signed in | Delivery: the buyer confirms the food arrived |
+| POST | `/orders/{id}/pay` | signed in | Start Paystack payment (returns authorizationUrl) |
+| PATCH | `/orders/{id}/delivery` | signed in | Change delivery details before acceptance |
+| POST | `/orders/{id}/cancel` | signed in | Cancel (or request cancellation after acceptance) |
+| GET | `/payments/{reference}` | none | Payment result for the Paystack return page (verifies); includes payer-safe refunds[] for this payment |
+| GET | `/pay/{token}` | none | Open a Pay for Me link |
+| POST | `/pay/{token}` | optional | Pay through a Pay for Me link (guest or signed in) |
+| GET | `/community` | none | Open community meal requests |
+| GET | `/community/{id}` | none | Community request detail |
+| POST | `/community/{id}/contribute` | optional | Pay for a community request (guest or signed in) |
+| POST | `/community/{id}/report` | signed in | Report a community request |
+| POST | `/orders/{id}/thank-you` | signed in | Thank whoever paid for this order (Pay for Me / community) |
+| GET | `/community/thank-you` | signed in | Thank-you messages I received |
+| GET | `/notifications` | signed in | In-app notifications |
+| GET | `/notifications/unread-count` | signed in | Unread count |
+| POST | `/notifications/{id}/read` | signed in | Mark one read |
+| POST | `/notifications/read-all` | signed in | Mark all read |
+| GET | `/push/config` | signed in | Web push public key and status |
+| POST | `/push/subscriptions` | signed in | Register this browser for push |
+| GET | `/push/subscriptions` | signed in | My push devices |
+| DELETE | `/push/subscriptions/{id}` | signed in | Remove a push device |
+| POST | `/push/unsubscribe` | signed in | Unregister this browser (by endpoint) |
+| POST | `/push/test` | signed in | Send a test push to my devices |
+| GET | `/admin/push/health` | administrator: SETTINGS_MANAGE | Push delivery health |
+| GET | `/admin/analytics` | administrator: ANALYTICS_VIEW | Platform analytics |
+| GET | `/admin/analytics/vendors/{id}` | administrator: ANALYTICS_VIEW | One vendor's analytics |
+| GET | `/admin/reports/orders.csv` | administrator: REPORTS_EXPORT | All orders (CSV) |
+| GET | `/admin/reports/commission.csv` | administrator: REPORTS_EXPORT | Commission by vendor (CSV) |
+| GET | `/admin/vendor-balances` | administrator: PAYMENTS_VIEW | Vendors who owe after refunds: amount, since, repay-by, paused or not (?onHold=true, ?overdue=true, ?vendorId=) |
+| GET | `/admin/users` | administrator: USERS_VIEW | Accounts (?kind=customer|vendor|admin) |
+| GET | `/admin/users/{id}` | administrator: USERS_VIEW | Account detail |
+| POST | `/admin/users/{id}/deactivate` | administrator: USERS_MANAGE | Deactivate an account |
+| POST | `/admin/users/{id}/reactivate` | administrator: USERS_MANAGE | Reactivate an account |
+| GET | `/admin/roles` | administrator: STAFF_MANAGE | Administrator roles |
+| GET | `/admin/permissions` | administrator: STAFF_MANAGE | Permission catalogue |
+| POST | `/admin/admins` | administrator: STAFF_MANAGE | Invite an administrator (activation email) |
+| POST | `/admin/admins/{id}/resend-activation` | administrator: STAFF_MANAGE | Email a new activation link |
+| PUT | `/admin/admins/{id}/roles` | administrator: STAFF_MANAGE | Replace an administrator's roles |
+| GET | `/admin/vendors` | administrator: VENDORS_VIEW | Vendors and applications |
+| GET | `/admin/vendors/{id}` | administrator: VENDORS_VIEW | Vendor detail |
+| POST | `/admin/vendors/{id}/approve` | administrator: VENDORS_MANAGE | Approve (also sets up the payout subaccount) |
+| POST | `/admin/vendors/{id}/reject` | administrator: VENDORS_MANAGE | Reject an application |
+| POST | `/admin/vendors/{id}/request-changes` | administrator: VENDORS_MANAGE | Ask the applicant for changes |
+| POST | `/admin/vendors/{id}/suspend` | administrator: VENDORS_MANAGE | Suspend a vendor |
+| POST | `/admin/vendors/{id}/reactivate` | administrator: VENDORS_MANAGE | Lift a suspension |
+| POST | `/admin/vendors/{id}/payout/retry` | administrator: VENDORS_MANAGE | Retry the Paystack subaccount setup |
+| PUT | `/admin/vendors/{id}/commission` | administrator: VENDORS_MANAGE, SETTINGS_MANAGE | Vendor-specific commission (null = platform rate) |
+| POST | `/admin/vendors/{id}/recovery-payments` | administrator: PAYMENTS_MANAGE | Record money a vendor paid back ({ amountGhs, note }); reopens a paused store once cleared |
+| GET | `/admin/categories` | administrator: CATALOG_MANAGE | Categories |
+| POST | `/admin/categories` | administrator: CATALOG_MANAGE | Add a category |
+| PATCH | `/admin/categories/{id}` | administrator: CATALOG_MANAGE | Edit a category |
+| POST | `/admin/categories/{id}/image` | administrator: CATALOG_MANAGE | Category image (multipart: image) |
+| GET | `/admin/promotions` | administrator: CATALOG_MANAGE | Featured meals and vendors |
+| POST | `/admin/promotions` | administrator: CATALOG_MANAGE | Feature a meal or vendor |
+| PUT | `/admin/promotions/{id}` | administrator: CATALOG_MANAGE | Edit a promotion |
+| DELETE | `/admin/promotions/{id}` | administrator: CATALOG_MANAGE | Remove a promotion |
+| GET | `/admin/orders` | administrator: ORDERS_VIEW | All orders |
+| GET | `/admin/orders/{id}` | administrator: ORDERS_VIEW | Order detail with events, payments, refunds |
+| POST | `/admin/orders/{id}/cancel` | administrator: ORDERS_MANAGE | Cancel and refund |
+| POST | `/admin/orders/{id}/complete` | administrator: ORDERS_MANAGE | Complete without a handover code (dispute resolution) |
+| POST | `/admin/orders/{id}/reset-handover` | administrator: ORDERS_MANAGE | Unlock pickup collection after too many wrong codes |
+| GET | `/admin/payments` | administrator: PAYMENTS_VIEW | Payments |
+| POST | `/admin/payments/{reference}/verify` | administrator: PAYMENTS_MANAGE | Re-check a payment with Paystack |
+| POST | `/admin/payments/{reference}/clear-review` | administrator: PAYMENTS_MANAGE | Mark a flagged payment as reviewed |
+| GET | `/admin/refunds` | administrator: PAYMENTS_VIEW | Refunds (?status=PENDING_APPROVAL|REQUESTED|PROCESSING|COMPLETED|FAILED|NEEDS_ATTENTION, ?open=true, ?overdue=true, ?dueSoon=true, ?orderId=) |
+| GET | `/admin/refunds/summary` | administrator: PAYMENTS_VIEW | Needs-attention counts: to approve, failed, late, due soon |
+| GET | `/admin/refunds/{id}` | administrator: PAYMENTS_VIEW | One refund with order, vendor, payer and allowed actions |
+| POST | `/admin/refunds/{id}/approve` | administrator: PAYMENTS_MANAGE | Approve a refund and send it to Paystack |
+| POST | `/admin/refunds/{id}/retry` | administrator: PAYMENTS_MANAGE | Retry a failed refund |
+| POST | `/admin/refunds/{id}/completed-manually` | administrator: PAYMENTS_MANAGE | Record a refund paid outside Paystack (also for one waiting for approval) |
+| GET | `/admin/community` | administrator: COMMUNITY_MODERATE | Community requests |
+| GET | `/admin/community/reports` | administrator: COMMUNITY_MODERATE | Open reports |
+| GET | `/admin/community/{id}` | administrator: COMMUNITY_MODERATE | Request detail with reports |
+| POST | `/admin/community/{id}/moderate` | administrator: COMMUNITY_MODERATE | Hide, restore or remove |
+| GET | `/admin/settings` | administrator: SETTINGS_MANAGE | Platform settings |
+| GET | `/admin/policies/vendor-refund` | administrator: VENDORS_VIEW | Vendor refund policy versions, acceptances, vendors yet to accept |
+| POST | `/admin/policies/vendor-refund` | administrator: SETTINGS_MANAGE | Publish a new version ({ title, summary, body }); vendors are asked to accept it |
+| PUT | `/admin/settings/{key}` | administrator: SETTINGS_MANAGE | Change a setting ({ value }) |
+| GET | `/admin/audit-logs` | administrator: AUDIT_VIEW | Audit log |
+| GET | `/admin/audit-logs/{id}` | administrator: AUDIT_VIEW | Audit entry with old/new values |

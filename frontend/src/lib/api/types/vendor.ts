@@ -1,0 +1,216 @@
+import type { VendorRole, VendorStatus } from "./auth";
+import type { DeliveryZoneDto, PublicVendorDto } from "./marketplace";
+import type { OrderEventDto } from "./marketplace";
+import type { OrderSummaryDto } from "./order";
+
+export type ManualStatus = "AUTO" | "OPEN" | "CLOSED";
+export type PayoutStatus = "NOT_SET" | "PENDING" | "ACTIVE" | "FAILED";
+export type PayoutMethod = "MOBILE_MONEY" | "BANK";
+
+export type VendorRefundPolicyDto = {
+  id: string;
+  kind: string;
+  version: number;
+  title: string;
+  summary: string;
+  body: string;
+  publishedAt: string;
+};
+
+export type VendorRefundPolicyState = {
+  acceptedVersion: number | null;
+  acceptedAt: string | null;
+  currentVersion: number;
+  needsAcceptance: boolean;
+};
+
+export type VendorDebtBalanceDto = {
+  owedGhs: string;
+  owedSince: string | null;
+  repayBy: string | null;
+  overdue: boolean;
+  onHold: boolean;
+  holdReason: "LIMIT" | "OVERDUE" | null;
+  heldSince: string | null;
+  limitGhs: string | null;
+  repayDays: number;
+  repayInstructions: string | null;
+  history: {
+    type: "CHARGED" | "TAKEN_FROM_PAYMENT" | "REPAID";
+    amountGhs: string;
+    orderCode: string | null;
+    note: string | null;
+    at: string;
+  }[];
+};
+
+// mirrors privateVendorDto() in vendor.service.ts (GET /vendor and the answer of every vendor write)
+export type PrivateVendorDto = PublicVendorDto & {
+  email: string | null;
+  status: VendorStatus;
+  reviewNote: string | null;
+  reviewedAt: string | null;
+  verifiedAt: string | null;
+  ownerFullName: string;
+  ghanaCardLast4: string | null;
+  businessRegistrationNumber: string | null;
+  manualStatus: ManualStatus;
+  acceptingOrders: boolean;
+  payout: {
+    method: PayoutMethod | null;
+    bankCode: string | null;
+    bankName: string | null;
+    accountLast4: string | null;
+    accountName: string | null;
+    status: PayoutStatus;
+    error: string | null;
+    ready: boolean;
+  };
+  refundPolicy: VendorRefundPolicyState;
+  refundPolicyAcceptedVersion: number | null;
+  refundPolicyAcceptedAt: string | null;
+  debtHold: { since: string; reason: "LIMIT" | "OVERDUE" } | null;
+  deliveryZones: DeliveryZoneDto[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+// mirrors VendorService.payoutBanks() (GET /payout/banks)
+export type PayoutBanksDto = {
+  mobileMoney: { name: string; code: string }[];
+  banks: { name: string; code: string }[];
+};
+
+// mirrors readPayout() in vendor.controller.ts
+export type PayoutInput = {
+  method: PayoutMethod;
+  bankCode: string;
+  bankName: string;
+  accountNumber: string;
+  accountName: string;
+};
+
+// mirrors VendorService.listStaff()
+export type StaffDto = {
+  id: string;
+  userId: string;
+  name: string;
+  phone: string | null;
+  role: VendorRole;
+  addedAt: string;
+};
+
+// mirrors vendorOrderDto() in order.shared.ts (GET /vendor/orders and /vendor/orders/{id}; the list has no timeline)
+export type VendorOrderDto = Omit<OrderSummaryDto, "handoverCode" | "timestamps"> & {
+  timestamps: OrderSummaryDto["timestamps"] & {
+    preparingAt: string | null;
+    readyAt: string | null;
+    dispatchedAt: string | null;
+    rejectedAt: string | null;
+    expiredAt: string | null;
+  };
+  commissionGhs: string;
+  vendorEarningsGhs: string;
+  handoverLocked: boolean;
+  rowVersion: number;
+  timeline: OrderEventDto[];
+};
+
+// mirrors OrderController.dispatch() (POST /vendor/orders/{id}/dispatch)
+export type DispatchResultDto = {
+  order: VendorOrderDto;
+  /** The full delivery page URL; the API also texts it to the delivery guy. */
+  deliveryLink: string;
+  deliveryLinkToken: string;
+  deliveryLinkExpiresInHours: number;
+};
+
+export type AnalyticsPeriod = "today" | "week" | "month" | "last30" | "custom";
+
+// mirrors AnalyticsService.vendor() in analytics.service.ts (GET /vendor/analytics)
+export type VendorAnalyticsDto = {
+  period: { from: string; to: string; label: string };
+  orders: { total: number; completed: number; pending: number; rejectedOrCancelled: number };
+  money: {
+    grossSalesGhs: string;
+    commissionGhs: string;
+    refundsGhs: string;
+    commissionReturnedOnRefundsGhs: string;
+    netEarningsGhs: string;
+    settledToYourAccountGhs: string;
+    recoveredFromPaymentsGhs: string;
+    owedToChooLinkNowGhs: string;
+    notes: string;
+  };
+  daily: { day: string; orders: number; grossGhs: string }[];
+  bestSellers: {
+    mealId: string;
+    mealName: string;
+    vendorName: string;
+    quantity: number;
+    orders: number;
+    revenueGhs: string;
+  }[];
+  lowerSellers: { mealId: string; mealName: string; quantity: number }[];
+  popularExtras: { name: string; quantity: number }[];
+  recentOrders: {
+    id: string;
+    code: string;
+    status: string;
+    totalGhs: string;
+    fulfilment: string;
+    paidAt: string;
+  }[];
+};
+
+// what the apply, profile and hours forms send (readProfile() in vendor.controller.ts)
+export type VendorProfileInput = {
+  name: string;
+  description: string | null;
+  phone: string;
+  email: string | null;
+  region: string;
+  town: string;
+  area: string;
+  landmark: string | null;
+  addressLine?: string | null;
+  digitalAddress?: string | null;
+  pickupEnabled: boolean;
+  deliveryEnabled: boolean;
+  pickupInstructions?: string | null;
+  avgPrepMinutes: number;
+};
+
+export type ApplyInput = VendorProfileInput & {
+  ownerFullName: string;
+  ghanaCardNumber: string;
+  businessRegistrationNumber: string | null;
+  acceptRefundPolicy: true;
+  refundPolicyVersion: number;
+  payout?: PayoutInput;
+};
+
+// what readMeal() in menu.controller.ts accepts
+export type MealInput = {
+  name: string;
+  description: string | null;
+  categoryId: string | null;
+  priceGhs: string;
+  prepMinutes: number | null;
+  isAvailable?: boolean;
+  extras: {
+    id?: string;
+    name: string;
+    priceGhs: string;
+    maxQuantity: number;
+    isAvailable: boolean;
+  }[];
+};
+
+export type ZoneInput = {
+  name: string;
+  description: string | null;
+  feeGhs: string;
+  minOrderGhs: string;
+  isActive?: boolean;
+};

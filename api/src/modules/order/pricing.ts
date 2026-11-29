@@ -1,0 +1,128 @@
+import type { EntityManager } from "typeorm";
+import { appError } from "@/lib/errors/errors";
+import { ErrorCodes } from "@/lib/errors/errorCodes";
+import { commissionFor, ghsToPesewas, percentToBps, pesewasToGhs } from "@/lib/money/money";
+import { storeState } from "@/utils/helpers/storeHours";
+import { PlatformSettingService } from "@/modules/platform-setting/platform-setting.service";
+import { commissionRateFor, loadHours, type VendorRow } from "@/modules/vendor/vendor.service";
+
+export interface CartLineInput { mealId: string; quantity: number; extras: { extraId: string; quantity: number }[] }
+export interface CartInput { items: CartLineInput[]; fulfilment: "PICKUP" | "DELIVERY"; deliveryZoneId?: string | null }
+
+export interface PricedLine {
+  mealId: string; mealName: string; imageKey: string | null; unitPrice: number; extrasUnit: number; quantity: number; lineTotal: number;
+  extras: { extraId: string; name: string; unitPrice: number; quantity: number }[];
+}
+export interface Problem { code: "STORE_CLOSED" | "MEAL_UNAVAILABLE" | "EXTRA_UNAVAILABLE" | "FULFILMENT_UNAVAILABLE" | "MIN_ORDER" | "NOT_SELLING" | "OWN_STORE"; message: string; mealId?: string; extraId?: string }
+export interface PricedCart {
+  vendor: VendorRow; lines: PricedLine[]; itemsSubtotal: number; deliveryFee: number; total: number;
+  commissionRateBps: number; commission: number; zone: { id: string; name: string } | null; problems: Problem[];
+}
+
+/**
+ * Prices a cart from the CURRENT menu, server-side (prices sent by the app are never trusted). One vendor per order (brief section 14).
+ * Problems (closed store, sold-out meal, unavailable extra) are collected rather than thrown, so the quote endpoint can show all of them;
+ * order creation and payment refuse while any problem remains.
+ */
+export async function priceCart(m: EntityManager, cart: CartInput): Promise<PricedCart> {
+  const mealIds = [...new Set(cart.items.map((i) => i.mealId))];
+  const meals = (await m.query(
+    `SELECT m.id, m.vendor_id, m.name, m.price_pesewas, m.is_available, m.is_archived,
+            (SELECT card_key FROM meal_images i WHERE i.meal_id = m.id ORDER BY sort_order, created_at LIMIT 1) AS card_key
+       FROM meals m WHERE m.id = ANY($1::uuid[])`, [mealIds])) as { id: string; vendor_id: string; name: string; price_pesewas: number; is_available: boolean; is_archived: boolean; card_key: string | null }[];
+  const byId = new Map(meals.map((x) => [x.id, x]));
+  const missing = mealIds.filter((id) => !byId.has(id) || byId.get(id)!.is_archived);
+  if (missing.length) throw appError(ErrorCodes.MEAL_UNAVAILABLE, "Some meals in your cart are no longer on the menu. Remove them and try again.", 409, "meal_unavailable", missing.map((id) => ({ field: "mealId", message: id })));
+  const vendorIds = new Set(meals.map((x) => x.vendor_id));
+  if (vendorIds.size !== 1) throw appError(ErrorCodes.MIXED_VENDOR_CART, "An order can only contain meals from one vendor. Place a separate order for each vendor.", 400, "mixed_vendor_cart");
+  const vendorId = meals[0].vendor_id;
+
+  const vendor = (await m.query(`SELECT * FROM vendors WHERE id = $1`, [vendorId]) as VendorRow[])[0];
+  const problems: Problem[] = [];
+  if (vendor.status !== "VERIFIED" || vendor.payout_status !== "ACTIVE") problems.push({ code: "NOT_SELLING", message: `${vendor.name} is not taking orders on ChooLink right now.` });
+  else {
+    const state = storeState(vendor, await loadHours(m, vendorId));
+    if (!state.canOrder) problems.push({ code: "STORE_CLOSED", message: state.reason === "PAUSED" ? `${vendor.name} has paused new orders for now.` : `${vendor.name} is closed right now.` });
+  }
+
+  const extraIds = [...new Set(cart.items.flatMap((i) => i.extras.map((e) => e.extraId)))];
+  const extras = extraIds.length
+    ? (await m.query(`SELECT id, meal_id, name, price_pesewas, max_quantity, is_available, is_archived FROM meal_extras WHERE id = ANY($1::uuid[])`, [extraIds])) as
+      { id: string; meal_id: string; name: string; price_pesewas: number; max_quantity: number; is_available: boolean; is_archived: boolean }[]
+    : [];
+  const extraById = new Map(extras.map((e) => [e.id, e]));
+
+  const lines: PricedLine[] = [];
+  for (const item of cart.items) {
+    const meal = byId.get(item.mealId)!;
+    if (!meal.is_available) problems.push({ code: "MEAL_UNAVAILABLE", message: `${meal.name} is sold out.`, mealId: meal.id });
+    const lineExtras: PricedLine["extras"] = [];
+    for (const e of item.extras) {
+      const x = extraById.get(e.extraId);
+      if (!x || x.meal_id !== meal.id || x.is_archived) {
+        throw appError(ErrorCodes.EXTRA_UNAVAILABLE, `An extra chosen for ${meal.name} is not offered any more.`, 409, "extra_unavailable", [{ field: "extraId", message: e.extraId }]);
+      }
+      if (!x.is_available) problems.push({ code: "EXTRA_UNAVAILABLE", message: `${x.name} for ${meal.name} is not available right now.`, mealId: meal.id, extraId: x.id });
+      if (e.quantity > x.max_quantity) throw appError(ErrorCodes.EXTRA_UNAVAILABLE, `You can add at most ${x.max_quantity} × ${x.name}.`, 400, "extra_quantity");
+      lineExtras.push({ extraId: x.id, name: x.name, unitPrice: x.price_pesewas, quantity: e.quantity });
+    }
+    const extrasUnit = lineExtras.reduce((s, e) => s + e.unitPrice * e.quantity, 0);
+    lines.push({ mealId: meal.id, mealName: meal.name, imageKey: meal.card_key, unitPrice: meal.price_pesewas, extrasUnit, quantity: item.quantity,
+      lineTotal: (meal.price_pesewas + extrasUnit) * item.quantity, extras: lineExtras });
+  }
+  const itemsSubtotal = lines.reduce((s, l) => s + l.lineTotal, 0);
+
+  let deliveryFee = 0;
+  let zone: PricedCart["zone"] = null;
+  if (cart.fulfilment === "PICKUP" && !vendor.pickup_enabled) problems.push({ code: "FULFILMENT_UNAVAILABLE", message: `${vendor.name} does not offer pickup.` });
+  if (cart.fulfilment === "DELIVERY") {
+    if (!vendor.delivery_enabled) problems.push({ code: "FULFILMENT_UNAVAILABLE", message: `${vendor.name} does not deliver.` });
+    else if (!cart.deliveryZoneId) throw appError(ErrorCodes.FULFILMENT_UNAVAILABLE, "Choose your delivery area.", 400, "delivery_zone_required");
+    else {
+      const z = (await m.query(`SELECT id, name, fee_pesewas, min_order_pesewas FROM delivery_zones WHERE id = $1 AND vendor_id = $2 AND is_active`, [cart.deliveryZoneId, vendorId])) as
+        { id: string; name: string; fee_pesewas: number; min_order_pesewas: number }[];
+      if (!z[0]) throw appError(ErrorCodes.FULFILMENT_UNAVAILABLE, `${vendor.name} does not deliver to that area any more. Choose another one.`, 409, "delivery_zone_unavailable");
+      deliveryFee = z[0].fee_pesewas;
+      zone = { id: z[0].id, name: z[0].name };
+      if (itemsSubtotal < z[0].min_order_pesewas) problems.push({ code: "MIN_ORDER", message: `Delivery to ${z[0].name} needs an order of at least GH₵${pesewasToGhs(z[0].min_order_pesewas)}.` });
+    }
+  }
+
+  // Settings are typed in percent and cedis; the maths runs in basis points and pesewas so it stays exact.
+  const rate = commissionRateFor(vendor, percentToBps(await PlatformSettingService.value("commission.rate_percent", m)));
+  const commission = commissionFor(itemsSubtotal, rate, ghsToPesewas(await PlatformSettingService.value("commission.min_ghs", m)));
+  return { vendor, lines, itemsSubtotal, deliveryFee, total: itemsSubtotal + deliveryFee, commissionRateBps: rate, commission, zone, problems };
+}
+
+/** Throws when any problem would stop the order (used at order creation and again when payment starts). */
+/**
+ * Owners and staff of a vendor cannot order from that vendor (for themselves, through Pay for Me or the community):
+ * it would let other people's money reach the vendor with no meal changing hands, and inflate Trending/Popular.
+ * They can still order from every other vendor.
+ */
+export function addOwnStoreProblem(p: PricedCart, actor: { memberships: readonly { vendorId: string }[] } | null | undefined) {
+  if (actor?.memberships.some((x) => x.vendorId === p.vendor.id)) {
+    p.problems.unshift({ code: "OWN_STORE", message: `You can't order from ${p.vendor.name} because you run or work at this store.` });
+  }
+  return p;
+}
+
+export function assertOrderable(p: { problems: Problem[] }) {
+  if (!p.problems.length) return;
+  const first = p.problems.find((x) => x.code === "OWN_STORE") ?? p.problems[0];
+  if (first.code === "OWN_STORE") throw appError(ErrorCodes.OWN_STORE_ORDER, first.message, 403, "own_store_order");
+  const def = first.code === "STORE_CLOSED" || first.code === "NOT_SELLING" ? ErrorCodes.STORE_CLOSED
+    : first.code === "EXTRA_UNAVAILABLE" ? ErrorCodes.EXTRA_UNAVAILABLE : first.code === "MEAL_UNAVAILABLE" ? ErrorCodes.MEAL_UNAVAILABLE : ErrorCodes.FULFILMENT_UNAVAILABLE;
+  throw appError(def, first.message, 409, first.code.toLowerCase(), p.problems.map((x) => ({ field: x.extraId ?? x.mealId ?? "order", message: x.message })));
+}
+
+/** Quote shown to the customer before checkout (no prices from the app are trusted). Commission is internal and never shown. */
+export function quoteDto(p: PricedCart) {
+  return {
+    vendor: { id: p.vendor.id, name: p.vendor.name, slug: p.vendor.slug },
+    lines: p.lines.map((l) => ({ mealId: l.mealId, mealName: l.mealName, unitPriceGhs: pesewasToGhs(l.unitPrice), extrasUnitGhs: pesewasToGhs(l.extrasUnit),
+      quantity: l.quantity, lineTotalGhs: pesewasToGhs(l.lineTotal), extras: l.extras.map((e) => ({ extraId: e.extraId, name: e.name, unitPriceGhs: pesewasToGhs(e.unitPrice), quantity: e.quantity })) })),
+    itemsSubtotalGhs: pesewasToGhs(p.itemsSubtotal), deliveryFeeGhs: pesewasToGhs(p.deliveryFee), totalGhs: pesewasToGhs(p.total),
+    deliveryZone: p.zone, canOrder: p.problems.length === 0, problems: p.problems,
+  };
+}

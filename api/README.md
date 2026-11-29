@@ -1,0 +1,233 @@
+# ChooLink API
+
+Backend for **ChooLink** – a food marketplace for Ghana where customers order from local vendors, pay with Paystack (MoMo or card), ask a friend to pay ("Pay for Me"), or post a public meal request that a stranger can fund ("community"). Vendors are paid automatically through Paystack split payments.
+
+Built on the same structure as MaxExeat: Next.js App Router API routes, PostgreSQL (Neon) through TypeORM (migrations, transactions, raw SQL), mNotify SMS, Brevo/SMTP email, Cloudflare R2 images, Web Push.
+
+## Contents
+1. [Architecture](#1-architecture)
+2. [Getting started](#2-getting-started)
+3. [Roles and access](#3-roles-and-access)
+4. [API conventions](#4-api-conventions)
+5. [Business rules](#5-business-rules)
+6. [Payments, split and refunds](#6-payments-split-and-refunds)
+7. [Notifications (always on)](#7-notifications-always-on)
+8. [Background jobs](#8-background-jobs)
+9. [Analytics definitions](#9-analytics-definitions)
+10. [Platform settings](#10-platform-settings)
+11. [Endpoints, route generation and Insomnia](#11-endpoints-route-generation-and-insomnia)
+12. [Decisions to confirm](#12-decisions-to-confirm)
+
+---
+
+## 1. Architecture
+
+```
+src/
+  app/api/v1/**/route.ts     GENERATED from scripts/routes/manifest.mjs – one line per method, no logic
+  middleware/routes.ts        publicRoute / optionalRoute / authedRoute / vendorRoute / adminRoute wrappers
+                              (auth, permissions, vendor workspace, rate limits, error handling, request id)
+  proxy.ts                    CORS + security headers (Next 16 "proxy", formerly middleware)
+  config/env.ts               every environment variable, typed, with defaults
+  database/                   DataSource (no entities: services use raw SQL), CLI data source
+  migrations/                 1810000000000-InitialSchema.ts (38 tables, constraints, triggers)
+  lib/
+    errors/                   CustomAppError, CHL_E error code registry, Errors.* helpers, handleError
+    http/                     respond.* (CHL_S codes), pagination, request body limits, CSV
+    validation/               Validator (strings auto-formatted, Ghana phones, money, dates)
+    paystack/                 client, transactions, subaccounts, banks, refunds, webhook signature
+    storage/                  sharp → WebP, R2 / local disk adapters, delete queue
+    sms/ email/ push/         providers (mNotify, Brevo/SMTP, Web Push)
+    notifications/            notify() = in-app + push outbox + SMS outbox in ONE transaction; dispatchers
+    auth/                     permissions + roles catalogue, actor loading (1 query), JWT
+    audit/                    audit action registry, writeAuditLog
+    money/                    pesewa helpers, commission maths
+  modules/<feature>/          <feature>.service.ts (business logic + SQL) and <feature>.controller.ts (validation → service → respond)
+scripts/
+  db/migrate.ts  seeds/  routes/ (manifest, route + Insomnia generators)  push/  security/
+```
+
+Principles carried over from MaxExeat: controllers only validate and shape responses; services own transactions; every state change that matters writes an audit row; outboxes (SMS, push) are written inside the business transaction and sent after commit, so a crash never loses or duplicates a message.
+
+Money is stored as **integer pesewas** everywhere in the database. The API accepts and returns amounts as **GHS strings with two decimals** (`"45.00"`), fields ending in `Ghs`.
+
+## 2. Getting started
+
+Requirements: Node.js 20+ (22 recommended), PostgreSQL 15+ (Neon), npm.
+
+```bash
+npm install
+cp .env.example .env            # fill it in – every variable is explained in the file
+npm run keys:data               # → DATA_ENCRYPTION_KEY
+npm run push:keys               # → VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY
+npm run db:migrate              # use the DIRECT (non-pooled) Neon URL for db:* and seed*
+npm run seed                    # permissions, administrator roles, starter food categories (idempotent)
+npm run seed:admin              # interactive: the first SUPER_ADMIN (email + strong password)
+npm run dev                     # http://localhost:3000/api/v1/health
+```
+
+Required for a working system: `DATABASE_URL`, `JWT_ACCESS_SECRET` (≥ 32 chars), `CRON_SECRET` (≥ 24 chars), `DATA_ENCRYPTION_KEY`, `PAYSTACK_SECRET_KEY`, VAPID keys. For local work `SMS_PROVIDER=console`, `EMAIL_PROVIDER=console` and `STORAGE_DRIVER=local` print SMS/email to the log and keep uploads in `public/uploads`; production refuses the console providers.
+
+**Paystack dashboard:** set the webhook URL to `https://<api-host>/api/v1/webhooks/paystack` and the callback/return page of the web app to call `GET /api/v1/payments/{reference}`.
+
+**Scheduler:** call `POST /api/v1/cron/tick` every minute or two with `Authorization: Bearer <CRON_SECRET>` (see [§8](#8-background-jobs)).
+
+First-run checklist (use a Neon branch and Paystack **test** keys):
+1. `GET /health` → 200. Log in as the seeded admin (`POST /auth/login` with `identifier` = email).
+2. Register a customer (`POST /auth/register`), read the code from the log, `POST /auth/verify-phone`.
+3. With that account read `GET /policies/vendor-refund`, then `POST /vendor/apply` (Ghana Card, payout MoMo number, `acceptRefundPolicy: true` and the policy `refundPolicyVersion`), add hours, a zone, a meal with a photo.
+4. As admin `POST /admin/vendors/{id}/approve` → the Paystack subaccount is created; `payout.status` becomes `ACTIVE`.
+5. Register a second customer, `POST /orders` (SELF), open `payment.authorizationUrl`, pay with a Paystack test card.
+6. Watch the webhook mark it paid and the vendor get notified. Accept → preparing → ready → send out with the delivery guy's name and phone → mark delivered (or, for pickup, complete with the customer's 2-digit collection code).
+7. Try a Pay for Me link and a community request, then a cancellation and confirm the refund.
+
+## 3. Roles and access
+
+| Who | How they get access | What they can do |
+|---|---|---|
+| Customer | any ACTIVE account with a verified phone | browse, order, Pay for Me, community, notifications |
+| Vendor owner | applies with `POST /vendor/apply` (becomes `vendor_members.role = OWNER`) | everything in the vendor workspace incl. payout, staff, hours, zones, profile |
+| Vendor staff | added by the owner by phone | menu, availability, orders (not payout, staff, zones, profile) |
+| Administrator | invited with `POST /admin/admins` (activation email) or `npm run seed:admin` | by permission (below) |
+
+One person can be a customer, a vendor member and an administrator at the same time. A user in several vendors sends `X-Vendor-Id` on vendor endpoints.
+
+Administrator roles (seeded, editable in `src/lib/auth/permissions.ts` then `npm run seed`): **SUPER_ADMIN** (everything), **OPERATIONS_ADMIN** (all but staff and settings), **FINANCE** (payments, refunds, balances, reports), **SUPPORT** (read-only + order help and community moderation). The last active super administrator cannot be deactivated or demoted.
+
+Sign-in: customers and vendors use **Ghana phone + password** (phone verified by SMS code); administrators use **email + password** (strong password policy). Access tokens are 15-minute JWTs; refresh tokens rotate and reuse is detected (all sessions revoked).
+
+## 4. API conventions
+
+- Base URL `/api/v1`. JSON in and out; uploads are `multipart/form-data` with the file in the field `image` (JPEG, PNG, WebP, GIF or AVIF, max 5 MB; always converted to WebP. iPhone HEIC is refused with a clear message).
+- Success: `{ success: true, code: "CHL_S2000", message, data, meta? }`. Lists include `meta: { page, limit, total, totalPages }` (`?page=&limit=`, max 100).
+- Errors: `{ success: false, code: "CHL_E…", label, key, message, details?: [{ field, message }], requestId }` with the proper HTTP status. The full registry is `src/lib/errors/errorCodes.ts`.
+- Every response carries `X-Request-Id`. 429 responses carry `Retry-After`.
+- Phone numbers are accepted in any common Ghana format (`024…`, `+233…`, `233…`) and returned as `+233…`.
+- Dates are ISO-8601 UTC (Ghana is UTC+0 all year).
+
+## 5. Business rules
+
+**Vendors.** Statuses: `PENDING_REVIEW → VERIFIED | CHANGES_REQUESTED | REJECTED`, `VERIFIED ↔ SUSPENDED`. A vendor can build its menu while pending. It appears in the marketplace and can receive orders only when **VERIFIED and payout ACTIVE**. Store state = verified + not manually closed + (manually open, or within opening hours, or no hours set) + accepting orders. Ghana Card and payout account numbers are encrypted (AES-GCM, `DATA_ENCRYPTION_KEY`); only the last 4 digits are ever returned.
+
+**Vendor refund policy.** Applying requires `acceptRefundPolicy: true` and the `refundPolicyVersion` the applicant was shown (`GET /policies/vendor-refund`); a stale version gets 409 `POLICY_VERSION_OUTDATED` and the app reloads the text. Each acceptance is stored in `policy_acceptances` (vendor, user, version, time, IP, browser). Published versions can never be edited (database trigger): an administrator with SETTINGS_MANAGE publishes a new version (`POST /admin/policies/vendor-refund`), vendor owners are notified, and `GET /vendor` shows `refundPolicy.needsAcceptance` until they accept (`POST /vendor/refund-policy/accept`); their store keeps working meanwhile. An administrator cannot approve a vendor whose owner never accepted a version (409 `REFUND_POLICY_NOT_ACCEPTED`): ask for changes, the owner accepts while resubmitting. Version 1 is published by the migration; have it reviewed by a lawyer before launch.
+
+**Money vendors owe after refunds.** A refund of an order whose vendor share Paystack had already paid out becomes a debt (`VENDOR_RECOVERY_DUE`). It is taken back automatically from the vendor's next payments, and the owners are told each time (in-app, push). `vendors.debt_since` marks when they started owing. The store is **paused for new orders** (customers just see "paused") while it owes at least `vendor_debt.limit_ghs` (default GH₵100, 0 = off) or still owes `vendor_debt.repay_days` after `debt_since` (default 7). The `vendor-debt` job re-checks every owing vendor, reminds owners every 3 days (in-app, push, SMS, e-mail, with `vendor_debt.repay_instructions`), and e-mails admins when stores get paused. An admin records money paid back by hand (`POST /admin/vendors/{id}/recovery-payments`); the store reopens by itself once it is below the limit and not overdue. Vendors see everything at `GET /vendor/balance`; admins at `GET /admin/vendor-balances?onHold=true|overdue=true`. Vendors cannot close their store themselves, so nobody can leave while owing; a debt remains owed if a vendor stops selling (policy v2, section 5).
+
+**Images (kept small to save storage).** A vendor has two images: the **logo** and the storefront **cover photo**. The logo is also the vendor owner's profile picture: owners cannot upload a personal photo, and applying to sell erases any earlier one. Customers and staff keep their own profile photo. Every upload is converted to WebP.
+
+**Menu.** Meals have up to 3 photos (full 1200px + card 480px versions), optional extras (add-ons with their own price and max quantity), availability toggles. Editing extras archives removed ones so past orders keep their snapshot. Prices are snapshotted into the order at checkout.
+
+**Cart and checkout.** One vendor per order. The server re-prices every cart (`POST /orders/quote` shows the result without creating anything) and refuses unavailable meals/extras, closed stores, wrong fulfilment, zones below their minimum order.
+
+**Order lifecycle.**
+```
+AWAITING_PAYMENT ──paid──► AWAITING_ACCEPTANCE ──accept──► ACCEPTED ─► PREPARING ─► READY ─┬─(pickup) complete with code ─► COMPLETED
+      │ expires                 │ reject / timeout                                         └─► OUT_FOR_DELIVERY ─► COMPLETED
+      ▼                         ▼ (refund)                                                         │ failed attempt ▲ redispatch
+   EXPIRED                   REJECTED            CANCELLED (customer before acceptance, vendor, admin – refund when paid)
+```
+- The vendor has `orders.acceptance_minutes` (default **10**) to accept; after that the order is rejected and refunded automatically.
+- Unpaid SELF orders expire after `orders.unpaid_expiry_minutes` (30); Pay for Me after `pay_for_me.expiry_minutes` (60); community after `community.expiry_hours` (24).
+- After acceptance the customer can only *request* cancellation; the vendor approves (refund) or declines.
+- **Pickup:** the customer gets a **2-digit collection code** once paid (in the app and by SMS when the order is ready) and gives it to the vendor, who enters it to complete the order. After `orders.handover_max_attempts` wrong codes (3) it locks and an administrator must resolve it.
+- **Delivery:** no code. The vendor sends the order out with the **delivery guy's name and phone (required)**. The buyer gets those by SMS; the delivery guy gets the buyer's name, phone and directions by SMS with a link (valid 6 hours, no account needed). The order is completed when the delivery guy taps "Delivered" on that link, the vendor marks it delivered, or the buyer confirms they received it.
+
+**Pay for Me.** The customer creates the order with `paymentMode: PAY_FOR_ME` and shares the returned link. The payer opens `/pay/{token}` (no account needed), pays, and both are notified. The link token is stored hashed (and encrypted for re-display to the owner).
+
+**Community requests.** `paymentMode: COMMUNITY` posts the order to the public feed (account at least `community.min_account_age_hours` old, max `community.max_open_per_user` open). Single payer: while someone is on the payment page the request is reserved for `community.reservation_minutes` (15) so two people never pay for the same meal; a second successful charge is refunded automatically anyway. Reports from `community.report_hide_threshold` (3) different people hide the request until an administrator reviews it. The recipient can send a thank-you message to the payer.
+
+## 6. Payments, split and refunds
+
+- Every charge is a Paystack **split payment**: `subaccount` = the vendor's subaccount, `transaction_charge` = ChooLink's commission (+ any recovery, below), `bearer: "account"` (ChooLink's main account pays the Paystack fee out of its share). The vendor's share settles to the vendor directly from Paystack.
+- **Commission** = `commission.rate_percent` (typed as a percentage: 10 = 10%) of the **food subtotal**, at least `commission.min_ghs` (in cedis), never more than the subtotal. **Delivery fees go to the vendor in full.** A vendor-specific rate (also a percentage) can be set by an administrator; it applies to new orders only.
+- Payment is confirmed by the webhook (`charge.success`, signature verified) **and** by verify-on-return (`GET /payments/{reference}`); both are idempotent. A reconcile job re-checks pending payments. Amount, currency and subaccount are verified before an order is marked paid.
+- **One paid payment per order** (database unique index). A second successful charge is recorded as a duplicate and refunded automatically.
+- **Refunds** (vendor rejects, acceptance time-out, cancellations, admin cancel, extra payment):
+  - Life: `PENDING_APPROVAL` → admin approves (`POST /admin/refunds/{id}/approve`) → `REQUESTED` → `PROCESSING` (Paystack accepted) → `COMPLETED`. Sending problems end in `NEEDS_ATTENTION`: retry, or record a refund paid by hand (`completed-manually`, also allowed while waiting for approval). Set `refunds.require_approval` to `false` to skip approval and send automatically.
+  - On creation, **admins with PAYMENTS_MANAGE** (super admins included) get an in-app "needs attention" alert, a push (high urgency) and an e-mail with a link to `/admin/refunds/{id}`. The **payer** (registered or guest) gets in-app + push, an SMS to the phone they paid with and an e-mail (when not a guest address) saying why, how much, and that the ChooLink team will refund it within `refunds.working_days` working days (Mon–Fri, default 3); the date is stored as `due_by`. A customer who paid for their own order gets this inside the "order rejected/cancelled" message, so they are not told twice.
+  - The `refunds` job sends any e-mails missed after a restart, and once a day reminds admins (in-app, push, e-mail) of open refunds due within a day or already late. Failed refunds alert admins at once by e-mail too.
+  - `GET /admin/refunds/summary` gives the badge counts (to approve, failed, late, due soon); `GET /admin/refunds?open=true` / `?overdue=true` the queues.
+- **Ledger** (`ledger_entries`, append-only, enforced by a trigger) records customer payment, commission, vendor share, Paystack fee, refund, commission reversed, recovery due/deducted/settled. Analytics read from it.
+- **Recovery:** when an order whose vendor share was already settled is refunded, the vendor's part of that refund becomes *recovery due*. It is deducted from the vendor's next payments (added to `transaction_charge`, capped at the vendor's share) or recorded by an admin when the vendor pays it back (`POST /admin/vendors/{id}/recovery-payments`). `GET /admin/vendor-balances` lists what is owed.
+
+## 7. Notifications (always on)
+
+There is **no switch**: notifications cannot be turned off by `.env`. Every event calls `notify()` inside its transaction, which writes:
+- an **in-app** notification per recipient (`GET /notifications`),
+- **push** messages to each of the recipient's registered browsers (Web Push, VAPID),
+- **SMS** for events that matter when the app is closed (new paid order for the vendor, order rejected/cancelled/timed out, ready for pickup, out for delivery, failed delivery attempt, refund completed, meal paid by someone else, vendor review decisions, OTP codes).
+
+After commit the dispatchers send them; the cron jobs retry failures (back-off, `FOR UPDATE SKIP LOCKED`, safe on several instances). If the VAPID keys are missing, push messages are still queued and `GET /admin/push/health` reports `MISCONFIGURED` – in-app and SMS keep working. Low mNotify credit emails all administrators.
+
+## 8. Background jobs
+
+`POST /api/v1/cron/tick` (Bearer `CRON_SECRET`) runs, in order, each under its own advisory lock (a slow run is skipped, never doubled) and reports each job separately:
+
+| Job | What it does |
+|---|---|
+| `payments-reconcile` | re-verifies pending payments with Paystack (late webhooks, closed tabs) |
+| `acceptance-timeout` | rejects + refunds paid orders not accepted in time |
+| `expire-unpaid` | expires unpaid orders, Pay for Me links and community requests |
+| `refunds` | sends missed refund e-mails, the daily due/late reminder to admins, then approved refunds to Paystack, and polls processing ones (never sends a refund waiting for approval) |
+| `vendor-debt` | re-decides store pauses for money owed after refunds, reminds owing vendors every 3 days, e-mails admins when stores get paused |
+| `sms-dispatch` / `push-dispatch` | sends the outboxes |
+| `storage-cleanup` | deletes replaced/removed images from storage |
+| `purge` | old tokens, sessions, OTPs, read notifications, OTP SMS text, view stats, dead push devices |
+
+Run one job: `POST /api/v1/cron/{job}`. Recommended schedule: every **1 minute** (acceptance time-outs are measured in minutes).
+
+## 9. Analytics definitions
+
+All figures come from orders, payments and the ledger – nothing is estimated.
+
+| Figure | Definition |
+|---|---|
+| Gross sales | order totals (food + delivery) of orders **paid** in the period; duplicates never count |
+| Commission | ChooLink's commission on those orders |
+| Refunds | money returned to payers in the period (completed refunds, excluding duplicate-payment refunds) |
+| Net earnings (vendor) | gross sales − commission − refunds + commission given back on refunds |
+| Settled to vendor | what Paystack paid the vendor for payments in the period (after recovery deductions) |
+| Platform revenue | commission − commission reversed − Paystack fees (ChooLink's real income, not transaction value) |
+| Best-selling / popular | needs at least 3 completed orders for the meal; "Trending" needs `marketplace.trending_min_orders` paid orders in 48 h, otherwise the section shows meals picked by ChooLink |
+
+Periods: `?period=today|week|month|last30` (default `month`), or `?period=custom&from=…&to=…` (ISO, at most 366 days). CSV exports: vendor orders, all orders, commission by vendor.
+
+## 10. Platform settings
+
+Changed by administrators with `PUT /admin/settings/{key}` (validated, audited, cached 30 s). Public ones are returned by `GET /config`.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `commission.rate_percent` | 10 | commission on the food subtotal, as a percentage (10 = 10%, 7.5 allowed) |
+| `commission.min_ghs` | 0 | minimum commission per order, in cedis |
+| `orders.acceptance_minutes` | 10 | time a vendor has to accept |
+| `orders.unpaid_expiry_minutes` | 30 | time to pay a SELF order |
+| `orders.handover_max_attempts` | 3 | wrong 2-digit collection codes (pickup) before it locks |
+| `orders.max_items` | 20 | lines per order |
+| `pay_for_me.expiry_minutes` | 60 | Pay for Me link lifetime |
+| `community.enabled` | true | community feed on/off |
+| `community.expiry_hours` | 24 | community request lifetime |
+| `community.max_open_per_user` | 1 | open requests per person |
+| `community.min_account_age_hours` | 24 | account age before posting |
+| `community.report_hide_threshold` | 3 | reports that auto-hide a request |
+| `community.reservation_minutes` | 15 | payment reservation |
+| `marketplace.trending_min_orders` | 5 | real data threshold for Trending |
+| `support.contact_email` / `support.contact_phone` / `maintenance.banner` | – | shown in the app |
+
+## 11. Endpoints, route generation and Insomnia
+
+- The full endpoint list (158 endpoints) with access rules is in **[docs/API.md](docs/API.md)**.
+- Routes are declared once in `scripts/routes/manifest.mjs`. After adding or changing one run `npm run routes:generate` (rewrites `src/app/api/v1/**/route.ts` and `docs/API.md`) and `npm run insomnia:generate`.
+- `insomnia/ChooLink.insomnia.json` imports into Insomnia. Fill the Base Environment locally (phones, passwords, `cronSecret`) – it ships empty, never commit real credentials. Send the three Login requests; ids and tokens then chain automatically (vendor id, meal, extra, zone, order, payment reference, rider token, handover code…).
+
+## 12. Decisions to confirm
+
+These are implemented with sensible defaults and are easy to change (most are platform settings):
+
+1. Commission 10% on food only, delivery fee to the vendor, Paystack fee borne by ChooLink.
+2. 10-minute acceptance window then automatic rejection + refund.
+3. Pay for Me links valid 60 minutes; community requests 24 hours, **single payer** (no partial crowdfunding).
+4. Guests can pay Pay for Me / community requests without an account.
+5. Customer login phone + password with SMS OTP verification (no OTP-only login).
+6. Recovery from vendors after refunds of settled orders: deducted from future payments. **Confirm with Paystack** that `transaction_charge` above the commission is allowed on your account and that refunds on split transactions behave as assumed (refund taken from the main account balance).
+7. Delivery guy link valid 6 hours; delivery guys need no account. Pickup collection codes are 2 digits (guessable, so only 3 tries).

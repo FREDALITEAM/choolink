@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="robots" content="noindex" />
+    <meta name="theme-color" content="#102D59" />
+    <meta name="color-scheme" content="light" />
+    <title>Offline · ChooLink</title>
+    <link rel="icon" href="/icons/favicon.svg" type="image/svg+xml" />
+    <!--
+      The service worker's fallback for pages it cannot fetch. Self-contained on purpose: no app scripts or styles,
+      so it works even when nothing else was cached. Colours are the DESIGN.md tokens.
+    -->
+    <style>
+      :root {
+        --navy: #102d59;
+        --navy-50: #f0f4fa;
+        --canvas: #f5f7fa;
+        --ink: #333333;
+        --ink-muted: #5f6673;
+        --line: #e2e6ec;
+        --gold: #ddaf36;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        background: var(--canvas);
+        color: var(--ink);
+        font-family: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        display: flex;
+        flex-direction: column;
+      }
+      header {
+        height: 56px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        background: #fff;
+        border-bottom: 1px solid var(--line);
+        padding-top: env(safe-area-inset-top);
+        font-weight: 800;
+        font-size: 20px;
+        color: var(--navy);
+      }
+      main {
+        width: 100%;
+        max-width: 480px;
+        margin: 0 auto;
+        padding: 40px 16px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 16px;
+        text-align: center;
+      }
+      .badge {
+        width: 64px;
+        height: 64px;
+        border-radius: 999px;
+        background: var(--navy-50);
+        color: var(--navy);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      h1 { margin: 0; font-size: 24px; line-height: 30px; color: var(--navy); }
+      p { margin: 0; max-width: 320px; font-size: 15px; line-height: 22px; color: var(--ink-muted); }
+      button {
+        height: 44px;
+        padding: 0 16px;
+        border-radius: 8px;
+        border: 1px solid var(--navy);
+        background: #fff;
+        color: var(--navy);
+        font: inherit;
+        font-weight: 600;
+        font-size: 15px;
+        cursor: pointer;
+      }
+      button:focus-visible, a:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+      #saved { width: 100%; margin-top: 16px; text-align: left; display: none; }
+      #saved h2 { font-size: 15px; color: var(--navy); margin: 0 0 8px; }
+      #saved ul { list-style: none; margin: 0; padding: 0; background: #fff; border: 1px solid var(--line); border-radius: 12px; }
+      #saved li + li { border-top: 1px solid var(--line); }
+      #saved a { display: block; padding: 12px; color: var(--navy); font-weight: 600; font-size: 15px; text-decoration: none; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <svg width="32" height="32" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#102D59"/><path d="M16 35h32a16 16 0 0 1-32 0Z" fill="#DDAF36"/><rect x="12" y="30.5" width="40" height="4" rx="2" fill="#DDAF36"/><path d="M25 25c-3-3-3-6 0-9M39 25c-3-3-3-6 0-9" fill="none" stroke="#DDAF36" stroke-width="3" stroke-linecap="round"/></svg>
+      ChooLink
+    </header>
+    <main>
+      <div class="badge" aria-hidden="true">
+        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h.01"/><path d="M8.5 16.43a5 5 0 0 1 7 0"/><path d="M2 8.82a15 15 0 0 1 4.17-2.65"/><path d="M10.66 5c4.01-.36 8.14.9 11.34 3.76"/><path d="M16.85 11.25a10 10 0 0 1 2.22 1.68"/><path d="M5 12.86a10 10 0 0 1 5.17-2.69"/><path d="m2 2 20 20"/></svg>
+      </div>
+      <h1>You're offline</h1>
+      <p>This page needs a connection. Orders, payments and your account are never shown from an old copy.</p>
+      <button type="button" onclick="location.reload()">Try again</button>
+      <section id="saved" aria-labelledby="saved-title">
+        <h2 id="saved-title">You can still look at</h2>
+        <ul id="saved-list"></ul>
+      </section>
+    </main>
+    <script>
+      // Marketplace pages the service worker kept (its "pages" cache), with titles from the cached HTML.
+      (async function () {
+        if (!("caches" in window)) return;
+        try {
+          var cache = await caches.open("pages");
+          var keys = await cache.keys();
+          var list = document.getElementById("saved-list");
+          var shown = 0;
+          for (var i = 0; i < keys.length && shown < 8; i++) {
+            var url = new URL(keys[i].url);
+            if (url.searchParams.has("_rsc")) continue;
+            var res = await cache.match(keys[i]);
+            if (!res || (res.headers.get("content-type") || "").indexOf("text/html") === -1) continue;
+            var html = await res.text();
+            var m = /<title>([^<]*)<\/title>/i.exec(html);
+            var title = (m ? m[1] : "").replace(/\s*·\s*ChooLink$/, "").trim() || (url.pathname === "/" ? "Home" : url.pathname);
+            var li = document.createElement("li");
+            var a = document.createElement("a");
+            a.href = url.pathname + url.search;
+            a.textContent = title;
+            li.appendChild(a);
+            list.appendChild(li);
+            shown++;
+          }
+          if (shown > 0) document.getElementById("saved").style.display = "block";
+        } catch (e) {}
+      })();
+      window.addEventListener("online", function () { location.reload(); });
+    </script>
+  </body>
+</html>

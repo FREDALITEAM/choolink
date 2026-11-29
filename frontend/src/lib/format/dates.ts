@@ -1,0 +1,63 @@
+const TIME_ZONE = "Africa/Accra";
+const LOCALE = "en-GH";
+
+const dateTime = new Intl.DateTimeFormat(LOCALE, {
+  timeZone: TIME_ZONE,
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+});
+const dateOnly = new Intl.DateTimeFormat(LOCALE, {
+  timeZone: TIME_ZONE,
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
+const timeOnly = new Intl.DateTimeFormat(LOCALE, {
+  timeZone: TIME_ZONE,
+  hour: "numeric",
+  minute: "2-digit",
+});
+const relative = new Intl.RelativeTimeFormat(LOCALE, { numeric: "always" });
+
+function toDate(value: string | Date): Date | null {
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+export function formatDateTime(value: string | Date): string {
+  const date = toDate(value);
+  return date ? dateTime.format(date) : "";
+}
+
+export function formatDate(value: string | Date): string {
+  const date = toDate(value);
+  return date ? dateOnly.format(date) : "";
+}
+
+export function formatTime(value: string | Date): string {
+  const date = toDate(value);
+  return date ? timeOnly.format(date) : "";
+}
+
+const MINUTE = 60;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+const RELATIVE_LIMIT = 7 * DAY;
+
+/** "just now", "5 minutes ago", "in 2 hours"; absolute date and time after a week. `now` is injectable for tests. */
+export function formatRelative(value: string | Date, now: Date = new Date()): string {
+  const date = toDate(value);
+  if (!date) return "";
+  const diff = Math.round((date.getTime() - now.getTime()) / 1000);
+  const abs = Math.abs(diff);
+  // A timestamp a little in the future is clock skew between the server and this device, not a future event.
+  if (abs < 45 || (diff > 0 && diff < 120)) return "just now";
+  if (abs >= RELATIVE_LIMIT) return dateTime.format(date);
+  const sign = Math.sign(diff);
+  if (abs < HOUR) return relative.format(sign * Math.max(1, Math.round(abs / MINUTE)), "minute");
+  if (abs < DAY) return relative.format(sign * Math.round(abs / HOUR), "hour");
+  return relative.format(sign * Math.round(abs / DAY), "day");
+}

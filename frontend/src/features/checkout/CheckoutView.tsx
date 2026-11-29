@@ -1,0 +1,797 @@
+"use client";
+
+import Link from "next/link";
+import type { Route } from "next";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { Bike, Check, HandCoins, ShieldCheck, Store, Users, Wallet } from "lucide-react";
+import { Price } from "@/components/shared/Price";
+import { Button } from "@/components/ui/Button";
+import { NetworkButton } from "@/components/ui/NetworkButton";
+import { Card } from "@/components/ui/Card";
+import { Checkbox } from "@/components/ui/Checkbox";
+import { Cloche } from "@/components/ui/Cloche";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { FormAlert } from "@/components/ui/FormAlert";
+import { FormField } from "@/components/ui/FormField";
+import { Input } from "@/components/ui/Input";
+import { PhoneInput } from "@/components/ui/PhoneInput";
+import { RadioCardGroup } from "@/components/ui/RadioCardGroup";
+import { Select } from "@/components/ui/Select";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { Textarea } from "@/components/ui/Textarea";
+import { useMe } from "@/features/auth/hooks";
+import { useAddresses, useSaveAddress } from "@/features/account/hooks";
+import {
+  CartSourceContext,
+  useCart,
+  useCartSource,
+  useCartVendor,
+  useQuote,
+} from "@/features/cart/hooks";
+import { quoteRequestBody, useBuyNowStore, useCartStore } from "@/features/cart/store";
+import { rememberLastOrder, useCreateOrder, type CreateOrderBody } from "@/features/orders/hooks";
+import { markOrdered } from "@/lib/pwa/install";
+import { ApiError, errorMessage } from "@/lib/api/errors";
+import type { PaymentMode } from "@/lib/api/types/order";
+import { useConfig, useSetting } from "@/lib/config/ConfigProvider";
+import { formatGhs } from "@/lib/format/money";
+import { formatPhone, parseGhanaPhone, phoneProblemMessage } from "@/lib/format/phone";
+import { toast } from "@/lib/toast";
+
+type Errors = Partial<
+  Record<"zone" | "area" | "recipientPhone" | "note" | "story" | "payForMe", string>
+>;
+
+// Errors raised by POST /orders after the order row exists (the payment page could not be opened).
+const ORDER_SAVED_KEYS = new Set([
+  "payment_provider_error",
+  "payments_unavailable",
+  "order_not_payable",
+]);
+
+const NEW = "new";
+
+function Section({
+  step,
+  title,
+  children,
+}: {
+  step: number;
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section
+      aria-labelledby={`step-${step}`}
+      className="flex flex-col gap-4 rounded-2xl border border-line bg-white p-4 shadow-card md:p-5"
+    >
+      <div className="flex items-center gap-3">
+        <span
+          aria-hidden
+          className="grid size-9 shrink-0 place-items-center rounded-full bg-navy-50 text-[14px] font-bold text-navy"
+        >
+          {step}
+        </span>
+        <h2 id={`step-${step}`} className="text-[18px] leading-6 font-bold text-navy">
+          {title}
+        </h2>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+const MODES: PaymentMode[] = ["SELF", "PAY_FOR_ME", "COMMUNITY"];
+
+/**
+ * `/checkout` checks out the cart. `/checkout?buy=now&mode=…` checks out the one meal chosen with a buy button on a meal
+ * (kept in its own store, so the cart is untouched), with that payment option already picked.
+ */
+export function CheckoutView() {
+  const params = useSearchParams();
+  const buyNow = params.get("buy") === "now";
+  const asked = params.get("mode") as PaymentMode | null;
+  const initialMode = asked && MODES.includes(asked) ? asked : "SELF";
+
+  useEffect(() => {
+    if (buyNow) void useBuyNowStore.persist.rehydrate();
+  }, [buyNow]);
+
+  return (
+    <CartSourceContext.Provider value={buyNow ? useBuyNowStore : useCartStore}>
+      <CheckoutForm key={buyNow ? "buy-now" : "cart"} initialMode={initialMode} />
+    </CartSourceContext.Provider>
+  );
+}
+
+function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
+  const router = useRouter();
+  const source = useCartSource();
+  const me = useMe();
+  const config = useConfig();
+  const communityEnabled = useSetting("community.enabled", true);
+  const cart = useCart();
+  const { quote, isChecking, error: quoteError } = useQuote({ fresh: true });
+  const vendorQuery = useCartVendor(cart.vendorSlug);
+  const delivery = cart.fulfilment === "DELIVERY";
+  const addresses = useAddresses(delivery);
+  const saveAddress = useSaveAddress();
+  const createOrder = useCreateOrder();
+
+  const [addressChoice, setAddressChoice] = useState<string | null>(null);
+  const [newAddress, setNewAddress] = useState({
+    label: "",
+    town: "",
+    area: "",
+    landmark: "",
+    directions: "",
+    save: true,
+  });
+  const [recipientPhone, setRecipientPhone] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  const [mode, setMode] = useState<PaymentMode>(
+    initialMode === "COMMUNITY" && !communityEnabled ? "SELF" : initialMode,
+  );
+  const [payForMe, setPayForMe] = useState({ displayName: "", message: "" });
+  const [story, setStory] = useState("");
+  const [showName, setShowName] = useState(false);
+  const [errors, setErrors] = useState<Errors>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [leaving, setLeaving] = useState<null | "paystack" | "link" | "community">(null);
+  const submitting = useRef(false);
+
+  if (leaving) {
+    const label =
+      leaving === "paystack"
+        ? "Taking you to Paystack…"
+        : leaving === "link"
+          ? "Getting your YƐ Me CHOO…! link ready…"
+          : "Sharing your request with the community…";
+    return <Cloche label={label} size="lg" className="my-16" />;
+  }
+
+  if (!cart.hydrated) {
+    return (
+      <div aria-busy="true" className="flex flex-col gap-4">
+        <Skeleton className="h-8 w-48" />
+        <Skeleton className="h-40 rounded-xl" />
+        <Skeleton className="h-40 rounded-xl" />
+      </div>
+    );
+  }
+
+  if (cart.lines.length === 0) {
+    return (
+      <EmptyState
+        headingLevel={1}
+        title="Nothing to check out yet"
+        description="Add a meal to your order first."
+        action={
+          <Button asChild>
+            <Link href={"/explore" as Route}>Explore meals</Link>
+          </Button>
+        }
+      />
+    );
+  }
+
+  const store = source.getState;
+  const vendor = vendorQuery.data?.vendor;
+  const zones = vendorQuery.data?.zones ?? [];
+  const canPickup = vendor?.pickupEnabled ?? true;
+  const canDeliver = vendor?.deliveryEnabled ?? false;
+  const saved = addresses.data ?? [];
+  const chosenAddress = addressChoice ?? saved.find((a) => a.isDefault)?.id ?? saved[0]?.id ?? NEW;
+  const phoneValue = recipientPhone ?? (me.data?.phone ? formatPhone(me.data.phone) : "");
+  const paymentsOff = config?.payments.available === false;
+  const selfBlocked = mode === "SELF" && paymentsOff;
+  const blocked =
+    !quote ||
+    !quote.canOrder ||
+    isChecking ||
+    selfBlocked ||
+    createOrder.isPending ||
+    saveAddress.isPending;
+
+  function validate(): Errors {
+    const next: Errors = {};
+    if (delivery && !cart.deliveryZoneId) next.zone = "Choose a delivery area.";
+    if (delivery && chosenAddress === NEW && !newAddress.area.trim())
+      next.area = "Enter the area to deliver to.";
+    if (phoneValue.trim()) {
+      const parsed = parseGhanaPhone(phoneValue);
+      if (!parsed.ok) next.recipientPhone = phoneProblemMessage(parsed.problem);
+    }
+    if (note.length > 500) next.note = "Keep the note under 500 characters.";
+    if (mode === "COMMUNITY" && story.length > 300)
+      next.story = "Keep the story under 300 characters.";
+    if (
+      mode === "PAY_FOR_ME" &&
+      (payForMe.message.length > 200 || payForMe.displayName.length > 60)
+    ) {
+      next.payForMe = "Keep the name under 60 and the message under 200 characters.";
+    }
+    return next;
+  }
+
+  async function submit() {
+    if (submitting.current || blocked) return;
+    const found = validate();
+    setErrors(found);
+    setFormError(null);
+    if (Object.keys(found).length > 0) return;
+    submitting.current = true;
+
+    try {
+      let addressId: string | null = null;
+      let deliveryDetails: CreateOrderBody["delivery"] = null;
+      if (delivery) {
+        if (chosenAddress !== NEW) {
+          addressId = chosenAddress;
+        } else if (newAddress.save) {
+          const created = await saveAddress.mutateAsync({
+            input: {
+              label: newAddress.label.trim() || "Home",
+              town: newAddress.town.trim() || null,
+              area: newAddress.area.trim(),
+              landmark: newAddress.landmark.trim() || null,
+              directions: newAddress.directions.trim() || null,
+              recipientPhone: null,
+              isDefault: saved.length === 0,
+            },
+          });
+          addressId = created.id;
+        } else {
+          deliveryDetails = {
+            town: newAddress.town.trim() || null,
+            area: newAddress.area.trim(),
+            landmark: newAddress.landmark.trim() || null,
+            directions: newAddress.directions.trim() || null,
+          };
+        }
+      }
+      const parsedPhone = parseGhanaPhone(phoneValue);
+      const firstName = me.data?.firstName ?? null;
+      const body: CreateOrderBody = {
+        ...quoteRequestBody(source.getState()),
+        paymentMode: mode,
+        addressId,
+        delivery: deliveryDetails,
+        recipientPhone: parsedPhone.ok ? parsedPhone.e164 : null,
+        note: note.trim() || null,
+        ...(mode === "PAY_FOR_ME"
+          ? {
+              payForMe: {
+                displayName: payForMe.displayName.trim() || null,
+                message: payForMe.message.trim() || null,
+              },
+            }
+          : {}),
+        ...(mode === "COMMUNITY"
+          ? {
+              community: {
+                displayName: showName ? (me.data?.communityDisplayName ?? firstName) : null,
+                story: story.trim() || null,
+              },
+            }
+          : {}),
+      };
+
+      const result = await createOrder.mutateAsync(body);
+      markOrdered();
+      store().clear();
+      if (mode === "SELF") {
+        rememberLastOrder(result.order.id);
+        if (result.payment?.authorizationUrl) {
+          setLeaving("paystack");
+          window.location.assign(result.payment.authorizationUrl);
+          return;
+        }
+        router.replace(`/orders/${result.order.id}` as Route);
+        return;
+      }
+      setLeaving(mode === "PAY_FOR_ME" ? "link" : "community");
+      router.replace(`/orders/${result.order.id}?share=1` as Route);
+    } catch (error) {
+      submitting.current = false;
+      if (error instanceof ApiError && mode === "SELF" && ORDER_SAVED_KEYS.has(error.key)) {
+        // The order exists; only the payment page failed. Never let the customer create it twice.
+        store().clear();
+        toast.info(`${error.message} Your order is saved: open it from Orders to pay.`);
+        router.replace("/orders" as Route);
+        return;
+      }
+      if (error instanceof ApiError) {
+        const fieldErrors: Errors = {};
+        for (const d of error.details) {
+          if (d.field === "recipientPhone") fieldErrors.recipientPhone = d.message;
+          else if (d.field === "delivery" || d.field?.startsWith("delivery."))
+            fieldErrors.area = d.message;
+          else if (d.field === "note") fieldErrors.note = d.message;
+        }
+        setErrors(fieldErrors);
+      }
+      setFormError(errorMessage(error));
+    }
+  }
+
+  const ctaLabel =
+    mode === "SELF"
+      ? quote
+        ? `Pay ${formatGhs(quote.totalGhs)}`
+        : "Pay"
+      : mode === "PAY_FOR_ME"
+        ? "Create Pay for Me link"
+        : "Post to community";
+  const checkoutIntro =
+    mode === "SELF"
+      ? {
+          eyebrow: "SECURE CHECKOUT",
+          title: "Your next good meal is close.",
+          description: "Choose how to receive your order, add any helpful details, then review it.",
+        }
+      : mode === "PAY_FOR_ME"
+        ? {
+            eyebrow: "YƐ ME CHOO…!",
+            title: "Let someone help you serve yourself.",
+            description:
+              "Set up your order and create a private link you can send to someone who can pay for it.",
+          }
+        : {
+            eyebrow: "COMMUNITY REQUEST",
+            title: "Let your community lend a hand.",
+            description:
+              "Set up your meal request and share it with the ChooLink community for support.",
+          };
+  const pendingLabel =
+    mode === "SELF"
+      ? "Placing your order…"
+      : mode === "PAY_FOR_ME"
+        ? "Getting your YƐ Me CHOO…! link ready…"
+        : "Posting…";
+
+  const itemCount = cart.lines.reduce((total, line) => total + line.quantity, 0);
+  const summary = (
+    <div className="flex flex-col gap-4">
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="truncate text-[14px] font-bold text-navy">{cart.vendorName}</p>
+          <p className="text-[12px] leading-4 text-ink-muted">
+            {itemCount} {itemCount === 1 ? "item" : "items"}
+          </p>
+        </div>
+        <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-gold-100 text-navy">
+          <Store size={18} strokeWidth={1.8} aria-hidden />
+        </span>
+      </div>
+      <ul className="flex flex-col gap-2">
+        {cart.lines.map((line, index) => (
+          <li key={line.lineId} className="flex justify-between gap-3 text-[15px]">
+            <span className="min-w-0">
+              <span className="font-semibold text-ink">
+                {line.quantity} × {line.name}
+              </span>
+              {line.extras.length > 0 ? (
+                <span className="block text-[13px] leading-[18px] text-ink-muted">
+                  {line.extras
+                    .map((e) => (e.quantity > 1 ? `${e.quantity} × ${e.name}` : e.name))
+                    .join(", ")}
+                </span>
+              ) : null}
+            </span>
+            {quote?.lines[index] ? (
+              <span className="shrink-0 tabular-nums">
+                {formatGhs(quote.lines[index].lineTotalGhs)}
+              </span>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      {quote ? (
+        <dl className="flex flex-col gap-1 border-t border-line pt-3 text-[15px]">
+          <div className="flex justify-between">
+            <dt className="text-ink-muted">Food</dt>
+            <dd className="tabular-nums">{formatGhs(quote.itemsSubtotalGhs)}</dd>
+          </div>
+          {delivery ? (
+            <div className="flex justify-between">
+              <dt className="text-ink-muted">
+                Delivery{quote.deliveryZone ? ` · ${quote.deliveryZone.name}` : ""}
+              </dt>
+              <dd className="tabular-nums">{formatGhs(quote.deliveryFeeGhs)}</dd>
+            </div>
+          ) : null}
+          <div className="mt-1 flex items-center justify-between rounded-xl bg-navy-50 px-3 py-3">
+            <dt className="font-bold text-navy">
+              {mode === "SELF" ? "Total to pay" : "Meal total"}
+            </dt>
+            <dd>
+              <Price value={quote.totalGhs} size="detail" />
+            </dd>
+          </div>
+        </dl>
+      ) : (
+        <p role="status" className="rounded-lg bg-navy-50 px-3 py-2 font-semibold text-navy">
+          {delivery && !cart.deliveryZoneId
+            ? "Choose a delivery area to see your total."
+            : "Checking meal availability…"}
+        </p>
+      )}
+      {/* two problems can share a message, so the key is the position */}
+      {quote?.problems.map((p, i) => (
+        <FormAlert key={`${p.code}-${i}`}>{p.message}</FormAlert>
+      ))}
+      {quoteError ? <FormAlert>{errorMessage(quoteError)}</FormAlert> : null}
+    </div>
+  );
+
+  return (
+    <div className="mx-auto flex w-full max-w-[1080px] flex-col gap-5">
+      <header className="relative isolate overflow-hidden rounded-2xl bg-gradient-to-br from-navy-900 via-navy to-navy-700 px-5 py-6 text-white shadow-card sm:px-7 md:px-8 md:py-7">
+        <div
+          aria-hidden
+          className="pointer-events-none absolute -top-24 -right-14 size-64 rounded-full border border-white/10"
+        />
+        <div
+          aria-hidden
+          className="pointer-events-none absolute -top-12 -right-3 size-44 rounded-full border border-gold/20"
+        />
+        <div className="relative z-10 flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
+          <div className="max-w-2xl">
+            <p className="mb-2 inline-flex items-center gap-2 rounded-full border border-gold/30 bg-gold/10 px-3 py-1.5 text-[11px] leading-4 font-bold tracking-[0.12em] text-gold">
+              {mode === "SELF" ? (
+                <ShieldCheck size={14} aria-hidden />
+              ) : (
+                <HandCoins size={14} aria-hidden />
+              )}
+              {checkoutIntro.eyebrow}
+            </p>
+            <h1 className="text-[26px] leading-[32px] font-extrabold tracking-[-0.03em] sm:text-[30px] sm:leading-9">
+              {checkoutIntro.title}
+            </h1>
+            <p className="mt-2 max-w-xl text-[14px] leading-5 text-white/75 sm:text-[15px] sm:leading-6">
+              {checkoutIntro.description}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-[12px] leading-4 font-semibold text-white/75">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-2">
+              <Check size={14} className="text-gold" aria-hidden />
+              {cart.vendorName}
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-2">
+              {itemCount} {itemCount === 1 ? "meal" : "meals"}
+            </span>
+          </div>
+        </div>
+      </header>
+
+      <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_360px] md:items-start">
+        <div className="flex flex-col gap-4">
+          <Section step={1} title="Pickup or delivery">
+            <RadioCardGroup
+              label="Pickup or delivery"
+              columns={2}
+              value={cart.fulfilment ?? "PICKUP"}
+              onValueChange={(value) => store().setFulfilment(value as "PICKUP" | "DELIVERY")}
+              options={[
+                {
+                  value: "PICKUP",
+                  label: "Pickup",
+                  description: canPickup
+                    ? `Collect from ${cart.vendorName}`
+                    : "This vendor does not offer pickup",
+                  icon: <Store size={20} strokeWidth={1.75} aria-hidden />,
+                  disabled: !canPickup,
+                },
+                {
+                  value: "DELIVERY",
+                  label: "Delivery",
+                  description: canDeliver
+                    ? "Fee depends on your area"
+                    : "This vendor does not deliver",
+                  icon: <Bike size={20} strokeWidth={1.75} aria-hidden />,
+                  disabled: !canDeliver,
+                },
+              ]}
+            />
+            {!delivery && vendor?.pickupInstructions ? (
+              <p className="text-[13px] leading-[18px] text-ink-muted">
+                Pickup: {vendor.pickupInstructions}
+              </p>
+            ) : null}
+          </Section>
+
+          <Section step={2} title="Details">
+            {delivery ? (
+              <>
+                <FormField label="Delivery area" error={errors.zone}>
+                  {(control) => (
+                    <Select
+                      {...control}
+                      value={cart.deliveryZoneId ?? undefined}
+                      onValueChange={(value) => store().setDeliveryZone(value)}
+                      placeholder="Choose where to deliver"
+                      options={zones.map((z) => ({
+                        value: z.id,
+                        label: `${z.name} · ${formatGhs(z.feeGhs)}${z.minOrderGhs !== "0.00" ? ` · min ${formatGhs(z.minOrderGhs)}` : ""}`,
+                      }))}
+                    />
+                  )}
+                </FormField>
+
+                {saved.length > 0 ? (
+                  <RadioCardGroup
+                    label="Delivery address"
+                    value={chosenAddress}
+                    onValueChange={setAddressChoice}
+                    options={[
+                      ...saved.map((a) => ({
+                        value: a.id,
+                        label: a.label,
+                        description: [a.area, a.town, a.landmark].filter(Boolean).join(", "),
+                      })),
+                      { value: NEW, label: "A new address" },
+                    ]}
+                  />
+                ) : null}
+
+                {chosenAddress === NEW ? (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <FormField label="Area" error={errors.area} required>
+                      {(control) => (
+                        <Input
+                          {...control}
+                          value={newAddress.area}
+                          maxLength={100}
+                          placeholder="For example New Town"
+                          onChange={(e) => setNewAddress((a) => ({ ...a, area: e.target.value }))}
+                        />
+                      )}
+                    </FormField>
+                    <FormField label="Town" hint="(optional)">
+                      {(control) => (
+                        <Input
+                          {...control}
+                          value={newAddress.town}
+                          maxLength={80}
+                          onChange={(e) => setNewAddress((a) => ({ ...a, town: e.target.value }))}
+                        />
+                      )}
+                    </FormField>
+                    <FormField label="Landmark" hint="(optional)" className="sm:col-span-2">
+                      {(control) => (
+                        <Input
+                          {...control}
+                          value={newAddress.landmark}
+                          maxLength={150}
+                          placeholder="Near the blue gate opposite the pharmacy"
+                          onChange={(e) =>
+                            setNewAddress((a) => ({ ...a, landmark: e.target.value }))
+                          }
+                        />
+                      )}
+                    </FormField>
+                    <FormField
+                      label="Directions for the delivery guy"
+                      hint="(optional)"
+                      className="sm:col-span-2"
+                    >
+                      {(control) => (
+                        <Textarea
+                          {...control}
+                          rows={2}
+                          maxLength={500}
+                          value={newAddress.directions}
+                          onChange={(e) =>
+                            setNewAddress((a) => ({ ...a, directions: e.target.value }))
+                          }
+                        />
+                      )}
+                    </FormField>
+                    <Checkbox
+                      className="sm:col-span-2"
+                      checked={newAddress.save}
+                      onCheckedChange={(save) => setNewAddress((a) => ({ ...a, save }))}
+                    >
+                      Save this address for next time
+                    </Checkbox>
+                    {newAddress.save ? (
+                      <FormField label="Name it" hint="(optional)" className="sm:col-span-2">
+                        {(control) => (
+                          <Input
+                            {...control}
+                            value={newAddress.label}
+                            maxLength={40}
+                            placeholder="Home, Office, Hostel…"
+                            onChange={(e) =>
+                              setNewAddress((a) => ({ ...a, label: e.target.value }))
+                            }
+                          />
+                        )}
+                      </FormField>
+                    ) : null}
+                  </div>
+                ) : null}
+              </>
+            ) : null}
+
+            <FormField
+              label={delivery ? "Phone for the delivery guy" : "Phone for the vendor"}
+              help="We use your account number unless you change it."
+              error={errors.recipientPhone}
+            >
+              {(control) => (
+                <PhoneInput
+                  {...control}
+                  value={phoneValue}
+                  onChange={(e) => setRecipientPhone(e.target.value)}
+                />
+              )}
+            </FormField>
+            <FormField label="Note for the vendor" hint="(optional)" error={errors.note}>
+              {(control) => (
+                <Textarea
+                  {...control}
+                  rows={2}
+                  maxLength={500}
+                  value={note}
+                  placeholder="No pepper, please."
+                  onChange={(e) => setNote(e.target.value)}
+                />
+              )}
+            </FormField>
+          </Section>
+
+          <Section step={3} title="Who pays?">
+            <RadioCardGroup
+              label="Who pays"
+              value={mode}
+              onValueChange={(value) => setMode(value as PaymentMode)}
+              options={[
+                {
+                  value: "SELF",
+                  label: "I'll pay",
+                  description: "Pay now with Mobile Money or card",
+                  icon: <Wallet size={20} strokeWidth={1.75} aria-hidden />,
+                },
+                {
+                  value: "PAY_FOR_ME",
+                  label: "Pay for Me",
+                  description: "YƐ Me CHOO…!: share a link and someone else pays",
+                  icon: <HandCoins size={20} strokeWidth={1.75} aria-hidden />,
+                },
+                ...(communityEnabled
+                  ? [
+                      {
+                        value: "COMMUNITY",
+                        label: "Ask the community",
+                        description: "Post your request publicly; one kind person can cover it",
+                        icon: <Users size={20} strokeWidth={1.75} aria-hidden />,
+                      },
+                    ]
+                  : []),
+              ]}
+            />
+            {selfBlocked ? (
+              <FormAlert tone="info">
+                Online payment is switched off right now. You can still use Pay for Me, or try again
+                later.
+              </FormAlert>
+            ) : null}
+            {mode === "PAY_FOR_ME" ? (
+              <div className="grid gap-3">
+                <FormField
+                  label="Your name on the link"
+                  hint="(optional)"
+                  help="Shown to the person who pays. Your phone number is never shown."
+                >
+                  {(control) => (
+                    <Input
+                      {...control}
+                      value={payForMe.displayName}
+                      maxLength={60}
+                      placeholder={me.data?.firstName ?? ""}
+                      onChange={(e) => setPayForMe((p) => ({ ...p, displayName: e.target.value }))}
+                    />
+                  )}
+                </FormField>
+                <FormField label="Message" hint="(optional)" error={errors.payForMe}>
+                  {(control) => (
+                    <Textarea
+                      {...control}
+                      rows={2}
+                      maxLength={200}
+                      value={payForMe.message}
+                      placeholder="Please help me with lunch today!"
+                      onChange={(e) => setPayForMe((p) => ({ ...p, message: e.target.value }))}
+                    />
+                  )}
+                </FormField>
+              </div>
+            ) : null}
+            {mode === "COMMUNITY" ? (
+              <div className="grid gap-3">
+                <FormAlert tone="info">
+                  Your request will be public on ChooLink: anyone can see the meal, the vendor and
+                  your story, and one person can choose to pay for it. Your phone number and address
+                  are never shown.
+                </FormAlert>
+                <FormField label="Your story" hint="(optional)" error={errors.story}>
+                  {(control) => (
+                    <Textarea
+                      {...control}
+                      rows={3}
+                      maxLength={300}
+                      value={story}
+                      placeholder="A short line about why this meal would help today."
+                      onChange={(e) => setStory(e.target.value)}
+                    />
+                  )}
+                </FormField>
+                <Checkbox
+                  checked={showName}
+                  onCheckedChange={setShowName}
+                  description={
+                    showName
+                      ? `Shown as ${me.data?.communityDisplayName ?? me.data?.firstName ?? "your first name"}.`
+                      : "Shown as “Someone”."
+                  }
+                >
+                  Show my name on the request
+                </Checkbox>
+              </div>
+            ) : null}
+          </Section>
+        </div>
+
+        <aside aria-labelledby="step-4" className="flex flex-col gap-4 md:sticky md:top-24">
+          <Card className="flex flex-col gap-4 rounded-2xl border-navy/10 p-4 shadow-card md:p-5">
+            <div className="flex items-center justify-between gap-3">
+              <h2 id="step-4" className="text-[18px] leading-6 font-bold text-navy">
+                Review your order
+              </h2>
+              <span className="rounded-full bg-navy-50 px-2.5 py-1 text-[11px] leading-4 font-bold text-navy">
+                FINAL STEP
+              </span>
+            </div>
+            {summary}
+            {formError ? <FormAlert>{formError}</FormAlert> : null}
+            <div className="hidden md:block">
+              <NetworkButton
+                size="lg"
+                fullWidth
+                onClick={submit}
+                disabled={blocked}
+                loading={createOrder.isPending || saveAddress.isPending}
+                loadingLabel={pendingLabel}
+              >
+                {ctaLabel}
+              </NetworkButton>
+            </div>
+            <p className="text-center text-[13px] leading-[18px] text-ink-muted">
+              {mode === "SELF"
+                ? "Your payment is processed securely by Paystack."
+                : mode === "PAY_FOR_ME"
+                  ? "You’ll get a private link to share. No payment is taken now."
+                  : "Your request will be shared with the community. No payment is taken now."}
+            </p>
+          </Card>
+        </aside>
+      </div>
+
+      <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-20 -mx-4 border-t border-line bg-white px-4 py-3 md:hidden">
+        <NetworkButton
+          size="lg"
+          fullWidth
+          onClick={submit}
+          disabled={blocked}
+          loading={createOrder.isPending || saveAddress.isPending}
+          loadingLabel={pendingLabel}
+        >
+          {ctaLabel}
+        </NetworkButton>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,80 @@
+import { getDataSource } from "@/database/data-source";
+import { flushStorageDeletes } from "@/lib/storage/deleteQueue";
+import { dispatchQueuedSms } from "@/lib/notifications/smsDispatcher";
+import { dispatchQueuedPush, purgePushData } from "@/lib/push/pushDispatcher";
+import { VendorDebtService } from "@/modules/vendor/vendorDebt.service";
+import { writeAuditLog } from "@/lib/audit/writeAuditLog";
+import { AuditAction, AuditCategory } from "@/lib/audit/auditActions";
+import { OrderService } from "@/modules/order/order.service";
+import { PaymentService } from "@/modules/payment/payment.service";
+import { RefundService } from "@/modules/payment/refund.service";
+
+/**
+ * Background jobs. Order matters in `tick`: payments are settled first (so a just-paid order is never expired), then time-outs,
+ * then refunds created by those time-outs are sent, then the outboxes are flushed.
+ */
+export type JobName = "payments-reconcile" | "acceptance-timeout" | "expire-unpaid" | "refunds" | "vendor-debt" | "sms-dispatch" | "push-dispatch" | "storage-cleanup" | "purge";
+export const JOB_NAMES: readonly JobName[] = ["payments-reconcile", "acceptance-timeout", "expire-unpaid", "refunds", "vendor-debt", "sms-dispatch", "push-dispatch", "storage-cleanup", "purge"];
+
+const count = (r: unknown) => (Array.isArray(r) ? Number(r[1] ?? 0) : 0); // pg driver returns [rows, affected] for DELETE/UPDATE
+
+async function purge() {
+  const db = await getDataSource();
+  const tokens = await db.query(`DELETE FROM user_tokens WHERE expires_at < now() - interval '7 days' OR (used_at IS NOT NULL AND used_at < now() - interval '7 days') OR (revoked_at IS NOT NULL AND revoked_at < now() - interval '7 days')`);
+  const sessions = await db.query(`DELETE FROM user_sessions WHERE expires_at < now() - interval '30 days' OR (revoked_at IS NOT NULL AND revoked_at < now() - interval '30 days')`);
+  const otps = await db.query(`DELETE FROM user_otps WHERE created_at < now() - interval '2 days'`);
+  // Read in-app notifications are kept 90 days, unread ones 180 days.
+  const notes = await db.query(`DELETE FROM notifications WHERE (read_at IS NOT NULL AND created_at < now() - interval '90 days') OR created_at < now() - interval '180 days'`);
+  // One-time codes inside sent SMS are useless after delivery: the text is blanked after a day, the row (who/when/status) stays.
+  const otpSms = await db.query(`UPDATE sms_messages SET body = '[code removed]' WHERE kind = 'OTP' AND status IN ('SENT','FAILED','SKIPPED') AND created_at < now() - interval '1 day' AND body <> '[code removed]'`);
+  const views = await db.query(`DELETE FROM meal_view_stats WHERE day < (now() AT TIME ZONE 'Africa/Accra')::date - 400`);
+  const push = await purgePushData();
+  const result = {
+    tokensDeleted: count(tokens), sessionsDeleted: count(sessions), otpsDeleted: count(otps), notificationsDeleted: count(notes), otpSmsCleared: count(otpSms),
+    viewStatsDeleted: count(views), pushNotificationsDeleted: push.notifications, pushSubscriptionsDeleted: push.subscriptions,
+  };
+  await writeAuditLog({ category: AuditCategory.SYSTEM, action: AuditAction.CRON_PURGE, summary: "Purged expired tokens, sessions, codes and old notifications", newValues: result });
+  return result;
+}
+
+/** One run of a job at a time across all instances (PostgreSQL advisory lock). */
+async function exclusively(job: JobName, fn: () => Promise<Record<string, unknown>>): Promise<Record<string, unknown>> {
+  const db = await getDataSource();
+  const qr = db.createQueryRunner();
+  await qr.connect();
+  try {
+    await qr.startTransaction();
+    const got = (await qr.query(`SELECT pg_try_advisory_xact_lock(hashtext($1)) AS ok`, [`cron:${job}`])) as { ok: boolean }[];
+    if (!got[0]?.ok) { await qr.rollbackTransaction(); return { skipped: "previous run still in progress" }; }
+    try { return await fn(); }
+    finally { await qr.rollbackTransaction().catch(() => undefined); }
+  } finally { await qr.release(); }
+}
+
+export const CronService = {
+  run(job: JobName): Promise<Record<string, unknown>> { return exclusively(job, () => this.runJob(job)); },
+
+  async runJob(job: JobName): Promise<Record<string, unknown>> {
+    switch (job) {
+      case "payments-reconcile": return { ...(await PaymentService.reconcilePending()) };
+      case "acceptance-timeout": return { ...(await OrderService.rejectTimedOut()) };
+      case "expire-unpaid": return { ...(await OrderService.expireUnpaid()) };
+      case "refunds": return { ...(await RefundService.runDue()) };
+      case "vendor-debt": return { ...(await VendorDebtService.runDue()) };
+      case "sms-dispatch": return { ...(await dispatchQueuedSms({ limit: 100 })) };
+      case "push-dispatch": return { ...(await dispatchQueuedPush({ limit: 300 })) };
+      case "storage-cleanup": return { ...(await flushStorageDeletes(150)) };
+      case "purge": return purge();
+    }
+  },
+
+  /** Runs every job in order; one failing job never prevents the others from running. */
+  async runAll(): Promise<Record<string, { ok: boolean; result?: Record<string, unknown>; error?: string }>> {
+    const out: Record<string, { ok: boolean; result?: Record<string, unknown>; error?: string }> = {};
+    for (const job of JOB_NAMES) {
+      try { out[job] = { ok: true, result: await this.run(job) }; }
+      catch (err) { console.error(`Cron job ${job} failed`, err); out[job] = { ok: false, error: err instanceof Error ? err.message : "failed" }; }
+    }
+    return out;
+  },
+};

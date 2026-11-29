@@ -1,0 +1,43 @@
+import { respond } from "@/lib/http/response";
+import { csvResponse } from "@/lib/http/csv";
+import { RateRules } from "@/lib/rateLimit/rules";
+import { qs, qsBool, qsDateTime, qsUuid } from "@/lib/validation/validator";
+import { VendorDebtService } from "@/modules/vendor/vendorDebt.service";
+import { writeAuditLog } from "@/lib/audit/writeAuditLog";
+import { AuditAction, AuditCategory } from "@/lib/audit/auditActions";
+import type { AuthedContext, VendorContext } from "@/middleware/routes";
+import { AnalyticsService, rangeFrom } from "./analytics.service";
+
+const range = (q: URLSearchParams) => rangeFrom(qs(q, "period", 10), qsDateTime(q, "from"), qsDateTime(q, "to"));
+const stamp = (d: Date) => d.toISOString().slice(0, 10);
+
+export const AnalyticsController = {
+  async vendor(ctx: VendorContext) { return respond.ok(await AnalyticsService.vendor(ctx.actor.vendor.vendorId, range(ctx.query))); },
+  async vendorOrdersCsv(ctx: VendorContext) {
+    ctx.limit(RateRules.EXPORT);
+    const r = range(ctx.query);
+    const csv = await AnalyticsService.ordersCsv(ctx.actor.vendor.vendorId, r);
+    await writeAuditLog({ actorUserId: ctx.actor.userId, vendorId: ctx.actor.vendor.vendorId, category: AuditCategory.PLATFORM, action: AuditAction.REPORT_EXPORTED, summary: `Vendor orders ${stamp(r.from)}..${stamp(r.to)}`, meta: ctx.meta });
+    return csvResponse(`choolink-orders-${ctx.actor.vendor.slug}-${stamp(r.from)}.csv`, csv);
+  },
+  async platform(ctx: AuthedContext) { return respond.ok(await AnalyticsService.platform(range(ctx.query))); },
+  /** Vendors who owe after refunds, held stores first (?onHold=true, ?overdue=true, ?vendorId=). */
+  async vendorBalances(ctx: AuthedContext) {
+    return respond.ok(await VendorDebtService.adminList({ onHold: qsBool(ctx.query, "onHold") === true, overdue: qsBool(ctx.query, "overdue") === true, vendorId: qsUuid(ctx.query, "vendorId") }));
+  },
+  async adminVendorAnalytics(ctx: AuthedContext) { return respond.ok(await AnalyticsService.vendor(ctx.id(), range(ctx.query))); },
+  async ordersCsv(ctx: AuthedContext) {
+    ctx.limit(RateRules.EXPORT);
+    const r = range(ctx.query);
+    const csv = await AnalyticsService.ordersCsv(null, r);
+    await writeAuditLog({ actorUserId: ctx.actor.userId, category: AuditCategory.PLATFORM, action: AuditAction.REPORT_EXPORTED, summary: `All orders ${stamp(r.from)}..${stamp(r.to)}`, meta: ctx.meta });
+    return csvResponse(`choolink-orders-${stamp(r.from)}.csv`, csv);
+  },
+  async commissionCsv(ctx: AuthedContext) {
+    ctx.limit(RateRules.EXPORT);
+    const r = range(ctx.query);
+    const csv = await AnalyticsService.commissionCsv(r);
+    await writeAuditLog({ actorUserId: ctx.actor.userId, category: AuditCategory.PLATFORM, action: AuditAction.REPORT_EXPORTED, summary: `Commission summary ${stamp(r.from)}..${stamp(r.to)}`, meta: ctx.meta });
+    return csvResponse(`choolink-commission-${stamp(r.from)}.csv`, csv);
+  },
+};

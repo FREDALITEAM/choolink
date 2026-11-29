@@ -1,0 +1,87 @@
+# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+
+# dependencies
+/node_modules
+/.pnp
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
+
+# testing
+/coverage
+
+# next.js
+/.next/
+/out/
+
+# production
+/build
+
+# misc
+.DS_Store
+*.pem
+
+# debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# env files – real secrets are never committed; the template is
+.env*
+!.env.example
+
+# vercel
+.vercel
+
+# typescript
+*.tsbuildinfo
+next-env.d.ts
+
+# local uploads (STORAGE_DRIVER=local)
+/public/uploads/
+
+# compiled output (tsconfig.typeorm.json → ./dist)
+/dist
+
+# logs
+logs/
+*.log
+
+# secrets and keys that must never reach git
+*.key
+*.p12
+*.pfx
+*.crt
+credentials*.json
+service-account*.json
+ngrok.yml
+# Insomnia/Postman exports WITH environments contain real tokens and passwords.
+# Only the generated insomnia/ChooLink.insomnia.json (development placeholders) is committed.
+*.with-env.json
+*.postman_environment.json
+
+# database dumps and backups
+*.dump
+*.backup
+/backups/
+
+# local tool settings
+.claude/settings.local.json
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+Thumbs.db
+desktop.ini
+
+# build caches
+.turbo/
+.eslintcache
+
+# prompts for the AI coding agent (local hand-offs, not part of the app)
+FRONTEND_PROMPT_*.md
+**/FRONTEND_PROMPT_*.md
