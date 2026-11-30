@@ -34,17 +34,17 @@ export function FormField({ label, help, error, required, hint, className, child
         {label}
         {hint ? <span className="ml-1 font-medium text-ink-muted">{hint}</span> : null}
       </label>
+      {help ? (
+        <p id={helpId} className="text-[13px] leading-[18px] font-medium text-ink-muted">
+          {help}
+        </p>
+      ) : null}
       {children({
         id,
         "aria-describedby": describedBy || undefined,
         "aria-invalid": error ? true : undefined,
         "aria-required": required ? true : undefined,
       })}
-      {help ? (
-        <p id={helpId} className="text-[13px] leading-[18px] font-medium text-ink-muted">
-          {help}
-        </p>
-      ) : null}
       {error ? (
         <p
           id={errorId}

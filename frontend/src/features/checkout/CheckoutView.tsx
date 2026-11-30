@@ -507,7 +507,7 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
               <>
                 <FormField
                   label="Delivery zone"
-                  help="Areas this vendor delivers to. Pick the one closest to you."
+                  help="Places this vendor delivers to. Pick the one closest to you."
                   error={errors.zone}
                 >
                   {(control) => (
@@ -548,7 +548,7 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
                           {...control}
                           value={newAddress.area}
                           maxLength={100}
-                          placeholder="E.g, New Town"
+                          placeholder="E.g, New town"
                           onChange={(e) => setNewAddress((a) => ({ ...a, area: e.target.value }))}
                         />
                       )}
