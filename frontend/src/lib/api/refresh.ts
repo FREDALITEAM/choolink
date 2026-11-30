@@ -14,9 +14,8 @@ type Options = {
 };
 
 /**
- * Refresh tokens rotate and the backend treats a replayed one as theft, so parallel requests that carry the same
- * refresh token must share a single refresh. A successful result is also kept briefly for requests that were sent
- * before the browser received the new cookies.
+ * The API accepts a just-replaced refresh token during its grace period. This per-instance lock avoids unnecessary
+ * concurrent refreshes, and a successful result is kept briefly for requests sent before the browser receives cookies.
  */
 export function createRefresher(
   refresh: (refreshToken: string) => Promise<RefreshResult>,

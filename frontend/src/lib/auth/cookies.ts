@@ -1,6 +1,7 @@
 import "server-only";
 import type { NextResponse } from "next/server";
 import type { RefreshedTokensDto } from "@/lib/api/types/auth";
+import { ACCESS_EXPIRY_COOKIE } from "./session-cookies";
 
 export const ACCESS_COOKIE = "cl_at";
 export const REFRESH_COOKIE = "cl_rt";
@@ -24,14 +25,24 @@ export function setSessionCookies(response: NextResponse, tokens: RefreshedToken
     ...base,
     maxAge: Math.max(tokens.expiresIn - ACCESS_EARLY_SECONDS, 60),
   });
+  setAccessExpiryCookie(response, Date.now() + tokens.expiresIn * 1000);
   response.cookies.set(REFRESH_COOKIE, tokens.refreshToken, {
     ...base,
     maxAge: REFRESH_MAX_AGE_SECONDS,
   });
 }
 
+export function setAccessExpiryCookie(response: NextResponse, expiresAt: number): void {
+  response.cookies.set(ACCESS_EXPIRY_COOKIE, String(expiresAt), {
+    ...base,
+    httpOnly: false,
+    maxAge: REFRESH_MAX_AGE_SECONDS,
+  });
+}
+
 export function clearSessionCookies(response: NextResponse): void {
   response.cookies.set(ACCESS_COOKIE, "", { ...base, maxAge: 0 });
+  response.cookies.set(ACCESS_EXPIRY_COOKIE, "", { ...base, httpOnly: false, maxAge: 0 });
   response.cookies.set(REFRESH_COOKIE, "", { ...base, maxAge: 0 });
   response.cookies.set(VENDOR_COOKIE, "", { ...base, maxAge: 0 });
 }

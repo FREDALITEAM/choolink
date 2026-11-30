@@ -36,6 +36,20 @@ export const ERR_SESSION_EXPIRED: ErrorSpec = {
   key: "session_expired",
   message: "Your session has expired. Please sign in again.",
 };
+export const ERR_TOKEN_EXPIRED: ErrorSpec = {
+  status: 401,
+  code: "CHL_E0203",
+  label: "SESSION_EXPIRED",
+  key: "token_expired",
+  message: "Your session was renewed. Please retry your request.",
+};
+export const ERR_UNAUTHORIZED: ErrorSpec = {
+  status: 401,
+  code: "CHL_E0202",
+  label: "UNAUTHORIZED",
+  key: "unauthorized",
+  message: "This request was not authorized.",
+};
 export const ERR_BAD_PATH: ErrorSpec = {
   status: 404,
   code: "CHL_E0007",

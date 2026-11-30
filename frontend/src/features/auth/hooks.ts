@@ -19,7 +19,7 @@ export function useMe() {
       try {
         return (await sessionApi.get<MeDto>("me", { signal })).data;
       } catch (error) {
-        if (error instanceof ApiError && error.status === 401) return null;
+        if (error instanceof ApiError && error.key === "session_expired") return null;
         throw error;
       }
     },

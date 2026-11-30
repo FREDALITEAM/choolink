@@ -1,11 +1,13 @@
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import { SeoFooter } from "@/components/seo/SeoFooter";
 
 export default function SeoLayout({ children }: { children: ReactNode }) {
   return (
     <>
       {children}
-      <SeoFooter />
+      <Suspense fallback={null}>
+        <SeoFooter />
+      </Suspense>
     </>
   );
 }

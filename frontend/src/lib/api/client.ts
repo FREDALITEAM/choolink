@@ -21,12 +21,7 @@ export type RequestOptions = {
 
 type InternalOptions = RequestOptions & { redirectOnUnauthorized: boolean };
 
-const SIGNED_OUT_KEYS = new Set([
-  "session_expired",
-  "unauthorized",
-  "invalid_token",
-  "token_expired",
-]);
+const SIGNED_OUT_KEYS = new Set(["session_expired"]);
 
 export function buildQuery(query?: Record<string, QueryValue>): string {
   if (!query) return "";

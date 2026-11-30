@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import { CustomerShell } from "@/components/customer/CustomerShell";
 import { SeoFooter } from "@/components/seo/SeoFooter";
 
@@ -13,7 +13,9 @@ export default function CustomerLayout({
     <CustomerShell>
       {children}
       {modal}
-      <SeoFooter />
+      <Suspense fallback={null}>
+        <SeoFooter />
+      </Suspense>
     </CustomerShell>
   );
 }

@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { refreshSession } from "@/lib/api/backend";
+import { csrfGuard, ERR_SESSION_EXPIRED, ERR_UNREACHABLE, errorResponse } from "@/lib/api/http";
 import { REFRESH_COOKIE, clearSessionCookies, setSessionCookies } from "@/lib/auth/cookies";
 import { safeNext } from "@/lib/auth/next-path";
 
@@ -17,7 +18,6 @@ function redirectTo(location: string) {
 export async function GET(req: NextRequest) {
   const next = safeNext(req.nextUrl.searchParams.get("next"));
   const toLogin = `/login?next=${encodeURIComponent(next)}`;
-
   const refreshToken = req.cookies.get(REFRESH_COOKIE)?.value;
   if (!refreshToken) return redirectTo(toLogin);
 
@@ -27,7 +27,36 @@ export async function GET(req: NextRequest) {
     setSessionCookies(response, result.tokens);
     return response;
   }
+  if (result.network) return errorResponse(ERR_UNREACHABLE);
   const response = redirectTo(toLogin);
-  if (!result.network) clearSessionCookies(response);
+  clearSessionCookies(response);
+  return response;
+}
+
+/** Refreshes an open browser session before its access token expires. */
+export async function POST(req: NextRequest) {
+  const blocked = csrfGuard(req);
+  if (blocked) return blocked;
+
+  const refreshToken = req.cookies.get(REFRESH_COOKIE)?.value;
+  if (!refreshToken) {
+    const response = errorResponse(ERR_SESSION_EXPIRED);
+    clearSessionCookies(response);
+    return response;
+  }
+
+  const result = await refreshSession(refreshToken);
+  if (result.ok) {
+    const response = new NextResponse(null, {
+      status: 204,
+      headers: { "Cache-Control": "no-store" },
+    });
+    setSessionCookies(response, result.tokens);
+    return response;
+  }
+  if (result.network) return errorResponse(ERR_UNREACHABLE);
+
+  const response = errorResponse(ERR_SESSION_EXPIRED);
+  clearSessionCookies(response);
   return response;
 }

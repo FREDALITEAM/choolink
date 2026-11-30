@@ -9,7 +9,13 @@ import {
   setSessionCookies,
 } from "@/lib/auth/cookies";
 import { createRefresher, type RefreshResult } from "./refresh";
-import { ERR_SESSION_EXPIRED, ERR_UNREACHABLE, errorResponse } from "./http";
+import {
+  ERR_SESSION_EXPIRED,
+  ERR_TOKEN_EXPIRED,
+  ERR_UNAUTHORIZED,
+  ERR_UNREACHABLE,
+  errorResponse,
+} from "./http";
 import type { ApiEnvelope } from "./types/common";
 import type { RefreshedTokensDto } from "./types/auth";
 
@@ -47,7 +53,9 @@ async function refreshWithBackend(refreshToken: string): Promise<RefreshResult> 
   const body = (await response.json().catch(() => null)) as
     ApiEnvelope<RefreshedTokensDto> | { key?: string } | null;
   if (response.ok && body && "data" in body && body.data) return { ok: true, tokens: body.data };
-  if (response.status >= 500) return { ok: false, network: true };
+  if (response.status === 408 || response.status === 425 || response.status === 429 || response.status >= 500) {
+    return { ok: false, network: true };
+  }
   return { ok: false, network: false, key: body && "key" in body ? body.key : undefined };
 }
 
@@ -93,13 +101,6 @@ type Outcome = {
   clear?: boolean;
 };
 
-async function readError(response: Response): Promise<{ key?: string } | null> {
-  return (await response
-    .clone()
-    .json()
-    .catch(() => null)) as { key?: string } | null;
-}
-
 /**
  * Sends a request to the backend as the signed-in user. The access token comes from the httpOnly cookie. When it is
  * missing or the backend says it expired, the session is refreshed once (shared between parallel requests) and the call
@@ -109,7 +110,6 @@ export async function callBackend(req: NextRequest, spec: Spec): Promise<Outcome
   let accessToken = req.cookies.get(ACCESS_COOKIE)?.value;
   const refreshToken = req.cookies.get(REFRESH_COOKIE)?.value;
   let tokens: RefreshedTokensDto | undefined;
-  let clear = false;
 
   const hasBody = !["GET", "HEAD"].includes(spec.method) && req.body !== null;
   const declaredLength = Number(req.headers.get("content-length") ?? NaN);
@@ -127,7 +127,7 @@ export async function callBackend(req: NextRequest, spec: Spec): Promise<Outcome
     } else if (result.network) {
       return { response: errorResponse(ERR_UNREACHABLE) };
     } else {
-      clear = true;
+      return { response: errorResponse(ERR_SESSION_EXPIRED), clear: true };
     }
   }
 
@@ -152,37 +152,38 @@ export async function callBackend(req: NextRequest, spec: Spec): Promise<Outcome
   try {
     upstream = await send(accessToken);
   } catch {
-    return { response: errorResponse(ERR_UNREACHABLE) };
+    return { response: errorResponse(ERR_UNREACHABLE), tokens };
   }
 
-  if (upstream.status === 401 && accessToken) {
-    const error = await readError(upstream);
-    if (error?.key === "session_expired") {
-      clear = true;
-    } else if (error?.key === "token_expired" && !tokens) {
-      if (!refreshToken) {
-        clear = true;
-      } else {
-        const result = await refreshSession(refreshToken);
-        if (result.ok) {
-          tokens = result.tokens;
-          if (replayable) {
-            try {
-              upstream = await send(result.tokens.accessToken);
-            } catch {
-              return { response: errorResponse(ERR_UNREACHABLE), tokens };
-            }
-          }
-        } else if (result.network) {
-          return { response: errorResponse(ERR_UNREACHABLE) };
-        } else {
-          return { response: errorResponse(ERR_SESSION_EXPIRED), clear: true };
+  if (upstream.status === 401 && !tokens) {
+    if (!refreshToken) {
+      return { response: errorResponse(ERR_SESSION_EXPIRED), clear: true };
+    }
+    const result = await refreshSession(refreshToken);
+    if (result.ok) {
+      tokens = result.tokens;
+      if (replayable) {
+        try {
+          upstream = await send(result.tokens.accessToken);
+        } catch {
+          return { response: errorResponse(ERR_UNREACHABLE), tokens };
         }
       }
+    } else if (result.network) {
+      return { response: errorResponse(ERR_UNREACHABLE) };
+    } else {
+      return { response: errorResponse(ERR_SESSION_EXPIRED), clear: true };
     }
   }
 
-  return { response: upstream, tokens, clear };
+  if (upstream.status === 401 && tokens && !replayable) {
+    return { response: errorResponse(ERR_TOKEN_EXPIRED), tokens };
+  }
+  if (upstream.status === 401 && tokens) {
+    return { response: errorResponse(ERR_UNAUTHORIZED), tokens };
+  }
+
+  return { response: upstream, tokens };
 }
 
 /** Turns a backend response into the response sent to the browser, applying any cookie changes. */

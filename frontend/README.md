@@ -98,9 +98,11 @@ HSTS. Delivery, pay and payment pages are `no-store` and `noindex`.
    and `NEXT_PUBLIC_IMAGE_ORIGIN` to the R2 public origin if the API uses R2. This is a build-time setting; redeploy after changing it.
 3. Set the API's `FRONTEND_URL` to the same `NEXT_PUBLIC_APP_URL`, and its `TRUSTED_PROXY_COUNT` to match the proxies in
    front of it, so rate limits see the visitor's address (the BFF forwards `X-Forwarded-For`).
-4. The session refresh lock lives in each server instance's memory. Run the frontend as a single instance until
-   refresh-token handling supports coordination across multiple instances. Concurrent refreshes from separate
-   instances can cause the API to treat the second refresh as token reuse and sign the person out.
+4. The frontend stores access and refresh tokens in separate `HttpOnly`, `SameSite=Lax` cookies; the refresh cookie
+   lasts 30 days to match the API's `REFRESH_TOKEN_TTL_DAYS`. While a page is open, it refreshes the session about
+   60 seconds before access-token expiry. Multiple frontend instances are supported: the API accepts a just-replaced
+   refresh token for a 60-second grace period and returns the same rotated refresh token with a fresh access token,
+   while the frontend's per-instance single-flight lock still avoids duplicate refreshes handled by the same instance.
 
 ## End-to-end tests
 

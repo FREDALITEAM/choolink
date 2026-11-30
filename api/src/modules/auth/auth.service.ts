@@ -14,6 +14,7 @@ import { checkRateLimit } from "@/lib/rateLimit/inMemoryRateLimiter";
 import { EmailService } from "@/lib/email/email.service";
 import { resolveImageUrl } from "@/lib/storage/imageUrl";
 import { dispatchAfterCommit } from "@/lib/notifications/notify";
+import { decryptField, encryptField } from "@/lib/security/fieldCrypto";
 import { buildRefreshToken, createSession, dropPushDevices, parseRefreshToken, revokeAllSessions } from "./session.service";
 import { OtpService, invalidCode } from "./otp.service";
 
@@ -68,6 +69,9 @@ async function findByPhone(phone: string): Promise<UserRow | null> {
   const db = await getDataSource();
   return rowsOf<UserRow>(await db.query(`SELECT ${USER_COLS} FROM users WHERE phone = $1 AND deleted_at IS NULL`, [phone]))[0] ?? null;
 }
+
+/** How long the token that was just replaced is still accepted (parallel refreshes from one app). Short on purpose. */
+const REFRESH_GRACE_SECONDS = 60;
 
 export const AuthService = {
   /**
@@ -180,11 +184,33 @@ export const AuthService = {
     if (!parsed) throw Errors.invalidToken("Invalid refresh token");
     const db = await getDataSource();
     return db.transaction(async (m) => {
-      const s = rowsOf<{ id: string; user_id: string; refresh_token_hash: string; expires_at: Date }>(await m.query(
-        `SELECT id, user_id, refresh_token_hash, expires_at FROM user_sessions WHERE id = $1 AND revoked_at IS NULL FOR UPDATE`, [parsed.sessionId]))[0];
+      // FOR UPDATE serialises refreshes of one session: a parallel refresh waits here, then sees the rotation the first one made.
+      const s = rowsOf<{ id: string; user_id: string; refresh_token_hash: string; expires_at: Date; previous_refresh_token_hash: string | null;
+        in_grace: boolean; refresh_secret_enc: string | null }>(await m.query(
+        `SELECT id, user_id, refresh_token_hash, expires_at, previous_refresh_token_hash, refresh_secret_enc,
+                (rotated_at IS NOT NULL AND rotated_at > now() - make_interval(secs => $2)) AS in_grace
+           FROM user_sessions WHERE id = $1 AND revoked_at IS NULL FOR UPDATE`, [parsed.sessionId, REFRESH_GRACE_SECONDS]))[0];
       if (!s || new Date(s.expires_at) <= new Date()) throw appError(ErrorCodes.SESSION_EXPIRED, "Your session has expired. Please sign in again.", 401, "session_expired");
-      if (!safeEqualHex(s.refresh_token_hash, sha256Hex(parsed.secret))) {
-        // A rotated (already used) token was replayed: assume theft and kill the whole session.
+      const presented = sha256Hex(parsed.secret);
+      const tokens = (secret: string) => ({
+        accessToken: signAccessToken(s.user_id, s.id),
+        refreshToken: buildRefreshToken(s.id, secret),
+        tokenType: "Bearer" as const,
+        expiresIn: accessTokenTtlSeconds(),
+      });
+
+      if (!safeEqualHex(s.refresh_token_hash, presented)) {
+        // The token that was replaced a moment ago: a parallel request of the same app, not a thief. Give it the same new token.
+        if (s.in_grace && s.previous_refresh_token_hash && s.refresh_secret_enc && safeEqualHex(s.previous_refresh_token_hash, presented)) {
+          let current: string | null = null;
+          try { current = decryptField(s.refresh_secret_enc); } catch { current = null; }
+          if (current && safeEqualHex(s.refresh_token_hash, sha256Hex(current))) {
+            await loadActor(s.id, s.user_id);
+            await m.query(`UPDATE user_sessions SET last_used_at = now() WHERE id = $1`, [s.id]);
+            return tokens(current);
+          }
+        }
+        // Any other mismatch: a rotated (already used) token was replayed. Assume theft and kill the whole session.
         await m.query(`UPDATE user_sessions SET revoked_at = now(), revoked_reason = 'REFRESH_TOKEN_REUSE' WHERE id = $1`, [s.id]);
         await dropPushDevices(m, s.user_id, undefined, s.id);
         await writeAuditLog({ actorUserId: s.user_id, category: AuditCategory.SECURITY, action: AuditAction.SESSION_REUSE_DETECTED, entityType: "user_sessions", entityId: s.id, meta }, m);
@@ -192,13 +218,10 @@ export const AuthService = {
       }
       await loadActor(s.id, s.user_id); // re-validates the account before issuing anything new
       const secret = randomToken(32);
-      await m.query(`UPDATE user_sessions SET refresh_token_hash = $2, last_used_at = now() WHERE id = $1`, [s.id, sha256Hex(secret)]);
-      return {
-        accessToken: signAccessToken(s.user_id, s.id),
-        refreshToken: buildRefreshToken(s.id, secret),
-        tokenType: "Bearer" as const,
-        expiresIn: accessTokenTtlSeconds(),
-      };
+      await m.query(
+        `UPDATE user_sessions SET previous_refresh_token_hash = refresh_token_hash, rotated_at = now(), refresh_token_hash = $2, refresh_secret_enc = $3, last_used_at = now()
+          WHERE id = $1`, [s.id, sha256Hex(secret), encryptField(secret)]);
+      return tokens(secret);
     });
   },
 
