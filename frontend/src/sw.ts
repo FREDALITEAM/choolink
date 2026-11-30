@@ -85,8 +85,9 @@ const runtimeCaching: RuntimeCaching[] = [
     matcher: ({ url }) => sameOrigin(url) && url.pathname.startsWith("/uploads/"),
     handler: marketplaceCache("uploads"),
   },
-  // Everything else: network only.
-  { matcher: () => true, handler: new NetworkOnly() },
+  // Unmatched same-origin requests: network only. Do not intercept cross-origin images:
+  // the browser loads R2 directly, avoiding opaque-response caching and SW error fallbacks.
+  { matcher: ({ url }) => sameOrigin(url), handler: new NetworkOnly() },
 ];
 
 const serwist = new Serwist({
@@ -208,10 +209,22 @@ function urlBase64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {
 }
 
 // A page that cannot be fetched (offline, never cached) gets the precached, self-contained offline page.
-serwist.setCatchHandler(async ({ request }) =>
-  request.destination === "document"
-    ? ((await serwist.matchPrecache("/offline.html")) ?? Response.error())
-    : Response.error(),
-);
+serwist.setCatchHandler(async ({ request }) => {
+  if (request.destination === "document") {
+    return (await serwist.matchPrecache("/offline.html")) ?? Response.error();
+  }
+  if (request.destination === "image") {
+    return new Response(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#f0f4fa"/><path d="M13 38h38M18 40h28c-2 5-6 8-14 8s-12-3-14-8Z" fill="#102d59" opacity=".32"/></svg>',
+      {
+        headers: {
+          "Cache-Control": "no-store",
+          "Content-Type": "image/svg+xml",
+        },
+      },
+    );
+  }
+  return Response.error();
+});
 
 serwist.addEventListeners();

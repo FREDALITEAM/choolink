@@ -1,16 +1,13 @@
 import type { OrderDto, RefundDto } from "@/lib/api/types/order";
 import { formatGhs } from "@/lib/format/money";
+import { formatLongDate } from "@/lib/format/dates";
 
 export function refundPromise(refunds: RefundDto[]): string {
   const refund = refunds.find((item) => item.status !== "COMPLETED") ?? refunds.at(-1);
   if (!refund) return "ChooLink will refund you to the account you paid with.";
   if (refund.status === "COMPLETED")
     return `${formatGhs(refund.amountGhs)} has been refunded to the account you paid with.`;
-  const dueBy = new Intl.DateTimeFormat("en-GB", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-  }).format(new Date(refund.dueBy));
+  const dueBy = formatLongDate(refund.dueBy);
   return `${formatGhs(refund.amountGhs)} will be refunded to the account you paid with by ${dueBy}.`;
 }
 

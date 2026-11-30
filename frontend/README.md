@@ -23,7 +23,7 @@ npm run dev                  # http://localhost:3001
 | `API_URL` | Server only. The API's origin; the BFF and server-rendered pages call it. Never prefix it with `NEXT_PUBLIC_`. | `http://localhost:3000` |
 | `NEXT_PUBLIC_APP_URL` | This app's public URL: share links, metadata, CSRF origin check, delivery links. | `https://choolink.app` |
 | `NEXT_PUBLIC_APP_NAME` | Shown in titles. | `ChooLink` |
-| `IMAGES_ORIGIN` | Optional, read at build time. The origin food photos are served from when the API stores them in Cloudflare R2 (its `R2_PUBLIC_BASE_URL`); it is added to the Content Security Policy. Leave it empty with local storage (photos come through `/uploads`). | `https://images.choolink.app` |
+| `NEXT_PUBLIC_IMAGE_ORIGIN` | Required when images are stored in Cloudflare R2. Set it to the public image origin only (the origin of the API's `R2_PUBLIC_BASE_URL`); it is added to CSP `img-src`/`connect-src` and Next.js image `remotePatterns` at build time. Leave empty with local storage (`/uploads`). | `https://images.choolink.app` |
 | `NEXT_PUBLIC_SW_DEV` | Optional. `1` registers the service worker in `npm run dev` (it is production-only by default). | |
 
 **The API must point back at this app:** set the API's `FRONTEND_URL` to exactly `NEXT_PUBLIC_APP_URL`. The API builds
@@ -77,15 +77,17 @@ docs/                DESIGN.md (tokens, components), SCREENS.md (every screen an
 
 ### Caching and offline
 
-The service worker precaches only the shell and the offline page. It serves the public marketplace (pages,
-`/api/bff/marketplace/*`, images) stale-while-revalidate for a day, and never caches orders, payments, pay links,
-delivery links, accounts, the vendor workspace, the admin console, sessions or any other API call. Nothing is queued
-for replay. While offline, buttons that send changes are disabled.
+The service worker precaches only the shell and the offline page. It serves public marketplace pages,
+`/api/bff/marketplace/*`, same-origin optimized images and `/uploads` images stale-while-revalidate for a day. It does
+not intercept cross-origin R2 images, and never caches orders, payments, pay links, delivery links, accounts, the vendor
+workspace, the admin console, sessions or any other API call. Nothing is queued for replay. While offline, buttons that
+send changes are disabled.
 
 ### Security headers
 
-`next.config.ts` sets a Content Security Policy (same-origin everything; inline scripts are allowed because Next.js
-inlines its bootstrap in prerendered pages; Paystack is a full-page redirect), `X-Frame-Options: DENY`,
+`next.config.ts` sets a Content Security Policy (same-origin by default; only the configured image origin is additionally
+allowed for image display and fetches; inline scripts are allowed because Next.js inlines its bootstrap in prerendered
+pages; Paystack is a full-page redirect), `X-Frame-Options: DENY`,
 `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy` (camera disabled) and, on HTTPS,
 HSTS. Delivery, pay and payment pages are `no-store` and `noindex`.
 
@@ -93,7 +95,7 @@ HSTS. Delivery, pay and payment pages are `no-store` and `noindex`.
 
 1. Import the repository with `frontend` as the root directory; the framework preset is Next.js.
 2. Set `API_URL` (the API's public origin), `NEXT_PUBLIC_APP_URL` (the Vercel or custom domain), `NEXT_PUBLIC_APP_NAME`,
-   and `IMAGES_ORIGIN` if the API uses R2.
+   and `NEXT_PUBLIC_IMAGE_ORIGIN` to the R2 public origin if the API uses R2. This is a build-time setting; redeploy after changing it.
 3. Set the API's `FRONTEND_URL` to the same `NEXT_PUBLIC_APP_URL`, and its `TRUSTED_PROXY_COUNT` to match the proxies in
    front of it, so rate limits see the visitor's address (the BFF forwards `X-Forwarded-For`).
 4. The session refresh lock lives in each server instance's memory. Run the frontend as a single instance until

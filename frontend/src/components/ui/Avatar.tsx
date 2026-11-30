@@ -1,3 +1,6 @@
+"use client";
+
+import { useState } from "react";
 import Image from "next/image";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
@@ -32,10 +35,19 @@ function initials(name: string) {
 
 /** The photo when there is one, otherwise the initials. The API already serves a small WebP, so it is not re-processed. */
 export function Avatar({ name, src, size, className }: Props) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
   return (
     <span role="img" aria-label={name} className={cn(avatarVariants({ size }), className)}>
-      {src ? (
-        <Image src={src} alt="" fill sizes="80px" unoptimized className="object-cover" />
+      {src && failedSrc !== src ? (
+        <Image
+          src={src}
+          alt=""
+          fill
+          sizes="80px"
+          unoptimized
+          className="object-cover"
+          onError={() => setFailedSrc(src)}
+        />
       ) : (
         <span aria-hidden>{initials(name)}</span>
       )}

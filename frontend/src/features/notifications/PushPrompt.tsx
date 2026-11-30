@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { BellRing, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -27,6 +27,20 @@ const COPY = {
 } as const;
 
 const dismissedKey = (where: string) => `cl_push_prompt_${where}`;
+const DISMISSED_EVENT = "cl:push-prompt-dismissed";
+
+function readDismissed(where: string): boolean {
+  try {
+    return localStorage.getItem(dismissedKey(where)) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function subscribeToDismissals(notify: () => void) {
+  window.addEventListener(DISMISSED_EVENT, notify);
+  return () => window.removeEventListener(DISMISSED_EVENT, notify);
+}
 
 /**
  * A clear card that asks for notification permission only when tapped. Hidden when the browser can't do push, when the
@@ -38,13 +52,11 @@ export function PushPrompt({ where }: { where: keyof typeof COPY }) {
   const refresh = useRefreshPush();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [dismissed, setDismissed] = useState(() => {
-    try {
-      return typeof window !== "undefined" && localStorage.getItem(dismissedKey(where)) === "1";
-    } catch {
-      return false;
-    }
-  });
+  const dismissed = useSyncExternalStore(
+    subscribeToDismissals,
+    () => readDismissed(where),
+    () => false,
+  );
 
   if (dismissed && where === "order") return null;
   if (!local.data?.supported || !config.data?.enabled || !config.data.publicKey) return null;
@@ -73,7 +85,7 @@ export function PushPrompt({ where }: { where: keyof typeof COPY }) {
     } catch {
       // It shows again next time.
     }
-    setDismissed(true);
+    window.dispatchEvent(new Event(DISMISSED_EVENT));
   }
 
   return (

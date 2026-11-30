@@ -3,15 +3,9 @@
 import type { RefundDto } from "@/lib/api/types/order";
 import { useSetting } from "@/lib/config/ConfigProvider";
 import { formatGhs } from "@/lib/format/money";
+import { formatLongDate } from "@/lib/format/dates";
 import { formatPhone } from "@/lib/format/phone";
 import { Card } from "@/components/ui/Card";
-
-const promisedDate = (date: string) =>
-  new Intl.DateTimeFormat("en-GB", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-  }).format(new Date(date));
 
 function Progress({ status }: { status: RefundDto["status"] }) {
   const steps = [
@@ -55,7 +49,7 @@ export function RefundPromiseCard({ refunds }: { refunds: RefundDto[] }) {
               <strong className="tabular-nums">{formatGhs(refund.amountGhs)}</strong>{" "}
               {refund.status === "COMPLETED"
                 ? "has been refunded to the account you paid with."
-                : `will be refunded to the account you paid with by ${promisedDate(refund.dueBy)}.`}
+                : `will be refunded to the account you paid with by ${formatLongDate(refund.dueBy)}.`}
             </p>
             {refund.status === "FAILED" || refund.status === "NEEDS_ATTENTION" ? (
               <p className="text-[15px] font-semibold text-navy">Our team is working on it.</p>

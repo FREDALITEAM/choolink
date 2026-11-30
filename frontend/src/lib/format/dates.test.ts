@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatDateTime, formatRelative } from "./dates";
+import { formatDateTime, formatLongDate, formatRelative } from "./dates";
 
 const now = new Date("2026-03-10T12:00:00Z");
 
@@ -31,5 +31,11 @@ describe("formatRelative and clock skew", () => {
     expect(formatRelative("2026-03-10T12:01:30Z", new Date("2026-03-10T12:00:00Z"))).toBe(
       "just now",
     );
+  });
+});
+
+describe("formatLongDate", () => {
+  it("uses Accra's calendar date regardless of the runtime timezone", () => {
+    expect(formatLongDate("2026-03-10T23:30:00Z")).toBe("Tuesday 10 March");
   });
 });

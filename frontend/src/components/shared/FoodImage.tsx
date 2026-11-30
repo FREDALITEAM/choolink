@@ -1,3 +1,6 @@
+"use client";
+
+import { useState } from "react";
 import Image from "next/image";
 import { UtensilsCrossed } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -16,7 +19,8 @@ type Props = {
  * resized WebP (`cardUrl` for grids, `url` for detail), so the image optimiser is skipped.
  */
 export function FoodImage({ src, alt = "", sizes, className, priority }: Props) {
-  if (!src) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  if (!src || failedSrc === src) {
     return (
       <div
         role={alt ? "img" : undefined}
@@ -40,6 +44,7 @@ export function FoodImage({ src, alt = "", sizes, className, priority }: Props) 
       unoptimized
       priority={priority}
       className={cn("bg-navy-50 object-cover", className)}
+      onError={() => setFailedSrc(src)}
     />
   );
 }

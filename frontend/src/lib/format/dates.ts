@@ -15,6 +15,12 @@ const dateOnly = new Intl.DateTimeFormat(LOCALE, {
   month: "short",
   year: "numeric",
 });
+const longDate = new Intl.DateTimeFormat("en-GB", {
+  timeZone: TIME_ZONE,
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+});
 const timeOnly = new Intl.DateTimeFormat(LOCALE, {
   timeZone: TIME_ZONE,
   hour: "numeric",
@@ -35,6 +41,11 @@ export function formatDateTime(value: string | Date): string {
 export function formatDate(value: string | Date): string {
   const date = toDate(value);
   return date ? dateOnly.format(date) : "";
+}
+
+export function formatLongDate(value: string | Date): string {
+  const date = toDate(value);
+  return date ? longDate.format(date) : "";
 }
 
 export function formatTime(value: string | Date): string {
