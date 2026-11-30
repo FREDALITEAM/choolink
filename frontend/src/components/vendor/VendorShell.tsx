@@ -105,7 +105,7 @@ export function VendorShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex min-h-dvh">
-      <aside className="sticky top-0 hidden h-dvh w-70 shrink-0 flex-col gap-5 border-r border-line bg-white p-4 md:flex">
+      <aside className="sticky top-0 hidden h-dvh w-70 shrink-0 flex-col gap-5 overflow-y-auto overscroll-contain border-r border-line bg-white p-4 md:flex">
         <Link
           href="/"
           className="w-fit rounded-lg focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"

@@ -39,7 +39,7 @@ function ApplicationSkeleton() {
 
 export default function VendorApplyPage() {
   return (
-    <div className="min-h-dvh bg-[#f7f8fb]">
+    <div className="min-h-dvh bg-canvas">
       <header className="border-b border-line bg-white">
         <div className="mx-auto flex h-16 max-w-[1200px] items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
           <Link

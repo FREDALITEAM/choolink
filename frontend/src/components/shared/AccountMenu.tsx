@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import type { Route } from "next";
-import { useRouter } from "next/navigation";
-import { LogOut, Package, ShieldCheck, Store, User } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { Home, LogOut, Package, ShieldCheck, Store, User } from "lucide-react";
 import { Avatar } from "@/components/ui/Avatar";
 import { Button } from "@/components/ui/Button";
 import { DropdownMenu, type MenuItem } from "@/components/ui/DropdownMenu";
@@ -16,6 +16,7 @@ const icon = { size: 18, strokeWidth: 1.75, "aria-hidden": true } as const;
 /** The signed-in person's menu, or Sign in / Create account for a visitor. */
 export function AccountMenu() {
   const router = useRouter();
+  const pathname = usePathname();
   const me = useMe();
   const logout = useLogout();
 
@@ -29,33 +30,42 @@ export function AccountMenu() {
           <Link href="/login">Sign in</Link>
         </Button>
         <Button asChild size="sm">
-          <Link href="/register">Create account</Link>
+          <Link href="/register" aria-label="Create account">
+            Let&apos;s chop
+          </Link>
         </Button>
       </div>
     );
   }
 
   const fullName = `${user.firstName} ${user.lastName}`;
+  const inVendorWorkspace = pathname === "/vendor" || pathname.startsWith("/vendor/");
+  const inAdminDashboard = pathname === "/admin" || pathname.startsWith("/admin/");
   const items: MenuItem[] = [
     {
       type: "label",
       label: fullName,
       description: user.phone ? formatPhone(user.phone) : (user.email ?? undefined),
+      leading: <Avatar name={fullName} src={user.avatarUrl} size="md" />,
     },
     { type: "separator" },
     { label: "Account", icon: <User {...icon} />, href: "/account" as Route },
-    { label: "Orders", icon: <Package {...icon} />, href: "/orders" as Route },
+    { label: "Orders I placed", icon: <Package {...icon} />, href: "/orders" as Route },
   ];
   if (user.vendors.length > 0) {
-    items.push({ label: "Vendor workspace", icon: <Store {...icon} />, href: "/vendor" as Route });
+    items.push(
+      inVendorWorkspace
+        ? { label: "Customer space", icon: <Store {...icon} />, href: "/" as Route }
+        : { label: "Vendor workspace", icon: <Store {...icon} />, href: "/vendor" as Route },
+    );
   } else {
     items.push({ label: "Sell on ChooLink", icon: <Store {...icon} />, href: "/sell" as Route });
   }
   if (user.isAdmin) {
     items.push({
-      label: "Admin console",
-      icon: <ShieldCheck {...icon} />,
-      href: "/admin" as Route,
+      label: inAdminDashboard ? "Customer space" : "Admin console",
+      icon: inAdminDashboard ? <Home {...icon} /> : <ShieldCheck {...icon} />,
+      href: (inAdminDashboard ? "/" : "/admin") as Route,
     });
   }
   items.push(
@@ -72,10 +82,14 @@ export function AccountMenu() {
       trigger={
         <button
           type="button"
-          className="rounded-full focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-2 focus-visible:outline-none"
+          aria-label={`Open account menu for ${fullName}`}
+          className="group inline-flex items-center gap-1 rounded-full p-0.5 transition-colors hover:bg-navy-50 focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-2 focus-visible:outline-none"
         >
-          <Avatar name={fullName} src={user.avatarUrl} className="size-11" />
-          <span className="sr-only">account menu</span>
+          <Avatar
+            name={fullName}
+            src={user.avatarUrl}
+            className="size-10 ring-2 ring-white transition-shadow group-hover:ring-navy-100 md:size-11"
+          />
         </button>
       }
       items={items}

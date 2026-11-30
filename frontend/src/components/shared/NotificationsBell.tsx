@@ -73,7 +73,7 @@ function Latest({
 
 /**
  * The bell with the unread count: a link on phones, a popover with the latest items from 768px. `allHref` is the full
- * list in the current area (the vendor workspace has its own, so a vendor never lands in the customer app).
+ * list in the current area (the vendor workspace has its own, so a vendor never lands in the customer space).
  */
 export function NotificationsBell({
   allHref = "/notifications" as Route,

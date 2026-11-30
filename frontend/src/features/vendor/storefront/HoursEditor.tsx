@@ -8,6 +8,7 @@ import { FormAlert } from "@/components/ui/FormAlert";
 import { IconButton } from "@/components/ui/IconButton";
 import { Input } from "@/components/ui/Input";
 import { errorMessage } from "@/lib/api/errors";
+import { useUnsavedChanges } from "@/lib/hooks/useUnsavedChanges";
 import type { PrivateVendorDto } from "@/lib/api/types/vendor";
 import type { HourRangeDto } from "@/lib/format/hours";
 import { useVendor } from "../VendorContext";
@@ -58,11 +59,13 @@ export function HoursEditor({ vendor, readOnly }: { vendor: PrivateVendorDto; re
   const { active } = useVendor();
   const save = useSetHours(active.id);
   const [week, setWeek] = useState<Week>(() => toWeek(vendor.hours));
+  const [savedWeek, setSavedWeek] = useState<Week>(() => toWeek(vendor.hours));
   const [showErrors, setShowErrors] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const issues = problems(week);
-  const dirty = JSON.stringify(toList(week)) !== JSON.stringify(toList(toWeek(vendor.hours)));
+  const dirty = JSON.stringify(toList(week)) !== JSON.stringify(toList(savedWeek));
+  const guard = useUnsavedChanges(dirty && !readOnly);
 
   function update(day: number, ranges: Range[]) {
     setWeek((current) => ({ ...current, [day]: ranges }));
@@ -82,7 +85,9 @@ export function HoursEditor({ vendor, readOnly }: { vendor: PrivateVendorDto; re
     setError(null);
     try {
       const saved = await save.mutateAsync(toList(week));
-      setWeek(toWeek(saved.hours));
+      const nextWeek = toWeek(saved.hours);
+      setWeek(nextWeek);
+      setSavedWeek(nextWeek);
       setShowErrors(false);
     } catch (err) {
       setError(errorMessage(err));
@@ -200,6 +205,7 @@ export function HoursEditor({ vendor, readOnly }: { vendor: PrivateVendorDto; re
           Save opening hours
         </NetworkButton>
       )}
+      {guard}
     </div>
   );
 }

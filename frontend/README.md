@@ -96,9 +96,9 @@ HSTS. Delivery, pay and payment pages are `no-store` and `noindex`.
    and `IMAGES_ORIGIN` if the API uses R2.
 3. Set the API's `FRONTEND_URL` to the same `NEXT_PUBLIC_APP_URL`, and its `TRUSTED_PROXY_COUNT` to match the proxies in
    front of it, so rate limits see the visitor's address (the BFF forwards `X-Forwarded-For`).
-4. The session refresh lock lives in each server instance's memory. On several instances, two could refresh the same
-   session at once and the API would treat the second as token reuse and sign the person out. Keep a single region,
-   or add a shared lock (for example Redis) to `lib/api/refresh.ts` before scaling out.
+4. The session refresh lock lives in each server instance's memory. Run the frontend as a single instance until
+   refresh-token handling supports coordination across multiple instances. Concurrent refreshes from separate
+   instances can cause the API to treat the second refresh as token reuse and sign the person out.
 
 ## End-to-end tests
 

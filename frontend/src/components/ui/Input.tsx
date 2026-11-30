@@ -2,7 +2,7 @@ import type { InputHTMLAttributes, ReactNode, Ref } from "react";
 import { cn } from "@/lib/utils";
 
 export const fieldClass =
-  "w-full rounded-lg border border-line bg-white px-3 text-[15px] leading-[22px] text-ink placeholder:text-ink-muted transition-colors focus-visible:border-navy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:bg-navy-50 disabled:text-ink-muted aria-[invalid=true]:border-danger";
+  "w-full rounded-lg border border-line bg-white px-3 text-base leading-[22px] text-ink placeholder:text-ink-muted transition-colors focus-visible:border-navy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:bg-navy-50 disabled:text-ink-muted aria-[invalid=true]:border-danger";
 
 type InputProps = InputHTMLAttributes<HTMLInputElement> & {
   /** Content inside the left edge, for example a currency or country chip. */

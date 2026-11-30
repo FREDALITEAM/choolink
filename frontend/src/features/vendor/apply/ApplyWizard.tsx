@@ -335,7 +335,7 @@ export function ApplyWizard({ ownerName, phone }: { ownerName: string; phone: st
         }
         void handleSubmit(onSubmit)(event);
       }}
-      className="flex flex-col gap-5"
+      className="flex flex-col gap-5 rounded-2xl border border-line bg-white p-5 shadow-raised sm:gap-6 sm:p-8"
     >
       <div className="flex flex-col gap-3">
         <div className="flex items-center justify-between gap-3">
@@ -371,7 +371,7 @@ export function ApplyWizard({ ownerName, phone }: { ownerName: string; phone: st
 
       {formError ? <FormAlert>{formError}</FormAlert> : null}
 
-      <Card className="flex flex-col gap-5 rounded-2xl p-4 shadow-card sm:gap-6 sm:p-6">
+      <Card className="flex flex-col gap-5 rounded-xl border-0 p-0 shadow-none sm:gap-6">
         {step === 0 ? (
           <>
             <FormField label="Store name" error={errors.name?.message} required>

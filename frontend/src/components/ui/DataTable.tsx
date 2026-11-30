@@ -1,6 +1,6 @@
 "use client";
 
-import type { KeyboardEvent, ReactNode } from "react";
+import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { Skeleton } from "./Skeleton";
 
@@ -40,11 +40,22 @@ export function DataTable<Row>({
 }: Props<Row>) {
   if (!loading && rows.length === 0 && empty) return <div className={className}>{empty}</div>;
 
-  const activate = (row: Row) => (event: KeyboardEvent) => {
+  const activate = (row: Row) => (event: KeyboardEvent<HTMLElement>) => {
+    if (event.target !== event.currentTarget) return;
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       onRowClick?.(row);
     }
+  };
+  const clickRow = (row: Row) => (event: MouseEvent<HTMLElement>) => {
+    const target = event.target;
+    if (
+      target instanceof Element &&
+      target.closest('a, button, input, select, textarea, [role="button"], [role="link"], [contenteditable="true"]')
+    ) {
+      return;
+    }
+    onRowClick?.(row);
   };
   const [title, ...rest] = columns;
   const mobileColumns = rest.filter((column) => !column.hideOnMobile);
@@ -85,7 +96,7 @@ export function DataTable<Row>({
                   <tr
                     key={getRowId(row)}
                     tabIndex={onRowClick ? 0 : undefined}
-                    onClick={onRowClick ? () => onRowClick(row) : undefined}
+                    onClick={onRowClick ? clickRow(row) : undefined}
                     onKeyDown={onRowClick ? activate(row) : undefined}
                     className={cn(
                       "border-t border-line",
@@ -126,7 +137,7 @@ export function DataTable<Row>({
               <li
                 key={getRowId(row)}
                 tabIndex={onRowClick ? 0 : undefined}
-                onClick={onRowClick ? () => onRowClick(row) : undefined}
+                onClick={onRowClick ? clickRow(row) : undefined}
                 onKeyDown={onRowClick ? activate(row) : undefined}
                 className={cn(
                   "rounded-xl border border-line bg-white p-4 shadow-card",

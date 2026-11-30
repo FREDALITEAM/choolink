@@ -97,10 +97,8 @@ export const AccountService = {
   async saveAddress(actor: Actor, input: AddressInput, id?: string) {
     const db = await getDataSource();
     return db.transaction(async (m) => {
-      if (!id) {
-        const n = rowsOf<{ n: number }>(await m.query(`SELECT count(*)::int AS n FROM customer_addresses WHERE user_id = $1`, [actor.userId]))[0].n;
-        if (n >= MAX_ADDRESSES) throw Errors.invalidState(`You can save up to ${MAX_ADDRESSES} addresses. Remove one first.`);
-      }
+      // One address save per user at a time, so two taps at the same moment cannot both insert.
+      await m.query(`SELECT pg_advisory_xact_lock(hashtext('addresses:' || $1))`, [actor.userId]);
       const makeDefault = input.isDefault === true;
       if (makeDefault) await m.query(`UPDATE customer_addresses SET is_default = false WHERE user_id = $1 AND is_default`, [actor.userId]);
       const vals = [input.label, input.town ?? null, input.area, input.landmark ?? null, input.directions ?? null, input.mapUrl ?? null,
@@ -113,7 +111,18 @@ export const AccountService = {
             WHERE id = $1 AND user_id = $2 RETURNING *`, [id, actor.userId, ...vals, makeDefault]))[0];
         if (!row) throw Errors.notFound("Address");
       } else {
-        const first = rowsOf<{ n: number }>(await m.query(`SELECT count(*)::int AS n FROM customer_addresses WHERE user_id = $1`, [actor.userId]))[0].n === 0;
+        // Same address saved again (a checkout retry after a network error, a double tap): return the one already saved.
+        const same = rowsOf<AddressRow>(await m.query(
+          `SELECT * FROM customer_addresses WHERE user_id = $1 AND label = $2 AND town IS NOT DISTINCT FROM $3 AND area = $4 AND landmark IS NOT DISTINCT FROM $5
+              AND directions IS NOT DISTINCT FROM $6 AND map_url IS NOT DISTINCT FROM $7 AND latitude IS NOT DISTINCT FROM $8::numeric AND longitude IS NOT DISTINCT FROM $9::numeric
+              AND recipient_phone IS NOT DISTINCT FROM $10 ORDER BY created_at DESC LIMIT 1`, [actor.userId, ...vals]))[0];
+        if (same) {
+          if (makeDefault && !same.is_default) await m.query(`UPDATE customer_addresses SET is_default = true WHERE id = $1`, [same.id]);
+          return addressDto(makeDefault ? { ...same, is_default: true } : same);
+        }
+        const n = rowsOf<{ n: number }>(await m.query(`SELECT count(*)::int AS n FROM customer_addresses WHERE user_id = $1`, [actor.userId]))[0].n;
+        if (n >= MAX_ADDRESSES) throw Errors.invalidState(`You can save up to ${MAX_ADDRESSES} addresses. Remove one first.`);
+        const first = n === 0;
         row = rowsOf<AddressRow>(await m.query(
           `INSERT INTO customer_addresses (user_id, label, town, area, landmark, directions, map_url, latitude, longitude, recipient_phone, is_default)
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`, [actor.userId, ...vals, makeDefault || first]))[0];

@@ -11,6 +11,7 @@ import { MoneyInput, PercentInput } from "@/components/ui/MoneyInput";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Switch } from "@/components/ui/Switch";
 import { errorMessage } from "@/lib/api/errors";
+import { useUnsavedChanges } from "@/lib/hooks/useUnsavedChanges";
 import type { PushHealthDto, SettingDto } from "@/lib/api/types/admin";
 import { formatGhs } from "@/lib/format/money";
 import { useAdminGet, useAdminWrite } from "../data";
@@ -47,11 +48,14 @@ function shown(setting: SettingDto, value: string): string {
 function SettingRow({ setting }: { setting: SettingDto }) {
   const write = useAdminWrite();
   const initial = setting.value === null ? "" : String(setting.value);
+  const [savedText, setSavedText] = useState(initial);
   const [text, setText] = useState(initial);
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [pending, setPending] = useState(false);
   const id = `setting-${setting.key}`;
+  const dirty = setting.type !== "bool" && text.trim() !== savedText;
+  const guard = useUnsavedChanges(dirty && !pending);
   const change = (value: string) => {
     setText(value);
     setError(null);
@@ -67,6 +71,7 @@ function SettingRow({ setting }: { setting: SettingDto }) {
         body: { value },
         fallback: "Setting saved.",
       });
+      if (setting.type !== "bool") setSavedText(value === null ? "" : String(value));
     } catch (err) {
       setError(errorMessage(err));
       throw err;
@@ -110,30 +115,33 @@ function SettingRow({ setting }: { setting: SettingDto }) {
 
   if (setting.type === "bool") {
     return (
-      <li className="flex items-start justify-between gap-4 py-4">
-        <div className="flex flex-col gap-1">
-          {header}
-          <p id={`${id}-help`} className="text-[13px] leading-[18px] text-ink-muted">
-            {setting.description}
-          </p>
-          {error ? (
-            <p role="alert" className="text-[13px] font-semibold text-danger">
-              {error}
+      <>
+        <li className="flex items-start justify-between gap-4 py-4">
+          <div className="flex flex-col gap-1">
+            {header}
+            <p id={`${id}-help`} className="text-[13px] leading-[18px] text-ink-muted">
+              {setting.description}
             </p>
-          ) : null}
-        </div>
-        <Switch
-          checked={Boolean(setting.value)}
-          disabled={pending}
-          aria-label={label(setting.key)}
-          aria-describedby={`${id}-help`}
-          onCheckedChange={(on) => void save(on).catch(() => undefined)}
-        />
-      </li>
+            {error ? (
+              <p role="alert" className="text-[13px] font-semibold text-danger">
+                {error}
+              </p>
+            ) : null}
+          </div>
+          <Switch
+            checked={Boolean(setting.value)}
+            disabled={pending}
+            aria-label={label(setting.key)}
+            aria-describedby={`${id}-help`}
+            onCheckedChange={(on) => void save(on).catch(() => undefined)}
+          />
+        </li>
+        {guard}
+      </>
     );
   }
 
-  const dirty = text.trim() !== initial;
+  const dirtyText = text.trim() !== savedText;
   const unit = setting.type === "percent" || setting.type === "ghs";
   const hint = unit
     ? `${shown(setting, String(setting.min))} to ${shown(setting, String(setting.max))} · default ${shown(setting, String(setting.default))}`
@@ -173,7 +181,7 @@ function SettingRow({ setting }: { setting: SettingDto }) {
             )}
             <NetworkButton
               variant="outline"
-              disabled={!dirty}
+              disabled={!dirtyText}
               loading={pending && !confirming}
               loadingLabel="Saving…"
               onClick={() => {
@@ -202,6 +210,7 @@ function SettingRow({ setting }: { setting: SettingDto }) {
           return p.ok ? save(p.value) : Promise.reject(new Error(p.message));
         }}
       />
+      {guard}
     </li>
   );
 }

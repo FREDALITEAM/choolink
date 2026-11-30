@@ -1,6 +1,7 @@
 import "server-only";
 import { NextResponse, type NextRequest } from "next/server";
 import { env } from "@/lib/env";
+import { isAllowedCsrfOrigin } from "./csrf-origin";
 
 const NO_STORE = { "Cache-Control": "no-store" };
 
@@ -61,16 +62,14 @@ export function csrfGuard(req: NextRequest): NextResponse | null {
   if (!origin) {
     return req.headers.get("sec-fetch-site") === "same-origin" ? null : errorResponse(ERR_CSRF);
   }
-  let originHost: string;
-  try {
-    originHost = new URL(origin).host;
-  } catch {
-    return errorResponse(ERR_CSRF);
+  if (
+    isAllowedCsrfOrigin(
+      origin,
+      env().NEXT_PUBLIC_SITE_URL,
+      process.env.ALLOWED_ORIGINS,
+    )
+  ) {
+    return null;
   }
-  const allowed = new Set<string>([new URL(env().NEXT_PUBLIC_APP_URL).host]);
-  for (const name of ["host", "x-forwarded-host"]) {
-    const value = req.headers.get(name);
-    if (value) allowed.add(value.split(",")[0].trim());
-  }
-  return allowed.has(originHost) ? null : errorResponse(ERR_CSRF);
+  return errorResponse(ERR_CSRF);
 }

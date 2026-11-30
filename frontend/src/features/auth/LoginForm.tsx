@@ -105,8 +105,8 @@ export function LoginForm() {
         footer="A better way to find the good stuff around the corner."
       />
 
-      <section className="flex items-center justify-center px-5 py-10 sm:px-10 md:px-8 lg:px-14">
-        <div className="w-full max-w-[440px]">
+      <section className="flex items-center justify-center bg-canvas px-5 py-10 sm:px-10 md:px-8 lg:px-14">
+        <div className="w-full max-w-[440px] rounded-2xl border border-line bg-white p-6 shadow-raised sm:p-8">
           <div className="mb-8 flex flex-col gap-2">
             <p className="text-[12px] leading-4 font-bold tracking-[0.14em] text-gold-600 uppercase">
               Welcome back
@@ -143,7 +143,7 @@ export function LoginForm() {
               )}
             </FormField>
             <div className="-mt-2 flex justify-end">
-              <TextLink href="/forgot" className="text-[14px]">
+              <TextLink href="/forgot" className="text-[14px] no-underline">
                 Forgot your password?
               </TextLink>
             </div>
@@ -170,7 +170,7 @@ export function LoginForm() {
                   ? (`/register?next=${encodeURIComponent(safeNext(next))}` as Route)
                   : "/register"
               }
-              className="text-[14px]"
+              className="text-[14px] no-underline"
             >
               Create an account
             </TextLink>

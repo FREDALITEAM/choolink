@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type DragEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent } from "react";
 import { ArrowDown, ArrowUp, ImagePlus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { IconButton } from "@/components/ui/IconButton";
@@ -57,6 +57,7 @@ export function ImageUploader({
 }: Props) {
   const fileInput = useRef<HTMLInputElement>(null);
   const replaceInput = useRef<HTMLInputElement>(null);
+  const previews = useRef(new Map<number, string>());
   const [pending, setPending] = useState<Pending[]>([]);
   const [dragging, setDragging] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
@@ -64,18 +65,43 @@ export function ImageUploader({
 
   const room = max - images.length - pending.filter((p) => !p.error).length;
 
+  useEffect(
+    () => () => {
+      for (const preview of previews.current.values()) URL.revokeObjectURL(preview);
+      previews.current.clear();
+    },
+    [],
+  );
+
+  function revokePreview(key: number) {
+    const preview = previews.current.get(key);
+    if (!preview) return;
+    URL.revokeObjectURL(preview);
+    previews.current.delete(key);
+  }
+
   function patch(key: number, change: Partial<Pending>) {
     setPending((list) => list.map((p) => (p.key === key ? { ...p, ...change } : p)));
   }
 
-  async function start(file: File) {
+  async function start(file: File, replacePending = false) {
+    if (replacePending) {
+      pending.forEach((item) => revokePreview(item.key));
+      setPending((list) => list.map((item) => ({ ...item, preview: "" })));
+    }
     const key = nextKey++;
     const preview = URL.createObjectURL(file);
+    previews.current.set(key, preview);
     setPending((list) => [...list, { key, name: file.name, preview, progress: 0 }]);
 
-    if (!file.type.startsWith("image/")) return patch(key, { error: "Choose an image file." });
+    if (!file.type.startsWith("image/")) {
+      revokePreview(key);
+      return patch(key, { preview: "", error: "Choose an image file." });
+    }
     if (file.size > MAX_UPLOAD_BYTES) {
+      revokePreview(key);
       return patch(key, {
+        preview: "",
         error: `That photo is ${(file.size / MB).toFixed(1)} MB. The limit is ${MAX_UPLOAD_BYTES / MB} MB.`,
       });
     }
@@ -86,7 +112,7 @@ export function ImageUploader({
         onProgress: (progress) => patch(key, { progress }),
       });
       onUploaded(data);
-      URL.revokeObjectURL(preview);
+      revokePreview(key);
       setPending((list) => list.filter((p) => p.key !== key));
     } catch (error) {
       patch(key, { error: error instanceof ApiError ? error.message : errorMessage(error) });
@@ -99,7 +125,7 @@ export function ImageUploader({
   }
 
   function dismiss(item: Pending) {
-    URL.revokeObjectURL(item.preview);
+    revokePreview(item.key);
     setPending((list) => list.filter((p) => p.key !== item.key));
   }
 
@@ -246,7 +272,7 @@ export function ImageUploader({
             const file = event.target.files?.[0];
             if (file) {
               setEditActionsOpen(false);
-              void start(file);
+              void start(file, true);
             }
             event.target.value = "";
           }}
@@ -311,12 +337,14 @@ export function ImageUploader({
           {pending.map((item) => (
             <li key={item.key} className="flex flex-col gap-2">
               <div className="relative aspect-square overflow-hidden rounded-xl bg-navy-50">
-                {/* eslint-disable-next-line @next/next/no-img-element -- a local blob preview cannot go through next/image */}
-                <img
-                  src={item.preview}
-                  alt=""
-                  className={cn("size-full object-cover", !item.error && "opacity-60")}
-                />
+                {item.preview ? (
+                  // eslint-disable-next-line @next/next/no-img-element -- a local blob preview cannot go through next/image
+                  <img
+                    src={item.preview}
+                    alt=""
+                    className={cn("size-full object-cover", !item.error && "opacity-60")}
+                  />
+                ) : null}
                 {!item.error ? (
                   <div
                     role="progressbar"

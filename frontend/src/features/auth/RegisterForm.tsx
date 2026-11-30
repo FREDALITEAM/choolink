@@ -73,17 +73,17 @@ export function RegisterForm() {
         secondHighlight="Make someone's day"
         footer="One account. More ways to share good food."
       />
-      <section className="flex items-center justify-center px-5 py-10 sm:px-10 md:px-8 lg:px-14">
-        <div className="w-full max-w-[480px]">
+      <section className="flex items-center justify-center bg-canvas px-5 py-10 sm:px-10 md:px-8 lg:px-14">
+        <div className="w-full max-w-[480px] rounded-2xl border border-line bg-white p-6 shadow-raised sm:p-8">
           <div className="mb-7 flex flex-col gap-2">
             <p className="text-[12px] leading-4 font-bold tracking-[0.14em] text-gold-600 uppercase">
               Join ChooLink
             </p>
             <h2 className="text-[30px] leading-9 font-extrabold tracking-[-0.035em] text-navy sm:text-[34px]">
-              Create your account
+              Pull up a chair
             </h2>
             <p className="text-[15px] leading-[22px] text-ink-muted">
-              We&apos;ll text you a 6-digit code to confirm your phone number.
+              Create your ChooLink account in a minute.
             </p>
           </div>
           <form method="post" onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
@@ -115,15 +115,22 @@ export function RegisterForm() {
               fullWidth
               loading={registerAccount.isPending}
               loadingLabel="Creating your account…"
+              aria-label="Create account"
             >
-              Create account
+              Let&apos;s chop
             </Button>
           </form>
           <p className="mt-6 text-center text-[14px] leading-5 text-ink-muted">
-            Already have an account? <TextLink href="/login">Sign in</TextLink>
+            Already have an account?{" "}
+            <TextLink href="/login" className="no-underline">
+              Sign in
+            </TextLink>
           </p>
           <p className="mt-4 text-center text-[14px] leading-5 text-ink-muted">
-            Have a food business? <TextLink href="/sell">Explore selling on ChooLink</TextLink>
+            Have a food business?{" "}
+            <TextLink href="/sell" className="no-underline">
+              Explore selling on ChooLink
+            </TextLink>
           </p>
         </div>
       </section>

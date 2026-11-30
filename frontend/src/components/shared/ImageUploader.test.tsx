@@ -1,9 +1,17 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ImageDto } from "@/lib/api/types/marketplace";
 import { ImageUploader } from "./ImageUploader";
+
+vi.mock("@/lib/api/upload", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api/upload")>();
+  return {
+    ...actual,
+    uploadFile: vi.fn(() => new Promise(() => {})),
+  };
+});
 
 const image = (id: string): ImageDto => ({
   id,
@@ -12,7 +20,10 @@ const image = (id: string): ImageDto => ({
   sortOrder: 0,
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 const renderUploader = (images: ImageDto[]) =>
   render(
@@ -72,5 +83,82 @@ describe("ImageUploader photo limit", () => {
     expect(clickSpy).toHaveBeenCalled();
     expect(onRemove).not.toHaveBeenCalled();
     clickSpy.mockRestore();
+  });
+
+  it("revokes preview URLs for rejected and oversized files", async () => {
+    const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:test-preview");
+    const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    renderUploader([]);
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+
+    fireEvent.change(input, {
+      target: { files: [new File(["bad"], "notes.txt", { type: "text/plain" })] },
+    });
+    expect(await screen.findByText("Choose an image file.")).toBeTruthy();
+    expect(revoke).toHaveBeenCalledWith("blob:test-preview");
+    expect(screen.queryByRole("img")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /Dismiss error/ }));
+    fireEvent.change(input, {
+      target: {
+        files: [
+          new File([new Uint8Array(6 * 1024 * 1024)], "large.png", { type: "image/png" }),
+        ],
+      },
+    });
+    expect(await screen.findByText(/limit is 5 MB/)).toBeTruthy();
+    await waitFor(() => expect(revoke).toHaveBeenCalledTimes(2));
+    expect(create).toHaveBeenCalledTimes(2);
+  });
+
+  it("revokes an active upload preview when the uploader unmounts", () => {
+    const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:active-preview");
+    const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    const { unmount } = renderUploader([]);
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, {
+      target: { files: [new File(["image"], "meal.png", { type: "image/png" })] },
+    });
+    expect(create).toHaveBeenCalledWith(expect.any(File));
+
+    unmount();
+
+    expect(revoke).toHaveBeenCalledWith("blob:active-preview");
+  });
+
+  it("revokes an earlier pending preview when a photo is replaced", () => {
+    const create = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValueOnce("blob:first-preview")
+      .mockReturnValueOnce("blob:replacement-preview");
+    const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    render(
+      <ImageUploader
+        images={[image("existing")]}
+        uploadPath="vendor/logo"
+        compact
+        editActions
+        max={1}
+        onUploaded={vi.fn()}
+        onRemove={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit photo" }));
+    fireEvent.click(screen.getByRole("button", { name: "Replace" }));
+    const firstInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(firstInput, {
+      target: { files: [new File(["first"], "first.png", { type: "image/png" })] },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit photo" }));
+    fireEvent.click(screen.getByRole("button", { name: "Replace" }));
+    const replacementInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(replacementInput, {
+      target: { files: [new File(["replacement"], "replacement.png", { type: "image/png" })] },
+    });
+
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(revoke).toHaveBeenCalledWith("blob:first-preview");
   });
 });

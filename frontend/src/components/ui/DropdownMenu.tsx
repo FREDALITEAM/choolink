@@ -11,7 +11,7 @@ type ItemBase = { label: string; icon?: ReactNode; destructive?: boolean; disabl
 export type MenuItem =
   | ({ type?: "item"; onSelect: () => void; href?: undefined } & ItemBase)
   | ({ type?: "item"; href: Route; onSelect?: undefined } & ItemBase)
-  | { type: "label"; label: string; description?: string }
+  | { type: "label"; label: string; description?: string; leading?: ReactNode }
   | { type: "separator" };
 
 type Props = {
@@ -22,7 +22,7 @@ type Props = {
 };
 
 const itemClass =
-  "flex h-11 cursor-pointer items-center gap-3 rounded-lg px-3 text-[15px] font-medium outline-none select-none data-[disabled]:opacity-50 data-[highlighted]:bg-navy-50";
+  "group flex h-11 cursor-pointer items-center gap-3 rounded-xl px-3 text-[14px] font-semibold outline-none select-none transition-colors data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-navy-50";
 
 export function DropdownMenu({ trigger, items, align = "end" }: Props) {
   return (
@@ -31,34 +31,52 @@ export function DropdownMenu({ trigger, items, align = "end" }: Props) {
       <RadixMenu.Portal>
         <RadixMenu.Content
           align={align}
-          sideOffset={6}
-          className="z-50 min-w-56 rounded-xl border border-line bg-white p-1 shadow-raised data-[state=open]:animate-pop-in"
+          sideOffset={8}
+          className="z-50 min-w-64 rounded-2xl border border-line bg-white p-2 shadow-raised data-[state=open]:animate-pop-in"
         >
           {items.map((item, index) => {
             if (item.type === "separator") {
-              return <RadixMenu.Separator key={index} className="my-1 h-px bg-line" />;
+              return <RadixMenu.Separator key={index} className="my-2 h-px bg-line" />;
             }
             if (item.type === "label") {
               return (
-                <RadixMenu.Label key={item.label} className="flex flex-col px-3 py-2">
-                  <span className="text-[15px] leading-5 font-semibold text-navy">
-                    {item.label}
-                  </span>
-                  {item.description ? (
-                    <span className="text-[13px] leading-[18px] font-medium text-ink-muted">
-                      {item.description}
+                <RadixMenu.Label
+                  key={item.label}
+                  className="flex items-center gap-3 rounded-xl bg-navy-50/70 px-3 py-3"
+                >
+                  {item.leading ? <span className="shrink-0">{item.leading}</span> : null}
+                  <span className="flex min-w-0 flex-col">
+                    <span className="truncate text-[14px] leading-5 font-bold text-navy">
+                      {item.label}
                     </span>
-                  ) : null}
+                    {item.description ? (
+                      <span className="truncate text-[12px] leading-4 font-medium text-ink-muted">
+                        {item.description}
+                      </span>
+                    ) : null}
+                  </span>
                 </RadixMenu.Label>
               );
             }
             const content = (
               <>
-                {item.icon ? <span className="shrink-0">{item.icon}</span> : null}
+                {item.icon ? (
+                  <span
+                    className={cn(
+                      "grid size-8 shrink-0 place-items-center rounded-lg bg-navy-50 text-navy transition-colors group-data-[highlighted]:bg-white",
+                      item.destructive && "bg-danger-50 text-danger group-data-[highlighted]:bg-white",
+                    )}
+                  >
+                    {item.icon}
+                  </span>
+                ) : null}
                 {item.label}
               </>
             );
-            const className = cn(itemClass, item.destructive ? "text-danger" : "text-ink");
+            const className = cn(
+              itemClass,
+              item.destructive ? "text-danger data-[highlighted]:bg-danger-50" : "text-ink",
+            );
             return item.href ? (
               <RadixMenu.Item key={item.label} asChild disabled={item.disabled}>
                 <Link href={item.href} className={className}>

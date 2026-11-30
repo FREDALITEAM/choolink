@@ -140,6 +140,7 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
   const [formError, setFormError] = useState<string | null>(null);
   const [leaving, setLeaving] = useState<null | "paystack" | "link" | "community">(null);
   const submitting = useRef(false);
+  const savedAddress = useRef<{ signature: string; id: string } | null>(null);
 
   if (leaving) {
     const label =
@@ -230,18 +231,23 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
         if (chosenAddress !== NEW) {
           addressId = chosenAddress;
         } else if (newAddress.save) {
-          const created = await saveAddress.mutateAsync({
-            input: {
-              label: newAddress.label.trim() || "Home",
-              town: newAddress.town.trim() || null,
-              area: newAddress.area.trim(),
-              landmark: newAddress.landmark.trim() || null,
-              directions: newAddress.directions.trim() || null,
-              recipientPhone: null,
-              isDefault: saved.length === 0,
-            },
-          });
-          addressId = created.id;
+          const input = {
+            label: newAddress.label.trim() || "Home",
+            town: newAddress.town.trim() || null,
+            area: newAddress.area.trim(),
+            landmark: newAddress.landmark.trim() || null,
+            directions: newAddress.directions.trim() || null,
+            recipientPhone: null,
+            isDefault: saved.length === 0,
+          };
+          const signature = JSON.stringify(input);
+          if (savedAddress.current?.signature === signature) {
+            addressId = savedAddress.current.id;
+          } else {
+            const created = await saveAddress.mutateAsync({ input });
+            addressId = created.id;
+            savedAddress.current = { signature, id: created.id };
+          }
         } else {
           deliveryDetails = {
             town: newAddress.town.trim() || null,
