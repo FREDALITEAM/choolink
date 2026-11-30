@@ -1,5 +1,5 @@
 import "server-only";
-import { cacheLife } from "next/cache";
+import { cacheLife, cacheTag } from "next/cache";
 import { env } from "@/lib/env";
 import type { ApiEnvelope, ApiMeta } from "@/lib/api/types/common";
 
@@ -8,6 +8,7 @@ type Cached<T> = { status: number; data?: T; meta?: ApiMeta };
 /** One cached GET of a public marketplace endpoint, shared by every visitor for 30 seconds. */
 async function fetchPublic<T>(path: string): Promise<Cached<T>> {
   "use cache";
+  cacheTag("marketplace-public");
   cacheLife({ stale: 30, revalidate: 30, expire: 300 });
   const response = await fetch(`${env().API_URL}/api/v1/${path}`, {
     headers: { Accept: "application/json" },

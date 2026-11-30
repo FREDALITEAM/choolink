@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { revalidateTag } from "next/cache";
 import { callBackend, toNextResponse } from "@/lib/api/backend";
 import { ERR_BAD_PATH, csrfGuard, errorResponse } from "@/lib/api/http";
 
@@ -55,6 +56,13 @@ async function handle(req: NextRequest, ctx: RouteContext<"/api/bff/[...path]">)
     path: target,
     search: req.nextUrl.search,
   });
+  if (
+    outcome.response.ok &&
+    ((req.method === "PATCH" && target === "vendor/availability") ||
+      (req.method === "PUT" && target === "vendor/hours"))
+  ) {
+    revalidateTag("marketplace-public", { expire: 0 });
+  }
   return toNextResponse(outcome);
 }
 

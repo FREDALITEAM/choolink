@@ -30,9 +30,6 @@ const sameOrigin = (url: URL) => url.origin === self.location.origin;
 /** Paths whose pages and data are private or money-related: never cached. */
 const PRIVATE =
   /^\/(pay|payment|payments|delivery|orders|account|vendor|admin|checkout|cart|notifications|thank-yous|login|register|verify|forgot|reset)(\/|$)/;
-/** Server-rendered public marketplace pages that may be shown from the cache when offline. */
-const MARKETPLACE_PAGE = /^\/($|explore(\/|$)|meals\/|vendors(\/|$)|categories\/)/;
-
 const marketplaceCache = (cacheName: string) =>
   new StaleWhileRevalidate({
     cacheName,
@@ -40,17 +37,10 @@ const marketplaceCache = (cacheName: string) =>
   });
 
 const runtimeCaching: RuntimeCaching[] = [
-  // Sessions and every API call except the public marketplace: network only.
+  // Sessions and all API calls, including marketplace availability, are never cached.
   {
     matcher: ({ url }) => sameOrigin(url) && url.pathname.startsWith("/api/session/"),
     handler: new NetworkOnly(),
-  },
-  {
-    matcher: ({ url, request }) =>
-      sameOrigin(url) &&
-      request.method === "GET" &&
-      url.pathname.startsWith("/api/bff/marketplace/"),
-    handler: marketplaceCache("marketplace-api"),
   },
   {
     matcher: ({ url }) => sameOrigin(url) && url.pathname.startsWith("/api/"),
@@ -73,12 +63,6 @@ const runtimeCaching: RuntimeCaching[] = [
       cacheName: "static",
       plugins: [new ExpirationPlugin({ maxEntries: 200, maxAgeSeconds: 30 * DAY })],
     }),
-  },
-  // Public marketplace pages and their RSC payloads.
-  {
-    matcher: ({ url, request }) =>
-      sameOrigin(url) && request.method === "GET" && MARKETPLACE_PAGE.test(url.pathname),
-    handler: marketplaceCache("pages"),
   },
   // Food photos served by the backend through /uploads.
   {

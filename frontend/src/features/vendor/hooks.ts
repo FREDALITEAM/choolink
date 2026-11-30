@@ -19,6 +19,7 @@ import type {
   ZoneInput,
 } from "@/lib/api/types/vendor";
 import type { HourRangeDto } from "@/lib/format/hours";
+import { marketKeys } from "@/features/marketplace/hooks";
 import { toast } from "@/lib/toast";
 import { authKeys } from "@/features/auth/keys";
 
@@ -70,12 +71,16 @@ function useVendorWrite<Input>(
   vendorId: string,
   request: (input: Input) => Promise<PrivateVendorDto>,
   success?: string,
+  refreshMarketplace = false,
 ) {
   const queryClient = useQueryClient();
   const mutation = useMutation({
     mutationFn: request,
-    onSuccess: (vendor) => {
+    onSuccess: async (vendor) => {
       queryClient.setQueryData(vendorKeys.mine(vendorId), vendor);
+      if (refreshMarketplace) {
+        await queryClient.invalidateQueries({ queryKey: marketKeys.all });
+      }
       if (success) toast.success(success);
     },
   });
@@ -87,6 +92,8 @@ export function useSetAvailability(vendorId: string) {
     vendorId,
     async (input: { manualStatus?: ManualStatus; acceptingOrders?: boolean }) =>
       (await api.patch<PrivateVendorDto>("vendor/availability", { body: input })).data,
+    undefined,
+    true,
   );
 }
 
@@ -105,6 +112,7 @@ export function useSetHours(vendorId: string) {
     async (hours: HourRangeDto[]) =>
       (await api.put<PrivateVendorDto>("vendor/hours", { body: { hours } })).data,
     "Opening hours saved.",
+    true,
   );
 }
 

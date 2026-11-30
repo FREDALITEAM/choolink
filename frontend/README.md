@@ -77,11 +77,11 @@ docs/                DESIGN.md (tokens, components), SCREENS.md (every screen an
 
 ### Caching and offline
 
-The service worker precaches only the shell and the offline page. It serves public marketplace pages,
-`/api/bff/marketplace/*`, same-origin optimized images and `/uploads` images stale-while-revalidate for a day. It does
-not intercept cross-origin R2 images, and never caches orders, payments, pay links, delivery links, accounts, the vendor
-workspace, the admin console, sessions or any other API call. Nothing is queued for replay. While offline, buttons that
-send changes are disabled.
+The service worker precaches only the shell and the offline page. It caches same-origin optimized images and `/uploads`
+images stale-while-revalidate for a day, but never caches marketplace pages or API responses so vendor availability
+stays current after updates. It does not intercept cross-origin R2 images, and never caches orders, payments, pay links,
+delivery links, accounts, the vendor workspace, the admin console, sessions or any other API call. Nothing is queued
+for replay. While offline, buttons that send changes are disabled.
 
 ### Security headers
 
