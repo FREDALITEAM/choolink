@@ -7,7 +7,7 @@ import type { Actor, RequestMeta, VendorActor } from "@/lib/auth/actor";
 import { writeAuditLog } from "@/lib/audit/writeAuditLog";
 import { AuditAction, AuditCategory } from "@/lib/audit/auditActions";
 import { buildPaginationMeta } from "@/lib/http/pagination";
-import { formatGhs, rowsOf } from "@/lib/money/money";
+import { formatGhs, rowsOf, pesewasToGhs } from "@/lib/money/money";
 import { randomToken, safeEqualHex, sha256Hex } from "@/lib/security/crypto";
 import { dispatchAfterCommit, notify, topicFor, vendorMemberIds } from "@/lib/notifications/notify";
 import { NotificationType, type NotificationTypeName } from "@/lib/notifications/types";
@@ -559,8 +559,25 @@ export const OrderService = {
   /* ─────────────────────────── Background jobs ─────────────────────────── */
 
   /** Paid orders the vendor did not accept in time are rejected and refunded automatically. */
-  async rejectTimedOut(): Promise<{ rejected: number }> {
+  async rejectTimedOut(): Promise<{ rejected: number; reminded: number }> {
     const db = await getDataSource();
+    // Last call: one high-priority push + in-app alert about 2 minutes before an order would time out (claimed once per order).
+    const reminded = await db.transaction(async (m) => {
+      const rows = rowsOf<{ id: string; code: string; vendor_id: string; total_pesewas: number; accept_by: Date }>(await m.query(
+        `UPDATE orders SET accept_reminded_at = now()
+          WHERE id IN (SELECT id FROM orders WHERE status = 'AWAITING_ACCEPTANCE' AND accept_reminded_at IS NULL AND accept_by > now()
+                         AND accept_by <= now() + interval '2 minutes' AND paid_at <= now() - interval '1 minute' ORDER BY accept_by LIMIT 100 FOR UPDATE SKIP LOCKED)
+         RETURNING id, code, vendor_id, total_pesewas, accept_by`));
+      for (const o of rows) {
+        const secs = Math.max(0, Math.round((new Date(o.accept_by).getTime() - Date.now()) / 1000));
+        await notify(m, { type: NotificationType.VENDOR_ORDER_REMINDER, userIds: await vendorMemberIds(m, o.vendor_id), vendorId: o.vendor_id,
+          title: `Order ${o.code} is still waiting`, body: `Accept it in the next ${secs >= 90 ? `${Math.round(secs / 60)} minutes` : `${secs} seconds`} or it will be refunded to the customer.`,
+          url: `/vendor/orders/${o.id}`, dedupeKey: `accept-reminder:${o.id}`, push: { urgency: "high", ttlSeconds: Math.max(30, secs), topic: topicFor("o", o.id) },
+          data: { orderId: o.id, orderCode: o.code, totalGhs: pesewasToGhs(o.total_pesewas), acceptBy: o.accept_by, sound: "new-order", reminder: true } });
+      }
+      return rows.length;
+    });
+    if (reminded) dispatchAfterCommit();
     const due = (await db.query(`SELECT id FROM orders WHERE status = 'AWAITING_ACCEPTANCE' AND accept_by < now() ORDER BY accept_by LIMIT 100`)) as { id: string }[];
     let rejected = 0;
     for (const { id } of due) {
@@ -580,7 +597,7 @@ export const OrderService = {
       sendRefund(refundId);
     }
     if (rejected) dispatchAfterCommit();
-    return { rejected };
+    return { rejected, reminded };
   },
 
   /** Unpaid orders (and their Pay for Me / community requests) expire after their deadline. */

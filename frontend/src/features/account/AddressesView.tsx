@@ -20,7 +20,6 @@ import { Input } from "@/components/ui/Input";
 import { PhoneInput } from "@/components/ui/PhoneInput";
 import { Sheet } from "@/components/ui/Sheet";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { Textarea } from "@/components/ui/Textarea";
 import { errorMessage } from "@/lib/api/errors";
 import { applyApiErrors } from "@/lib/api/forms";
 import type { AddressDto } from "@/lib/api/types/account";
@@ -33,9 +32,7 @@ import { MAX_ADDRESSES, useAddresses, useDeleteAddress, useSaveAddress } from ".
 const addressSchema = z.object({
   label: z.string().trim().min(1, "Give it a name, such as Home").max(40),
   area: z.string().trim().min(1, "Enter the area").max(100),
-  town: z.string().trim().max(80),
   landmark: z.string().trim().max(150),
-  directions: z.string().trim().max(500),
   recipientPhone: z
     .string()
     .trim()
@@ -48,7 +45,7 @@ const addressSchema = z.object({
   isDefault: z.boolean(),
 });
 type AddressForm = z.infer<typeof addressSchema>;
-const FIELDS = ["label", "area", "town", "landmark", "directions", "recipientPhone"] as const;
+const FIELDS = ["label", "area", "landmark", "recipientPhone"] as const;
 
 function AddressSheet({
   address,
@@ -75,9 +72,7 @@ function AddressSheet({
     defaultValues: {
       label: address?.label ?? "",
       area: address?.area ?? "",
-      town: address?.town ?? "",
       landmark: address?.landmark ?? "",
-      directions: address?.directions ?? "",
       recipientPhone: address?.recipientPhone ? formatPhone(address.recipientPhone) : "",
       isDefault: address?.isDefault ?? first,
     },
@@ -93,9 +88,7 @@ function AddressSheet({
         input: {
           label: v.label,
           area: v.area,
-          town: v.town || null,
           landmark: v.landmark || null,
-          directions: v.directions || null,
           recipientPhone: phone.ok ? phone.e164 : null,
           isDefault: v.isDefault,
         },
@@ -126,26 +119,24 @@ function AddressSheet({
     >
       <form method="post" onSubmit={onSubmit} noValidate className="flex flex-col gap-3 py-1">
         {formError ? <FormAlert>{formError}</FormAlert> : null}
-        <FormField label="Name" error={errors.label?.message}>
+        <FormField
+          label="Save this address as"
+          help="Give it a name so you can pick it quickly next time."
+          error={errors.label?.message}
+        >
           {(control) => (
-            <Input {...control} placeholder="Home, Office, Hostel…" {...register("label")} />
+            <Input
+              {...control}
+              placeholder="e.g. Home, Office, Hostel"
+              {...register("label")}
+            />
           )}
         </FormField>
         <FormField label="Area" error={errors.area?.message} required>
           {(control) => <Input {...control} {...register("area")} />}
         </FormField>
-        <FormField label="Town" hint="(optional)" error={errors.town?.message}>
-          {(control) => <Input {...control} {...register("town")} />}
-        </FormField>
         <FormField label="Landmark" hint="(optional)" error={errors.landmark?.message}>
           {(control) => <Input {...control} {...register("landmark")} />}
-        </FormField>
-        <FormField
-          label="Directions for the delivery guy"
-          hint="(optional)"
-          error={errors.directions?.message}
-        >
-          {(control) => <Textarea {...control} rows={2} {...register("directions")} />}
         </FormField>
         <FormField
           label="Phone for this address"

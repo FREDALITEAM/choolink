@@ -70,6 +70,13 @@ export type PrivateVendorDto = PublicVendorDto & {
   refundPolicyAcceptedVersion: number | null;
   refundPolicyAcceptedAt: string | null;
   debtHold: { since: string; reason: "LIMIT" | "OVERDUE" } | null;
+  orderSms?: {
+    enabled: boolean;
+    blockedByChooLink: boolean;
+    blockedReason: string | null;
+    blockedAt: string | null;
+    platformOff?: boolean;
+  };
   deliveryZones: DeliveryZoneDto[];
   createdAt: string;
   updatedAt: string;

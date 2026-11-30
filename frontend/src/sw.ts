@@ -9,6 +9,7 @@
 import {
   CacheFirst,
   ExpirationPlugin,
+  NetworkFirst,
   NetworkOnly,
   Serwist,
   StaleWhileRevalidate,
@@ -25,6 +26,7 @@ declare global {
 declare const self: ServiceWorkerGlobalScope;
 
 const DAY = 24 * 60 * 60;
+const CACHE_VERSION = "v2";
 const sameOrigin = (url: URL) => url.origin === self.location.origin;
 
 /** Paths whose pages and data are private or money-related: never cached. */
@@ -49,25 +51,53 @@ const runtimeCaching: RuntimeCaching[] = [
   // Private pages (documents and React Server Component payloads alike).
   {
     matcher: ({ url }) => sameOrigin(url) && PRIVATE.test(url.pathname),
-    handler: new NetworkOnly(),
+    handler: new NetworkFirst({
+      cacheName: `choolink-private-navigation-${CACHE_VERSION}`,
+      networkTimeoutSeconds: 4,
+      plugins: [
+        {
+          cacheWillUpdate: async () => null,
+          handlerDidError: async () => (await caches.match("/offline.html")) ?? new Response(
+            "<!doctype html><title>Offline</title><h1>You are offline</h1><p>Reconnect and try again.</p>",
+            { headers: { "Content-Type": "text/html; charset=utf-8" } },
+          ),
+        },
+      ],
+    }),
+  },
+  {
+    matcher: ({ request, url }) => sameOrigin(url) && request.mode === "navigate",
+    handler: new NetworkFirst({
+      cacheName: `choolink-navigation-${CACHE_VERSION}`,
+      networkTimeoutSeconds: 4,
+      plugins: [
+        new ExpirationPlugin({ maxEntries: 30, maxAgeSeconds: DAY }),
+        {
+          handlerDidError: async () =>           (await caches.match("/offline.html")) ?? new Response(
+            "<!doctype html><title>Offline</title><h1>You are offline</h1><p>Reconnect and try again.</p>",
+            { headers: { "Content-Type": "text/html; charset=utf-8" } },
+          ),
+        },
+      ],
+    }),
   },
   // Optimised images.
   {
     matcher: ({ url }) => sameOrigin(url) && url.pathname.startsWith("/_next/image"),
-    handler: marketplaceCache("images"),
+    handler: marketplaceCache(`choolink-images-${CACHE_VERSION}`),
   },
   // Build assets are content-hashed; whatever was not precached is cached on first use.
   {
     matcher: ({ url }) => sameOrigin(url) && url.pathname.startsWith("/_next/static/"),
     handler: new CacheFirst({
-      cacheName: "static",
+      cacheName: `choolink-static-${CACHE_VERSION}`,
       plugins: [new ExpirationPlugin({ maxEntries: 200, maxAgeSeconds: 30 * DAY })],
     }),
   },
   // Food photos served by the backend through /uploads.
   {
     matcher: ({ url }) => sameOrigin(url) && url.pathname.startsWith("/uploads/"),
-    handler: marketplaceCache("uploads"),
+    handler: marketplaceCache(`choolink-uploads-${CACHE_VERSION}`),
   },
   // Unmatched same-origin requests: network only. Do not intercept cross-origin images:
   // the browser loads R2 directly, avoiding opaque-response caching and SW error fallbacks.
@@ -76,15 +106,31 @@ const runtimeCaching: RuntimeCaching[] = [
 
 const serwist = new Serwist({
   precacheEntries: self.__SW_MANIFEST,
-  // A new version waits until the person chooses "Refresh" (never in the middle of a checkout or payment).
+  // The new worker waits for the safe in-app refresh prompt before taking over.
   skipWaiting: false,
   clientsClaim: true,
-  navigationPreload: false,
+  navigationPreload: true,
   runtimeCaching,
 });
 
 self.addEventListener("message", (event) => {
   if (event.data?.type === "SKIP_WAITING") void self.skipWaiting();
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    caches.keys().then((names) =>
+      Promise.all(
+        names
+          .filter(
+            (name) =>
+              /^choolink-(navigation|private-navigation|static|uploads|images)-/.test(name) &&
+              !name.endsWith(`-${CACHE_VERSION}`),
+          )
+          .map((name) => caches.delete(name)),
+      ),
+    ),
+  );
 });
 
 /* ------------------------------------------------------------------ push */
@@ -107,17 +153,35 @@ self.addEventListener("push", (event) => {
     payload = { body: event.data?.text() };
   }
   const title = payload.title || "ChooLink";
-  const url = payload.url && payload.url.startsWith("/") ? payload.url : "/notifications";
+  const data = payload.data ?? {};
+  const orderId = typeof data.orderId === "string" ? data.orderId : null;
+  const orderCode = typeof data.orderCode === "string" ? data.orderCode : null;
+  const isOrderAlert =
+    typeof data.orderId === "string" &&
+    (data.sound === "new-order" || data.reminder === true);
+  const url =
+    isOrderAlert && orderId
+      ? `/vendor/orders/${encodeURIComponent(orderId)}`
+      : payload.url && payload.url.startsWith("/")
+        ? payload.url
+        : "/notifications";
+  const tag = orderId ?? payload.tag;
   event.waitUntil(
-    self.registration.showNotification(title, {
-      body: payload.body ?? "",
-      icon: "/icons/icon-192.png",
-      badge: "/icons/icon-192.png",
-      tag: payload.tag,
-      // a newer message with the same tag should still alert the person
-      ...(payload.tag ? { renotify: true } : {}),
-      data: { url, id: payload.id ?? null, ...(payload.data ?? {}) },
-    } as NotificationOptions),
+    (async () => {
+      await self.registration.showNotification(title, {
+        body: payload.body ?? (orderCode ? `Order ${orderCode} is waiting for you.` : ""),
+        icon: "/icons/icon-192.png",
+        badge: "/icons/icon-192.png",
+        tag,
+        ...(tag ? { renotify: true } : {}),
+        ...(isOrderAlert ? { requireInteraction: true, vibrate: [250, 150, 250, 150, 500] } : {}),
+        data: { url, id: payload.id ?? null, ...data },
+      } as NotificationOptions);
+      if (isOrderAlert) {
+        const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+        for (const client of clients) client.postMessage({ type: "NEW_ORDER_ALERT", orderId });
+      }
+    })(),
   );
 });
 
@@ -130,12 +194,10 @@ self.addEventListener("notificationclick", (event) => {
   event.waitUntil(
     (async () => {
       const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-      const same = windows.find((w) => new URL(w.url).pathname === target.pathname);
-      if (same) return same.focus();
-      const any = windows.find((w) => new URL(w.url).origin === target.origin);
-      if (any) {
-        await any.focus();
-        return any.navigate(target.href);
+      const same = windows.find((w) => new URL(w.url).origin === target.origin);
+      if (same) {
+        const navigated = await same.navigate(target.href);
+        return (navigated ?? same).focus();
       }
       return self.clients.openWindow(target.href);
     })(),
@@ -178,7 +240,9 @@ self.addEventListener("pushsubscriptionchange", (event) => {
           deviceLabel: null,
         }),
       });
-    })().catch(() => undefined),
+    })().catch((error) => {
+      console.error("Could not renew the push subscription.", error);
+    }),
   );
 });
 

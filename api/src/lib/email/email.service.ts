@@ -1,5 +1,5 @@
 import { getEmailProvider } from "./getEmailProvider";
-import { adminActivationTemplate, noticeTemplate, passwordChangedTemplate } from "./templates";
+import { adminActivationTemplate, noticeTemplate, thankYouTemplate, passwordChangedTemplate } from "./templates";
 
 type Message = { subject: string; html: string; text: string };
 
@@ -22,6 +22,9 @@ export class EmailService {
 
   static sendNotice(to: string | null | undefined, p: Parameters<typeof noticeTemplate>[0]) {
     return this.safeSend(to, noticeTemplate(p));
+  }
+  static sendThankYou(to: string | null | undefined, p: Parameters<typeof thankYouTemplate>[0]) {
+    return this.safeSend(to, thankYouTemplate(p));
   }
   static sendAdminActivation(to: string, p: Parameters<typeof adminActivationTemplate>[0]) {
     return this.safeSend(to, adminActivationTemplate(p));

@@ -1,3 +1,5 @@
+import { env } from "@/config/env";
+import { EmailService } from "@/lib/email/email.service";
 import type { EntityManager } from "typeorm";
 import { getDataSource } from "@/database/data-source";
 import { appError, Errors } from "@/lib/errors/errors";
@@ -159,7 +161,8 @@ export const CommunityService = {
   async sendThankYou(actor: Actor, orderId: string, message: string) {
     const db = await getDataSource();
     const res = await db.transaction(async (m) => {
-      const o = rowsOf<{ id: string; code: string; customer_user_id: string; payment_mode: string }>(await m.query(`SELECT id, code, customer_user_id, payment_mode FROM orders WHERE id = $1`, [orderId]))[0];
+      const o = rowsOf<{ id: string; code: string; customer_user_id: string; payment_mode: string; vendor_name: string }>(await m.query(
+        `SELECT id, code, customer_user_id, payment_mode, vendor_name FROM orders WHERE id = $1`, [orderId]))[0];
       if (!o || o.customer_user_id !== actor.userId) throw Errors.notFound("Order");
       if (o.payment_mode === "SELF") throw Errors.invalidState("You paid for this order yourself");
       const p = rowsOf<{ id: string; payer_user_id: string | null }>(await m.query(`SELECT id, payer_user_id FROM payments WHERE order_id = $1 AND status = 'PAID' AND NOT is_duplicate`, [orderId]))[0];
@@ -174,24 +177,40 @@ export const CommunityService = {
       const t = rowsOf<{ id: string }>(await m.query(
         `INSERT INTO thank_you_messages (order_id, contribution_id, from_user_id, to_user_id, message, delivery_channel, delivered_at) VALUES ($1,$2,$3,$4,$5,$6, CASE WHEN $6::varchar = 'NONE' THEN NULL ELSE now() END) RETURNING id`,
         [orderId, c?.id ?? null, actor.userId, toUser, message, channel]))[0];
+      const meals = await mealSummary(m, orderId);
       if (toUser) {
-        await notify(m, { type: NotificationType.THANK_YOU_RECEIVED, userIds: [toUser], title: `${sender} says thank you`, body: message, url: "/thank-yous", dedupeKey: `thanks:${t.id}` });
+        // data drives the special "thank-you card" in the app (sender, quote, what was eaten, where from).
+        await notify(m, { type: NotificationType.THANK_YOU_RECEIVED, userIds: [toUser], title: `💛 ${sender} says thank you`,
+          body: `"${message}" — for ${meals} from ${o.vendor_name}`, url: `/thank-yous?highlight=${t.id}`, dedupeKey: `thanks:${t.id}`,
+          data: { kind: "THANK_YOU", thankYouId: t.id, senderName: sender, message, meals, vendorName: o.vendor_name, orderCode: o.code } });
       } else if (smsTo) {
         await notify(m, { type: NotificationType.THANK_YOU_RECEIVED, userIds: [], title: "", body: "", url: "/", dedupeKey: `thanks-sms:${t.id}`,
-          sms: { to: [smsTo], orderId, body: `ChooLink: ${sender} says thank you for the meal: "${message.slice(0, 200)}"` } });
+          sms: { to: [smsTo], orderId, body: `ChooLink 💛 ${sender} says thank you for the ${meals.slice(0, 40)}: "${message.slice(0, 160)}"` } });
       }
-      return { id: t.id, deliveryChannel: channel, delivered: channel !== "NONE" };
+      const recipient = toUser ? rowsOf<{ first_name: string; email: string | null }>(await m.query(`SELECT first_name, email FROM users WHERE id = $1`, [toUser]))[0] : null;
+      return { id: t.id, deliveryChannel: channel, delivered: channel !== "NONE",
+        email: recipient?.email ? { to: recipient.email, recipientName: recipient.first_name, senderName: sender, message, vendorName: o.vendor_name, meals, orderCode: o.code } : null };
     });
     dispatchAfterCommit();
-    return res;
+    // A keepsake by e-mail too (after commit; never blocks or fails the thank-you).
+    if (res.email) {
+      const e = res.email;
+      void EmailService.sendThankYou(e.to, { recipientName: e.recipientName, senderName: e.senderName, message: e.message, vendorName: e.vendorName, meals: e.meals,
+        orderCode: e.orderCode, url: `${env.frontendUrl}/thank-yous?highlight=${res.id}` });
+    }
+    return { id: res.id, deliveryChannel: res.deliveryChannel, delivered: res.delivered };
   },
 
   async thankYousReceived(actor: Actor) {
     const db = await getDataSource();
     const rows = (await db.query(
-      `SELECT t.id, t.message, t.created_at, COALESCE(u.community_display_name, u.first_name) AS from_name FROM thank_you_messages t JOIN users u ON u.id = t.from_user_id
-        WHERE t.to_user_id = $1 ORDER BY t.created_at DESC LIMIT 100`, [actor.userId])) as { id: string; message: string; created_at: Date; from_name: string }[];
-    return rows.map((r) => ({ id: r.id, fromName: r.from_name, message: r.message, createdAt: r.created_at }));
+      `SELECT t.id, t.message, t.created_at, COALESCE(u.community_display_name, u.first_name) AS from_name, o.code AS order_code, o.vendor_name,
+              (SELECT string_agg(CASE WHEN i.quantity > 1 THEN i.quantity || ' × ' || i.meal_name ELSE i.meal_name END, ', ' ORDER BY i.sort_order)
+                 FROM order_items i WHERE i.order_id = o.id) AS meals
+         FROM thank_you_messages t JOIN users u ON u.id = t.from_user_id JOIN orders o ON o.id = t.order_id
+        WHERE t.to_user_id = $1 ORDER BY t.created_at DESC LIMIT 100`, [actor.userId])) as
+      { id: string; message: string; created_at: Date; from_name: string; order_code: string; vendor_name: string; meals: string | null }[];
+    return rows.map((r) => ({ id: r.id, fromName: r.from_name, message: r.message, createdAt: r.created_at, orderCode: r.order_code, vendorName: r.vendor_name, meals: r.meals }));
   },
 
   /* ───────── Administrator moderation ───────── */
@@ -258,3 +277,11 @@ export const CommunityService = {
     return { items: rows, meta: buildPaginationMeta(total, q.page, q.limit) };
   },
 };
+
+/** "2 × Jollof with chicken, Sobolo" (short, for messages). */
+async function mealSummary(m: EntityManager, orderId: string): Promise<string> {
+  const r = rowsOf<{ s: string | null }>(await m.query(
+    `SELECT string_agg(CASE WHEN quantity > 1 THEN quantity || ' × ' || meal_name ELSE meal_name END, ', ' ORDER BY sort_order) AS s FROM order_items WHERE order_id = $1`, [orderId]))[0];
+  const text = r?.s ?? "meal";
+  return text.length > 80 ? `${text.slice(0, 77)}...` : text;
+}

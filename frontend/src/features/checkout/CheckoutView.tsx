@@ -122,10 +122,8 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
   const [addressChoice, setAddressChoice] = useState<string | null>(null);
   const [newAddress, setNewAddress] = useState({
     label: "",
-    town: "",
     area: "",
     landmark: "",
-    directions: "",
     save: true,
   });
   const [recipientPhone, setRecipientPhone] = useState<string | null>(null);
@@ -233,10 +231,8 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
         } else if (newAddress.save) {
           const input = {
             label: newAddress.label.trim() || "Home",
-            town: newAddress.town.trim() || null,
             area: newAddress.area.trim(),
             landmark: newAddress.landmark.trim() || null,
-            directions: newAddress.directions.trim() || null,
             recipientPhone: null,
             isDefault: saved.length === 0,
           };
@@ -250,10 +246,8 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
           }
         } else {
           deliveryDetails = {
-            town: newAddress.town.trim() || null,
             area: newAddress.area.trim(),
             landmark: newAddress.landmark.trim() || null,
-            directions: newAddress.directions.trim() || null,
           };
         }
       }
@@ -511,7 +505,11 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
           <Section step={2} title="Details">
             {delivery ? (
               <>
-                <FormField label="Delivery area" error={errors.zone}>
+                <FormField
+                  label="Delivery zone"
+                  help="Areas this vendor delivers to. Pick the one closest to you."
+                  error={errors.zone}
+                >
                   {(control) => (
                     <Select
                       {...control}
@@ -535,7 +533,7 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
                       ...saved.map((a) => ({
                         value: a.id,
                         label: a.label,
-                        description: [a.area, a.town, a.landmark].filter(Boolean).join(", "),
+                        description: [a.area, a.landmark].filter(Boolean).join(", "),
                       })),
                       { value: NEW, label: "A new address" },
                     ]}
@@ -550,18 +548,8 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
                           {...control}
                           value={newAddress.area}
                           maxLength={100}
-                          placeholder="For example New Town"
+                          placeholder="E.g, New Town"
                           onChange={(e) => setNewAddress((a) => ({ ...a, area: e.target.value }))}
-                        />
-                      )}
-                    </FormField>
-                    <FormField label="Town" hint="(optional)">
-                      {(control) => (
-                        <Input
-                          {...control}
-                          value={newAddress.town}
-                          maxLength={80}
-                          onChange={(e) => setNewAddress((a) => ({ ...a, town: e.target.value }))}
                         />
                       )}
                     </FormField>
@@ -578,23 +566,6 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
                         />
                       )}
                     </FormField>
-                    <FormField
-                      label="Directions for the delivery guy"
-                      hint="(optional)"
-                      className="sm:col-span-2"
-                    >
-                      {(control) => (
-                        <Textarea
-                          {...control}
-                          rows={2}
-                          maxLength={500}
-                          value={newAddress.directions}
-                          onChange={(e) =>
-                            setNewAddress((a) => ({ ...a, directions: e.target.value }))
-                          }
-                        />
-                      )}
-                    </FormField>
                     <Checkbox
                       className="sm:col-span-2"
                       checked={newAddress.save}
@@ -603,13 +574,17 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
                       Save this address for next time
                     </Checkbox>
                     {newAddress.save ? (
-                      <FormField label="Name it" hint="(optional)" className="sm:col-span-2">
+                      <FormField
+                        label="Save this address as (optional)"
+                        help="Give it a name so you can pick it quickly next time."
+                        className="sm:col-span-2"
+                      >
                         {(control) => (
                           <Input
                             {...control}
                             value={newAddress.label}
                             maxLength={40}
-                            placeholder="Home, Office, Hostel…"
+                            placeholder="e.g. Home, Office, Hostel"
                             onChange={(e) =>
                               setNewAddress((a) => ({ ...a, label: e.target.value }))
                             }

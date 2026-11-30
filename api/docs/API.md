@@ -48,6 +48,8 @@ Vendor endpoints accept `X-Vendor-Id` when the user belongs to several vendors. 
 | GET | `/vendor` | vendor member | My vendor profile, status, hours, zones, payout |
 | PATCH | `/vendor` | vendor member (owner) | Update the vendor profile |
 | POST | `/vendor/resubmit` | vendor member (owner) | Send the application back for review after changes (with acceptRefundPolicy + refundPolicyVersion when the current policy is not accepted yet) |
+| GET | `/vendor/notification-settings` | vendor member (owner) | New-order SMS on/off and whether SMS will actually be sent (in-app and push are always on) |
+| PATCH | `/vendor/notification-settings` | vendor member (owner) | Turn new-order SMS on or off ({ newOrderSms }) |
 | GET | `/vendor/balance` | vendor member (owner) | What the store owes ChooLink after refunds, repay-by date, pause status, how to repay, history |
 | POST | `/vendor/refund-policy/accept` | vendor member (owner) | Owner accepts the current vendor refund policy ({ acceptRefundPolicy: true, refundPolicyVersion }) |
 | PATCH | `/vendor/availability` | vendor member | Open / close / pause new orders |
@@ -139,6 +141,7 @@ Vendor endpoints accept `X-Vendor-Id` when the user belongs to several vendors. 
 | POST | `/admin/vendors/{id}/approve` | administrator: VENDORS_MANAGE | Approve (also sets up the payout subaccount) |
 | POST | `/admin/vendors/{id}/reject` | administrator: VENDORS_MANAGE | Reject an application |
 | POST | `/admin/vendors/{id}/request-changes` | administrator: VENDORS_MANAGE | Ask the applicant for changes |
+| PATCH | `/admin/vendors/{id}/order-sms` | administrator: VENDORS_MANAGE | Stop or allow new-order SMS for one store ({ blocked, reason }) |
 | POST | `/admin/vendors/{id}/suspend` | administrator: VENDORS_MANAGE | Suspend a vendor |
 | POST | `/admin/vendors/{id}/reactivate` | administrator: VENDORS_MANAGE | Lift a suspension |
 | POST | `/admin/vendors/{id}/payout/retry` | administrator: VENDORS_MANAGE | Retry the Paystack subaccount setup |

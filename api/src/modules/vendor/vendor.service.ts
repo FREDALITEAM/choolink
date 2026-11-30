@@ -1,5 +1,6 @@
 import type { EntityManager } from "typeorm";
 import { PolicyService } from "@/modules/policy/policy.service";
+import { PlatformSettingService } from "@/modules/platform-setting/platform-setting.service";
 import { getDataSource } from "@/database/data-source";
 import { env } from "@/config/env";
 import { appError, Errors } from "@/lib/errors/errors";
@@ -29,7 +30,8 @@ export interface VendorRow {
   payout_account_name: string | null; paystack_subaccount_code: string | null; payout_status: string; payout_error: string | null;
   commission_rate_bps_override: number | null; manual_status: string; accepting_orders: boolean; pickup_enabled: boolean; delivery_enabled: boolean;
   pickup_instructions: string | null; avg_prep_minutes: number; refund_policy_version: number | null; refund_policy_accepted_at: Date | null;
-  debt_since: Date | null; debt_hold_at: Date | null; debt_hold_reason: string | null; created_at: Date; updated_at: Date;
+  debt_since: Date | null; debt_hold_at: Date | null; debt_hold_reason: string | null;
+  new_order_sms: boolean; new_order_sms_blocked_at: Date | null; new_order_sms_blocked_reason: string | null; created_at: Date; updated_at: Date;
 }
 
 export interface ZoneRow { id: string; name: string; description: string | null; fee_pesewas: number; min_order_pesewas: number; is_active: boolean; sort_order: number }
@@ -60,6 +62,7 @@ export function privateVendorDto(v: VendorRow, hours: HourRange[], zones: ZoneRo
     manualStatus: v.manual_status, acceptingOrders: v.accepting_orders,
     refundPolicyAcceptedVersion: v.refund_policy_version, refundPolicyAcceptedAt: v.refund_policy_accepted_at,
     debtHold: v.debt_hold_at ? { since: v.debt_hold_at, reason: v.debt_hold_reason } : null,
+    orderSms: { enabled: v.new_order_sms, blockedByChooLink: !!v.new_order_sms_blocked_at, blockedReason: v.new_order_sms_blocked_reason, blockedAt: v.new_order_sms_blocked_at },
     payout: {
       method: v.payout_method, bankCode: v.payout_bank_code, bankName: v.payout_bank_name, accountLast4: v.payout_account_last4, accountName: v.payout_account_name,
       status: v.payout_status, error: v.payout_error, ready: v.payout_status === "ACTIVE",
@@ -109,6 +112,61 @@ export const refundPolicyRequired = () => appError(ErrorCodes.REFUND_POLICY_NOT_
 let bankCache: { at: number; data: unknown } | null = null;
 
 export const VendorService = {
+  /**
+   * The phone to text about a new paid order, or null when SMS is off: platform switch (notifications.vendor_new_order_sms),
+   * administrator block for this store, or the store's own choice. In-app and push alerts never depend on this.
+   */
+  async newOrderSmsPhone(m: EntityManager, vendorId: string): Promise<string | null> {
+    if (!(await PlatformSettingService.value("notifications.vendor_new_order_sms", m))) return null;
+    const v = rowsOf<{ phone: string | null; new_order_sms: boolean; new_order_sms_blocked_at: Date | null }>(await m.query(
+      `SELECT phone, new_order_sms, new_order_sms_blocked_at FROM vendors WHERE id = $1`, [vendorId]))[0];
+    return v && v.new_order_sms && !v.new_order_sms_blocked_at && v.phone ? v.phone : null;
+  },
+
+  /** Owner: SMS for every new order on or off. Returns what will actually happen (ChooLink may have it switched off). */
+  async setOrderSms(actor: VendorActor, enabled: boolean, meta: RequestMeta) {
+    const db = await getDataSource();
+    const v = rowsOf<{ new_order_sms: boolean; new_order_sms_blocked_at: Date | null; new_order_sms_blocked_reason: string | null }>(await db.query(
+      `UPDATE vendors SET new_order_sms = $2 WHERE id = $1 RETURNING new_order_sms, new_order_sms_blocked_at, new_order_sms_blocked_reason`, [actor.vendor.vendorId, enabled]))[0];
+    await writeAuditLog({ actorUserId: actor.userId, vendorId: actor.vendor.vendorId, category: AuditCategory.VENDOR, action: AuditAction.VENDOR_UPDATED, entityType: "vendors",
+      entityId: actor.vendor.vendorId, summary: `New-order SMS ${enabled ? "on" : "off"}`, newValues: { newOrderSms: enabled }, meta });
+    return this.orderSmsStatus(actor.vendor.vendorId, v);
+  },
+
+  async orderSmsStatus(vendorId: string, row?: { new_order_sms: boolean; new_order_sms_blocked_at: Date | null; new_order_sms_blocked_reason: string | null }) {
+    const db = await getDataSource();
+    const v = row ?? rowsOf<{ new_order_sms: boolean; new_order_sms_blocked_at: Date | null; new_order_sms_blocked_reason: string | null }>(await db.query(
+      `SELECT new_order_sms, new_order_sms_blocked_at, new_order_sms_blocked_reason FROM vendors WHERE id = $1`, [vendorId]))[0];
+    const platformOn = await PlatformSettingService.value("notifications.vendor_new_order_sms");
+    return {
+      enabled: v.new_order_sms, blockedByChooLink: !!v.new_order_sms_blocked_at, blockedReason: v.new_order_sms_blocked_reason,
+      platformOff: !platformOn, smsWillBeSent: platformOn && v.new_order_sms && !v.new_order_sms_blocked_at,
+      alwaysOn: ["in-app", "push"],
+    };
+  },
+
+  /** Administrator: stop (or allow again) new-order SMS for one store, whatever the store chose. The owner is told. */
+  async adminSetOrderSmsBlock(actorUserId: string, vendorId: string, blocked: boolean, reason: string | null, meta: RequestMeta) {
+    const db = await getDataSource();
+    await db.transaction(async (m) => {
+      const v = rowsOf<{ name: string }>(await m.query(
+        `UPDATE vendors SET new_order_sms_blocked_at = CASE WHEN $2 THEN COALESCE(new_order_sms_blocked_at, now()) END,
+                new_order_sms_blocked_by_user_id = CASE WHEN $2 THEN $3::uuid END, new_order_sms_blocked_reason = CASE WHEN $2 THEN $4::varchar END
+          WHERE id = $1 RETURNING name`, [vendorId, blocked, actorUserId, reason]))[0];
+      if (!v) throw Errors.notFound("Vendor");
+      await writeAuditLog({ actorUserId, vendorId, category: AuditCategory.VENDOR, action: AuditAction.VENDOR_UPDATED, entityType: "vendors", entityId: vendorId,
+        summary: blocked ? `New-order SMS stopped by ChooLink${reason ? `: ${reason}` : ""}` : "New-order SMS allowed again by ChooLink", newValues: { blocked, reason }, meta }, m);
+      const owners = (await m.query(`SELECT user_id FROM vendor_members WHERE vendor_id = $1 AND role = 'OWNER'`, [vendorId])) as { user_id: string }[];
+      await notify(m, { type: NotificationType.VENDOR_SETTINGS_UPDATE, userIds: owners.map((o) => o.user_id),
+        title: blocked ? "New-order SMS switched off" : "New-order SMS available again",
+        body: blocked ? "ChooLink switched off SMS for new orders at your store. You still get every new order in the app and as a push notification, so keep notifications allowed on your phone."
+          : "ChooLink allowed SMS for new orders at your store again. You can turn it on or off in your notification settings.",
+        url: "/vendor/settings/notifications", dedupeKey: `order-sms-block:${vendorId}:${Date.now()}` });
+    });
+    dispatchAfterCommit();
+    return this.orderSmsStatus(vendorId);
+  },
+
   /**
    * A signed-in customer applies to sell. The vendor starts PENDING_REVIEW with the applicant as OWNER; they can already build the
    * storefront and menu, but nothing is visible or orderable until an administrator verifies the vendor and the payout account is active.

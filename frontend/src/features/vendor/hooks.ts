@@ -28,6 +28,8 @@ export const vendorKeys = {
   all: ["vendor"] as const,
   mine: (vendorId: string) => [...vendorKeys.all, vendorId, "mine"] as const,
   balance: (vendorId: string) => [...vendorKeys.all, vendorId, "balance"] as const,
+  notificationSettings: (vendorId: string) =>
+    [...vendorKeys.all, vendorId, "notification-settings"] as const,
   orders: (vendorId: string) => [...vendorKeys.all, vendorId, "orders"] as const,
   orderList: (vendorId: string, bucket: OrderBucket, page: number) =>
     [...vendorKeys.orders(vendorId), "list", bucket, page] as const,
@@ -43,6 +45,38 @@ export const vendorKeys = {
 
 export type OrderBucket = "new" | "active" | "history";
 export type AnalyticsRange = { period: AnalyticsPeriod; from?: string; to?: string };
+export type VendorNotificationSettingsDto = {
+  enabled: boolean;
+  blockedByChooLink: boolean;
+  blockedReason: string | null;
+  platformOff: boolean;
+  smsWillBeSent: boolean;
+  alwaysOn: boolean;
+};
+
+export function useVendorNotificationSettings(vendorId: string) {
+  return useQuery({
+    queryKey: vendorKeys.notificationSettings(vendorId),
+    queryFn: async ({ signal }) =>
+      (await api.get<VendorNotificationSettingsDto>("vendor/notification-settings", { signal })).data,
+  });
+}
+
+export function useSetVendorOrderSms(vendorId: string) {
+  const queryClient = useQueryClient();
+  const mutation = useMutation({
+    mutationFn: async (newOrderSms: boolean) =>
+      (await api.patch<VendorNotificationSettingsDto>("vendor/notification-settings", {
+        body: { newOrderSms },
+      })).data,
+    onSuccess: (settings) => {
+      queryClient.setQueryData(vendorKeys.notificationSettings(vendorId), settings);
+      void queryClient.invalidateQueries({ queryKey: vendorKeys.mine(vendorId) });
+      toast.success(settings.smsWillBeSent ? "Order SMS enabled." : "Order SMS disabled.");
+    },
+  });
+  return { mutateAsync: mutation.mutateAsync, isPending: mutation.isPending };
+}
 
 /* ---------------------------------------------------------------- profile */
 
@@ -202,7 +236,7 @@ export function useVendorOrders(vendorId: string, bucket: OrderBucket, page = 1,
         query: { bucket, page, limit: bucket === "history" ? 20 : 50 },
         signal,
       }),
-    refetchInterval: bucket === "history" ? false : 10_000,
+    refetchInterval: bucket === "history" ? false : 12_000,
     refetchOnWindowFocus: true,
     enabled,
   });

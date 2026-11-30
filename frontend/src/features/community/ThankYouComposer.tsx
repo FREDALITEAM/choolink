@@ -12,7 +12,12 @@ import { ApiError, errorMessage } from "@/lib/api/errors";
 import type { OrderDto } from "@/lib/api/types/order";
 import { useSendThankYou } from "./hooks";
 
-const SUGGESTED = "Thank you for treating me! You made my day.";
+const SUGGESTED = [
+  "Thank you for treating me! You made my day.",
+  "God bless you, this meant a lot 🙏",
+  "Your kindness filled my heart as well as my stomach. Thank you!",
+  "I really appreciate you sharing this meal with me 💛",
+];
 const seenKey = (orderId: string) => `cl_covered_seen:${orderId}`;
 const sentKey = (orderId: string) => `cl_thanked:${orderId}`;
 
@@ -48,14 +53,14 @@ export function ThankYouComposer({ order }: { order: OrderDto }) {
     () => read(sentKey(order.id)),
     () => false,
   );
-  const [message, setMessage] = useState(SUGGESTED);
+  const [message, setMessage] = useState(SUGGESTED[0]);
   const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState(false);
 
   if (order.paymentMode === "SELF" || order.paymentStatus !== "PAID") return null;
   const payForMe = order.paymentMode === "PAY_FOR_ME";
-  const whatsapp = `https://wa.me/?text=${encodeURIComponent(`${message.trim() || SUGGESTED} (order ${order.code} on ChooLink)`)}`;
+  const whatsapp = `https://wa.me/?text=${encodeURIComponent(`${message.trim() || SUGGESTED[0]} (order ${order.code} on ChooLink)`)}`;
 
   async function submit() {
     const text = message.trim();
@@ -108,9 +113,11 @@ export function ThankYouComposer({ order }: { order: OrderDto }) {
       {sentBefore && !result ? (
         <p className="text-[15px] text-ink-muted">You already said thank you for this meal.</p>
       ) : result ? (
-        <p role="status" className="text-[15px] text-ink">
-          {result}
-        </p>
+        <div role="status" className="rounded-xl border border-gold/35 bg-[#FFF9E9] p-4 text-center">
+          <Heart size={25} className="mx-auto mb-2 text-gold" fill="currentColor" aria-hidden />
+          <p className="text-[17px] font-bold text-navy">A little kindness sent 💛</p>
+          <p className="mt-1 text-[14px] leading-5 text-ink">{result}</p>
+        </div>
       ) : (
         <>
           <FormField
@@ -132,6 +139,21 @@ export function ThankYouComposer({ order }: { order: OrderDto }) {
               />
             )}
           </FormField>
+          <p className="text-right text-[12px] tabular-nums text-ink-muted" aria-live="polite">
+            {message.length}/300
+          </p>
+          <div className="flex flex-wrap gap-2" aria-label="Suggested thank-you messages">
+            {SUGGESTED.map((suggestion) => (
+              <button
+                key={suggestion}
+                type="button"
+                onClick={() => setMessage(suggestion)}
+                className="rounded-full border border-gold/50 bg-[#FFF9E9] px-3 py-1.5 text-left text-[13px] leading-[18px] text-navy hover:bg-gold-100 focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"
+              >
+                {suggestion}
+              </button>
+            ))}
+          </div>
           <div className="flex flex-wrap gap-2">
             <NetworkButton
               variant="secondary"

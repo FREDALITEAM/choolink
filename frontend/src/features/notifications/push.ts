@@ -1,5 +1,6 @@
 "use client";
 
+import { useCallback } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api/client";
 import {
@@ -48,8 +49,8 @@ export function usePushDevices() {
 
 export function useRefreshPush() {
   const queryClient = useQueryClient();
-  return () => {
+  return useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: pushKeys.local });
     void queryClient.invalidateQueries({ queryKey: pushKeys.devices });
-  };
+  }, [queryClient]);
 }

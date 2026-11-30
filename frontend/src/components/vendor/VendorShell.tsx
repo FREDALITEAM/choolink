@@ -19,6 +19,7 @@ import {
   Users,
 } from "lucide-react";
 import { NewOrderAlerts } from "@/features/vendor/orders/NewOrderAlerts";
+import { AlertRuntime } from "@/features/vendor/orders/AlertRuntime";
 import { StoreStatusControl } from "@/features/vendor/StoreStatusControl";
 import { LazyAccountMenu } from "@/components/shared/lazy";
 import { LazyNotificationsBell } from "@/components/shared/lazy";
@@ -227,6 +228,7 @@ export function VendorShell({ children }: { children: ReactNode }) {
             </Link>
           </div>
         ) : null}
+        <AlertRuntime key={`runtime-${active.id}`} />
         <NewOrderAlerts key={active.id} />
         <main className="flex flex-1 flex-col px-4 pt-4 pb-[calc(5rem+env(safe-area-inset-bottom))] md:px-6 md:pt-6 md:pb-10 lg:px-8">
           {children}

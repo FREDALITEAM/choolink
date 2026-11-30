@@ -26,6 +26,7 @@ const GROUPS: { prefix: string; title: string }[] = [
   { prefix: "support.", title: "Support" },
   { prefix: "refunds.", title: "Refunds" },
   { prefix: "vendor_debt.", title: "Vendor debt" },
+  { prefix: "notifications.", title: "Notifications" },
   { prefix: "maintenance.", title: "Maintenance" },
 ];
 

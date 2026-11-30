@@ -10,7 +10,17 @@ const route = createSerwistRoute({
     ".next/static/**/*.{css,woff2}",
     "public/icons/*",
     "public/brand/*",
+    "public/splash/*",
     "public/offline.html",
+  ],
+  additionalPrecacheEntries: [
+    {
+      url: "/?source=pwa",
+      revision:
+        process.env.VERCEL_GIT_COMMIT_SHA ??
+        process.env.GITHUB_SHA ??
+        "local",
+    },
   ],
 });
 

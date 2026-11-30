@@ -1,48 +1,172 @@
 "use client";
 
-import { useEffect, useRef } from "react";
-import { useTitleBadge } from "@/lib/hooks/useTitleBadge";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { Route } from "next";
+import { usePathname, useRouter } from "next/navigation";
+import { Bell, BellOff, Volume2, VolumeX } from "lucide-react";
+import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { CountdownPill } from "@/components/shared/CountdownPill";
+import { errorMessage } from "@/lib/api/errors";
 import { formatGhs } from "@/lib/format/money";
-import { toast } from "@/lib/toast";
 import { useVendor } from "../VendorContext";
 import { useVendorOrders } from "../hooks";
-import { playChime, unlockAudio, useSoundEnabled } from "./alerts";
+import { useLocalPush, usePushConfig, useRefreshPush } from "@/features/notifications/push";
+import { enablePush } from "@/lib/pwa/push";
+import {
+  playChime,
+  setOrderAlertsMuted,
+  unlockAudio,
+  useAudioUnlocked,
+  useOrderAlertsMuted,
+  useSoundEnabled,
+} from "./alerts";
 
-/**
- * Watches the New bucket on every workspace page (one request every 10 seconds, shared with the board). A new order
- * shows a toast and, if the vendor turned it on, a chime. The first answer only sets what is already known.
- */
 export function NewOrderAlerts() {
   const { active } = useVendor();
+  const router = useRouter();
+  const pathname = usePathname();
   const live = active.status === "VERIFIED" || active.status === "SUSPENDED";
-  const { data } = useVendorOrders(active.id, "new", 1, live);
+  const { data, refetch } = useVendorOrders(active.id, "new", 1, live);
   const sound = useSoundEnabled();
+  const muted = useOrderAlertsMuted();
+  const unlocked = useAudioUnlocked();
+  const pushConfig = usePushConfig(live);
+  const localPush = useLocalPush();
+  const refreshPush = useRefreshPush();
   const known = useRef<Set<string> | null>(null);
-  const orders = data?.data;
-
+  const [fixing, setFixing] = useState(false);
+  const [fixError, setFixError] = useState<string | null>(null);
+  const orders = useMemo(() => data?.data ?? [], [data?.data]);
+  const awaiting = orders.filter(
+    (order) => order.status === "AWAITING_ACCEPTANCE" && order.acceptBy,
+  );
+  const activeOrder = awaiting[0];
+  const activeOrderId = activeOrder?.id ?? null;
+  const detailOpen = activeOrder ? pathname === `/vendor/orders/${activeOrder.id}` : false;
   useEffect(() => {
-    if (!orders) return;
-    const ids = new Set(orders.map((o) => o.id));
+    if (!orders.length) return;
+    const ids = new Set(orders.map((order) => order.id));
     if (known.current) {
-      const fresh = orders.filter((o) => !known.current?.has(o.id));
-      if (fresh.length === 1) {
-        toast.info(
-          `New order ${fresh[0].code} · ${formatGhs(fresh[0].totalGhs)}. Accept it before time runs out.`,
-        );
-      } else if (fresh.length > 1) {
-        toast.info(`${fresh.length} new orders are waiting for you.`);
+      const fresh = orders.filter(
+        (order) =>
+          order.status === "AWAITING_ACCEPTANCE" &&
+          order.acceptBy &&
+          !known.current?.has(order.id),
+      );
+      if (fresh.length > 0) {
+        if ("vibrate" in navigator) navigator.vibrate([180, 90, 180]);
+        if (sound && !muted) playChime();
       }
-      if (fresh.length > 0 && sound) playChime();
     }
     known.current = ids;
-  }, [orders, sound]);
+  }, [orders, sound, muted]);
 
   useEffect(() => {
-    if (!sound) return;
-    window.addEventListener("pointerdown", unlockAudio, { once: true });
-    return () => window.removeEventListener("pointerdown", unlockAudio);
-  }, [sound]);
+    if (!activeOrderId || detailOpen || muted || !sound) return;
+    const timer = window.setInterval(() => {
+      playChime();
+      if ("vibrate" in navigator) navigator.vibrate(120);
+    }, 10_000);
+    return () => window.clearInterval(timer);
+  }, [activeOrderId, detailOpen, muted, sound]);
 
-  useTitleBadge(data?.meta?.total ?? orders?.length ?? 0);
-  return null;
+  useEffect(() => {
+    if (!activeOrderId || detailOpen) return;
+    let visible = true;
+    const original = document.title.replace(/^\(\d+\)\s*/, "");
+    const interval = window.setInterval(() => {
+      document.title = visible ? "(1) New order" : `(1) ${original}`;
+      visible = !visible;
+    }, 1_000);
+    document.title = `(1) New order`;
+    return () => {
+      window.clearInterval(interval);
+      document.title = original;
+    };
+  }, [activeOrderId, detailOpen]);
+
+  useEffect(() => {
+    const badge = navigator as Navigator & { setAppBadge?: (count?: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
+    if (activeOrderId && !detailOpen) void badge.setAppBadge?.(awaiting.length).catch(() => undefined);
+    else void badge.clearAppBadge?.().catch(() => undefined);
+  }, [activeOrderId, awaiting.length, detailOpen]);
+
+  const fixAlerts = useCallback(async () => {
+    setFixing(true);
+    setFixError(null);
+    try {
+      const ok = await unlockAudio();
+      if (!ok) {
+        setFixError("Tap the page again to allow sound, then try turning on alerts.");
+      }
+      if (pushConfig.data) await enablePush(pushConfig.data);
+      await refetch();
+      refreshPush();
+    } catch (error) {
+      setFixError(errorMessage(error));
+    } finally {
+      setFixing(false);
+    }
+  }, [pushConfig.data, refreshPush, refetch]);
+
+  const isPushOn =
+    localPush.data?.supported === true &&
+    localPush.data.permission === "granted" &&
+    localPush.data.subscribed === true &&
+    pushConfig.data?.enabled === true &&
+    !!pushConfig.data.publicKey;
+  const alertsOn = isPushOn && unlocked;
+
+  function toggleMute() {
+    const next = !muted;
+    if (!setOrderAlertsMuted(next)) {
+      setFixError("This browser could not save the mute setting.");
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-3" aria-live="polite">
+      {activeOrder && !detailOpen ? (
+        <Card className="flex w-full flex-col gap-3 border-2 border-gold bg-gold-50 p-4 md:flex-row md:items-center md:justify-between md:p-5">
+          <div className="flex min-w-0 flex-col gap-1">
+            <p className="text-[13px] font-bold tracking-wide text-navy uppercase">New order waiting</p>
+            <p className="text-[20px] leading-6 font-bold text-navy">
+              {activeOrder.code} <span className="font-semibold">· {formatGhs(activeOrder.totalGhs)}</span>
+            </p>
+            <p className="text-[14px] text-ink">
+              {activeOrder.fulfilment === "DELIVERY" ? "Delivery" : "Pickup"} · Please accept or reject this order.
+            </p>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <CountdownPill until={activeOrder.acceptBy!} purpose="to accept this order" />
+            <Button variant="outline" onClick={toggleMute} aria-pressed={muted}>
+              {muted ? <VolumeX size={18} aria-hidden /> : <Volume2 size={18} aria-hidden />}
+              {muted ? "Unmute" : "Mute"}
+            </Button>
+            <Button onClick={() => router.push(`/vendor/orders/${activeOrder.id}` as Route)}>
+              Open order
+            </Button>
+          </div>
+        </Card>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-2">
+        <span
+          className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[13px] font-semibold ${
+            alertsOn ? "bg-success-50 text-success" : "bg-warning-50 text-warning"
+          }`}
+          role="status"
+        >
+          {alertsOn ? <Bell size={15} aria-hidden /> : <BellOff size={15} aria-hidden />}
+          Alerts: {alertsOn ? "ON" : "OFF"}
+        </span>
+        {!alertsOn ? (
+          <Button size="sm" variant="outline" loading={fixing} onClick={() => void fixAlerts()}>
+            Turn on alerts
+          </Button>
+        ) : null}
+        {fixError ? <span className="text-[13px] text-danger">{fixError}</span> : null}
+      </div>
+    </div>
+  );
 }

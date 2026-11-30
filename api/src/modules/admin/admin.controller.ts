@@ -3,6 +3,7 @@ import { Errors } from "@/lib/errors/errors";
 import { paginationFrom } from "@/lib/http/pagination";
 import { RateRules } from "@/lib/rateLimit/rules";
 import { Validator, qs, qsDateTime, qsUuid } from "@/lib/validation/validator";
+import { VendorService } from "@/modules/vendor/vendor.service";
 import { readUploadedFile } from "@/lib/storage/imageUpload";
 import { ghsToPesewas } from "@/lib/money/money";
 import { PlatformSettingService } from "@/modules/platform-setting/platform-setting.service";
@@ -111,6 +112,15 @@ export const AdminController = {
     v.done();
     return respond.updated(await AdminVendorService.setCommission(ctx.actor, ctx.id(), ratePercent, ctx.meta),
       ratePercent === null ? "The vendor now uses the platform commission rate" : `Commission set to ${ratePercent}% for this vendor's new orders`);
+  },
+  /** Stop (blocked: true, with a reason) or allow again new-order SMS for one store. In-app and push alerts are not affected. */
+  async setVendorOrderSms(ctx: AuthedContext) {
+    const v = new Validator(await ctx.body());
+    const blocked = v.boolean("blocked", { required: true });
+    const reason = v.string("reason", { max: 300, nullable: true, format: "sentence", required: blocked === true });
+    v.done();
+    return respond.ok(await VendorService.adminSetOrderSmsBlock(ctx.actor.userId, ctx.id(), blocked!, blocked ? reason ?? null : null, ctx.meta),
+      blocked ? "New-order SMS stopped for this store" : "New-order SMS allowed again for this store");
   },
   async recordRecoveryPayment(ctx: AuthedContext) {
     const v = new Validator(await ctx.body());

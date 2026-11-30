@@ -15,6 +15,7 @@ import { FormField } from "@/components/ui/FormField";
 import { MoneyInput, PercentInput } from "@/components/ui/MoneyInput";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Tabs } from "@/components/ui/Tabs";
+import { Switch } from "@/components/ui/Switch";
 import { api } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/errors";
 import type { AdminVendorBalancesDto, AdminVendorDto } from "@/lib/api/types/admin";
@@ -32,7 +33,7 @@ import { ActionDialog, AdminPage, DetailList, FormProblem } from "../ui";
 import { RecordRepayment } from "./RecordRepayment";
 
 type Decision = "approve" | "request-changes" | "reject" | "suspend" | "reactivate";
-type DialogKind = Decision | "retry" | "commission" | "repayment";
+type DialogKind = Decision | "retry" | "commission" | "repayment" | "order-sms";
 
 const DECISIONS: Record<
   Decision,
@@ -209,6 +210,7 @@ export function VendorReview({ id }: { id: string }) {
   const [dialog, setDialog] = useState<DialogKind | null>(null);
   const [rate, setRate] = useState("");
   const [amount, setAmount] = useState("");
+  const [smsBlocked, setSmsBlocked] = useState<boolean | null>(null);
 
   if (query.isPending) return <Skeleton className="h-96 rounded-xl" />;
   if (query.isError) {
@@ -241,6 +243,36 @@ export function VendorReview({ id }: { id: string }) {
         <FormAlert tone="info">
           Last review note{v.reviewedAt ? ` (${formatDate(v.reviewedAt)})` : ""}: {v.reviewNote}
         </FormAlert>
+      ) : null}
+      {manage ? (
+        <Card className="flex flex-col gap-3 p-4 md:p-5">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h2 className="text-[18px] leading-6 font-bold text-navy">New-order SMS</h2>
+              <p className="mt-1 text-[14px] text-ink-muted">
+                {v.orderSms?.blockedByChooLink
+                  ? `Blocked by ChooLink${v.orderSms.blockedReason ? `: ${v.orderSms.blockedReason}` : "."}`
+                  : v.orderSms?.enabled
+                    ? "Enabled for this store."
+                    : "Disabled for this store."}
+              </p>
+            </div>
+            <Switch
+              checked={v.orderSms?.enabled === true && !v.orderSms.blockedByChooLink}
+              disabled={!v.orderSms}
+              aria-label="New-order SMS"
+              onCheckedChange={(enabled) => {
+                if (enabled) {
+                  setSmsBlocked(false);
+                  setDialog("order-sms");
+                } else {
+                  setSmsBlocked(true);
+                  setDialog("order-sms");
+                }
+              }}
+            />
+          </div>
+        </Card>
       ) : null}
       <Card className="flex flex-col gap-2 p-4 md:p-5">
         <h2 className="text-[18px] leading-6 font-bold text-navy">Vendor refund policy</h2>
@@ -524,6 +556,31 @@ export function VendorReview({ id }: { id: string }) {
             method: "post",
             path: `admin/vendors/${v.id}/payout/retry`,
             fallback: "Payout setup tried again.",
+          })
+        }
+      />
+      <ActionDialog
+        open={dialog === "order-sms"}
+        onOpenChange={(open) => setDialog(open ? "order-sms" : null)}
+        title={smsBlocked ? "Turn off order SMS?" : "Turn on order SMS?"}
+        description={
+          smsBlocked
+            ? "New paid orders will no longer be sent to this vendor by SMS. In-app and push alerts stay available."
+            : "This vendor can receive SMS for new paid orders, subject to platform SMS settings."
+        }
+        confirmLabel={smsBlocked ? "Turn off SMS" : "Turn on SMS"}
+        destructive={smsBlocked ?? false}
+        note={
+          smsBlocked
+            ? { label: "Reason (required)", min: 3, max: 500, placeholder: "Explain why SMS is being turned off" }
+            : undefined
+        }
+        onConfirm={(reason) =>
+          write.mutateAsync({
+            method: "patch",
+            path: `admin/vendors/${v.id}/order-sms`,
+            body: smsBlocked ? { blocked: true, reason } : { blocked: false },
+            fallback: smsBlocked ? "Order SMS turned off." : "Order SMS turned on.",
           })
         }
       />

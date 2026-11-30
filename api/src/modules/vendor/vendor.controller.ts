@@ -84,6 +84,15 @@ export const VendorController = {
     return respond.updated(await VendorService.updateProfile(ctx.actor, input, ctx.meta));
   },
 
+  /** New-order SMS preference and what will actually be sent (in-app and push are always on). */
+  async notificationSettings(ctx: VendorContext) { return respond.ok(await VendorService.orderSmsStatus(ctx.actor.vendor.vendorId)); },
+  async updateNotificationSettings(ctx: VendorContext) {
+    const v = new Validator(await ctx.body());
+    const newOrderSms = v.boolean("newOrderSms", { required: true });
+    v.done();
+    return respond.ok(await VendorService.setOrderSms(ctx.actor, newOrderSms!, ctx.meta), newOrderSms ? "SMS for new orders is on" : "SMS for new orders is off");
+  },
+
   /** What the store owes ChooLink after refunds, the repayment date, whether it is paused for it, and how to pay. */
   async balance(ctx: VendorContext) { return respond.ok(await VendorDebtService.status(ctx.actor.vendor.vendorId)); },
 

@@ -40,6 +40,32 @@ writeFileSync("public/icons/maskable-512.png", await shot(512, { full: true, sca
 writeFileSync("public/icons/apple-touch-icon.png", await shot(180, { full: true, scale: 0.86 }));
 writeFileSync("public/icons/favicon.svg", symbol);
 
+// iOS does not use the web manifest for its launch screen. Keep portrait artwork on the same first-paint canvas.
+const startupImages = [
+  ["iphone-16-pro-max.png", 440, 956, 3],
+  ["iphone-15-pro-max.png", 430, 932, 3],
+  ["iphone-15-pro.png", 393, 852, 3],
+  ["iphone-14-plus.png", 428, 926, 3],
+  ["iphone-14-pro.png", 402, 874, 3],
+  ["iphone-14.png", 390, 844, 3],
+  ["iphone-se.png", 375, 667, 2],
+  ["ipad-pro-12-9.png", 1024, 1366, 2],
+  ["ipad-pro-11.png", 834, 1194, 2],
+  ["ipad-10-2.png", 810, 1080, 2],
+];
+mkdirSync("public/splash", { recursive: true });
+for (const [file, width, height, scale] of startupImages) {
+  const page = await browser.newPage({
+    viewport: { width, height },
+    deviceScaleFactor: scale,
+  });
+  await page.setContent(
+    `<html><body style="margin:0;width:100%;height:100%;background:#F5F7FA;display:grid;place-items:center"><img alt="" style="width:76px;height:76px" src="data:image/svg+xml,${encodeURIComponent(symbol)}"></body></html>`,
+  );
+  writeFileSync(`public/splash/${file}`, await page.screenshot({ type: "png" }));
+  await page.close();
+}
+
 // favicon.ico: an ICO container holding PNG images (supported by every current browser).
 const sizes = [16, 32, 48];
 const pngs = [];

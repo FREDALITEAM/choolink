@@ -72,10 +72,10 @@ export type CreateOrderBody = {
   paymentMode: "SELF" | "PAY_FOR_ME" | "COMMUNITY";
   addressId?: string | null;
   delivery?: {
-    town: string | null;
+    town?: string | null;
     area: string;
     landmark: string | null;
-    directions: string | null;
+    directions?: string | null;
   } | null;
   recipientPhone?: string | null;
   note?: string | null;

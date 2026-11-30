@@ -1,6 +1,6 @@
 import type { MetadataRoute } from "next";
 
-/** The web app manifest (phase 9). Colours from DESIGN.md: canvas background, navy theme. */
+/** Keep the install launch canvas aligned with the first painted page background. */
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/",
@@ -13,7 +13,7 @@ export default function manifest(): MetadataRoute.Manifest {
     display: "standalone",
     orientation: "portrait",
     background_color: "#F5F7FA",
-    theme_color: "#102D59",
+    theme_color: "#F5F7FA",
     lang: "en-GH",
     categories: ["food", "shopping"],
     icons: [

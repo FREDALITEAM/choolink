@@ -10,6 +10,7 @@ import { z } from "@/lib/zod";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { ImageUploader } from "@/components/shared/ImageUploader";
+import { Dialog } from "@/components/ui/Dialog";
 import { Button } from "@/components/ui/Button";
 import { NetworkButton } from "@/components/ui/NetworkButton";
 import { Card } from "@/components/ui/Card";
@@ -178,6 +179,8 @@ function EditorForm({ meal }: { meal: MealDto | null }) {
   const setExtraAvailable = useExtraAvailability(active.id);
   const [formError, setFormError] = useState<string | null>(null);
   const [archiveOpen, setArchiveOpen] = useState(false);
+  const [photoMeal, setPhotoMeal] = useState<MealDto | null>(null);
+  const [photoUploaded, setPhotoUploaded] = useState(false);
 
   const {
     register,
@@ -197,16 +200,25 @@ function EditorForm({ meal }: { meal: MealDto | null }) {
     setFormError(null);
     try {
       const saved = await save.mutateAsync({ id: meal?.id, input: toInput(values) });
-      reset(toForm(saved));
       if (meal) {
+        reset(toForm(saved));
         toast.success("Meal saved.");
       } else {
-        toast.success("Meal added. Now add a photo so customers can see it.");
-        router.replace(`/vendor/menu/${saved.id}` as Route);
+        reset(toForm(null));
+        setPhotoMeal(saved);
+        setPhotoUploaded(false);
+        toast.success("Meal added.");
       }
     } catch (error) {
       if (!applyApiErrors(error, setError, FIELDS)) setFormError(errorMessage(error));
     }
+  }
+
+  function finishPhotoSetup() {
+    setPhotoMeal(null);
+    setPhotoUploaded(false);
+    reset(toForm(null));
+    router.replace("/vendor/menu" as Route);
   }
 
   async function confirmArchive() {
@@ -421,16 +433,12 @@ function EditorForm({ meal }: { meal: MealDto | null }) {
         </Button>
       </Card>
 
-      <Card className="flex flex-col gap-3 p-4 md:p-5">
-        <h2 className="text-[18px] leading-6 font-bold text-navy">Photos</h2>
-        {meal ? (
+      {meal ? (
+        <Card className="flex flex-col gap-3 p-4 md:p-5">
+          <h2 className="text-[18px] leading-6 font-bold text-navy">Photos</h2>
           <Photos meal={meal} />
-        ) : (
-          <p className="text-[15px] leading-[22px] text-ink-muted">
-            Save the meal first, then add up to 3 photos.
-          </p>
-        )}
-      </Card>
+        </Card>
+      ) : null}
 
       {meal && !meal.isArchived ? (
         <Card className="flex flex-col gap-3 p-4 md:p-5">
@@ -461,6 +469,53 @@ function EditorForm({ meal }: { meal: MealDto | null }) {
           {meal ? (isDirty ? "Save changes" : "Saved") : "Add meal"}
         </NetworkButton>
       </div>
+
+      {photoMeal ? (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) finishPhotoSetup();
+          }}
+          title={photoUploaded ? "Photo added" : `Add a photo for ${photoMeal.name}`}
+          description={
+            photoUploaded
+              ? "Your meal is ready for customers."
+              : "A clear photo helps customers choose your meal."
+          }
+          className="max-w-lg"
+          footer={
+            <>
+              {!photoUploaded ? (
+                <Button type="button" variant="outline" onClick={finishPhotoSetup}>
+                  Skip for now
+                </Button>
+              ) : null}
+              <Button type="button" onClick={finishPhotoSetup}>
+                {photoUploaded ? "Done" : "Finish"}
+              </Button>
+            </>
+          }
+        >
+          {photoUploaded ? (
+            <div className="rounded-xl border border-success/20 bg-success/5 px-4 py-3 text-[15px] font-semibold text-success">
+              Photo uploaded successfully.
+            </div>
+          ) : null}
+          <ImageUploader
+            images={photoMeal.images}
+            uploadPath={`vendor/meals/${photoMeal.id}/images`}
+            vendorId={active.id}
+            max={1}
+            label="Meal photo"
+            chooseLabel="Choose meal photo"
+            onUploaded={(data) => {
+              const uploaded = data as MealDto;
+              setPhotoMeal(uploaded);
+              setPhotoUploaded(true);
+            }}
+          />
+        </Dialog>
+      ) : null}
 
       <ConfirmDialog
         open={archiveOpen}

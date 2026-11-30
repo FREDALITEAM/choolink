@@ -27,10 +27,10 @@ export function useAddresses(enabled = true) {
 // mirrors readAddress() in account.controller.ts
 export type AddressInput = {
   label: string;
-  town: string | null;
+  town?: string | null;
   area: string;
   landmark: string | null;
-  directions: string | null;
+  directions?: string | null;
   recipientPhone: string | null;
   isDefault: boolean;
 };

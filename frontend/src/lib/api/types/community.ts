@@ -25,7 +25,15 @@ export type ReportReason = "SPAM" | "FRAUD" | "OFFENSIVE" | "OTHER";
 export type ReportResultDto = { reported: boolean; hidden: boolean };
 
 // mirrors CommunityService.thankYousReceived()
-export type ThankYouDto = { id: string; fromName: string; message: string; createdAt: string };
+export type ThankYouDto = {
+  id: string;
+  fromName: string;
+  message: string;
+  createdAt: string;
+  orderCode: string;
+  vendorName: string;
+  meals: string | null;
+};
 
 // mirrors CommunityService.sendThankYou()
 export type ThankYouResultDto = {

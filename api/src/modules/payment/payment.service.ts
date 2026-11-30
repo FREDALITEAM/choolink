@@ -16,6 +16,7 @@ import { PlatformSettingService } from "@/modules/platform-setting/platform-sett
 import { assertOrderable, priceCart } from "@/modules/order/pricing";
 import { addEvent, loadOrder, transition, type OrderRow } from "@/modules/order/order.shared";
 import { RefundService } from "./refund.service";
+import { VendorService } from "@/modules/vendor/vendor.service";
 import { VendorDebtService } from "@/modules/vendor/vendorDebt.service";
 
 export type PayerKind = "CUSTOMER" | "PAY_FOR_ME" | "COMMUNITY";
@@ -306,13 +307,15 @@ async function applyPaid(m: EntityManager, reference: string, t: { id: number; c
     summary: `Order ${order.code} paid (${formatGhs(p.amount_pesewas)})`, newValues: { reference, channel: t.channel } }, m);
 
   // The vendor must act within the acceptance window: in-app + high-priority push + SMS to the business phone.
-  const vendorPhone = rowsOf<{ phone: string }>(await m.query(`SELECT phone FROM vendors WHERE id = $1`, [order.vendor_id]))[0]?.phone;
+  // SMS only when ChooLink, this store's owner and the administrators all allow it; in-app + push always go out.
+  const vendorPhone = await VendorService.newOrderSmsPhone(m, order.vendor_id);
   await notify(m, {
     type: NotificationType.VENDOR_NEW_ORDER, userIds: await vendorMemberIds(m, order.vendor_id), vendorId: order.vendor_id,
     title: `New order ${order.code} · ${formatGhs(order.total_pesewas)}`,
     body: `${order.fulfilment === "DELIVERY" ? `Delivery to ${order.delivery_area}` : "Pickup"}. Accept it within ${minutes} minutes or it is refunded.`,
     url: `/vendor/orders/${order.id}`, dedupeKey: `vendor-new-order:${order.id}`, push: { urgency: "high", ttlSeconds: minutes * 60, topic: topicFor("o", order.id) },
-    sms: { to: [vendorPhone], orderId: order.id, body: `ChooLink: new paid order ${order.code} (${formatGhs(order.total_pesewas)}). Accept it in the app within ${minutes} min or it will be refunded.` },
+    sms: vendorPhone ? { to: [vendorPhone], orderId: order.id, body: `ChooLink: new paid order ${order.code} (${formatGhs(order.total_pesewas)}). Accept it in the app within ${minutes} min or it will be refunded.` } : undefined,
+    data: { orderId: order.id, orderCode: order.code, totalGhs: pesewasToGhs(order.total_pesewas), fulfilment: order.fulfilment, acceptBy: new Date(Date.now() + minutes * 60_000), sound: "new-order" },
   });
   const paidBySomeoneElse = p.payer_kind !== "CUSTOMER";
   await notify(m, {

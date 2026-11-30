@@ -88,3 +88,23 @@ export function passwordChangedTemplate(p: { firstName: string }): Template {
     intro: `Hi ${p.firstName}, the password of your ${env.appName} account was just changed and your other devices were signed out. If this was not you, reset your password now and contact support.`,
   });
 }
+
+/** A thank-you from the person whose meal was paid for: a warm card with the message as a big quote and what was eaten. */
+export function thankYouTemplate(p: { recipientName: string | null; senderName: string; message: string; vendorName: string; meals: string; orderCode: string; url: string }): Template {
+  const url = safeUrl(p.url);
+  const html = wrap(
+    `<p style="margin:0 0 6px;font-size:13px;letter-spacing:1px;text-transform:uppercase;color:${GOLD};font-weight:700;">A thank-you for you</p>
+     <h1 style="margin:0 0 18px;font-size:24px;line-height:31px;color:${NAVY};">${esc(p.senderName)} says thank you 💛</h1>
+     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:separate;">
+       <tr><td style="background:#FFF8E6;border-left:5px solid ${GOLD};border-radius:12px;padding:22px 24px;">
+         <p style="margin:0;font-family:Georgia,'Times New Roman',serif;font-size:20px;line-height:30px;color:${NAVY};font-style:italic;">&ldquo;${esc(p.message)}&rdquo;</p>
+         <p style="margin:14px 0 0;font-size:14px;color:${MUTED};">&mdash; ${esc(p.senderName)}</p>
+       </td></tr>
+     </table>
+     <p style="margin:20px 0 0;">${p.recipientName ? `${esc(p.recipientName)}, y` : "Y"}ou paid for <strong>${esc(p.meals)}</strong> from <strong>${esc(p.vendorName)}</strong> (order ${esc(p.orderCode)}). Someone ate well today because of you.</p>
+     ${url ? button("See your thank-yous", url) : ""}
+     <p style="margin:8px 0 0;color:${MUTED};font-size:13px;">Small kindness, big difference. Thank you for being part of ChooLink.</p>`,
+    `${p.senderName}: "${p.message.slice(0, 70)}"`);
+  const text = [`${p.senderName} says thank you`, "", `"${p.message}"`, `- ${p.senderName}`, "", `You paid for ${p.meals} from ${p.vendorName} (order ${p.orderCode}).`, url ? `\nSee your thank-yous: ${url}` : ""].join("\n");
+  return { subject: `💛 ${p.senderName} says thank you for the meal`, html, text };
+}
