@@ -12,6 +12,7 @@ async function fetchPublic<T>(path: string): Promise<Cached<T>> {
   cacheLife({ stale: 30, revalidate: 30, expire: 300 });
   const response = await fetch(`${env().API_URL}/api/v1/${path}`, {
     headers: { Accept: "application/json" },
+    signal: AbortSignal.timeout(5_000),
   });
   if (response.status === 404) return { status: 404 };
   if (!response.ok) throw new Error(`${path} answered ${response.status}`);
