@@ -78,8 +78,9 @@ docs/                DESIGN.md (tokens, components), SCREENS.md (every screen an
 ### Caching and offline
 
 The service worker precaches only the shell and the offline page. It caches same-origin optimized images and `/uploads`
-images stale-while-revalidate for a day, but never caches marketplace pages or API responses so vendor availability
-stays current after updates. It does not intercept cross-origin R2 images, and never caches orders, payments, pay links,
+images stale-while-revalidate for a day, and caches images from the configured `NEXT_PUBLIC_IMAGE_ORIGIN` cache-first
+for up to 30 days (including opaque browser image responses). It never caches marketplace pages or API responses so vendor availability
+stays current after updates, and never caches orders, payments, pay links,
 delivery links, accounts, the vendor workspace, the admin console, sessions or any other API call. Nothing is queued
 for replay. While offline, buttons that send changes are disabled.
 

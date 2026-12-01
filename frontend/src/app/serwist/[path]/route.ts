@@ -4,6 +4,13 @@ const route = createSerwistRoute({
   swSrc: "src/sw.ts",
   // esbuild-wasm is the default on Windows; the native package is installed.
   useNativeEsbuild: true,
+  esbuildOptions: {
+    define: {
+      "process.env.NEXT_PUBLIC_IMAGE_ORIGIN": JSON.stringify(
+        process.env.NEXT_PUBLIC_IMAGE_ORIGIN ?? "",
+      ),
+    },
+  },
   // The app shell only: styles, fonts and icons. Scripts are cached on first use by the worker (CacheFirst), so a phone
   // does not download the vendor and admin code on its first visit.
   globPatterns: [

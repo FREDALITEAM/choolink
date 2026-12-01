@@ -7,6 +7,7 @@
  * network. Nothing is queued for background replay: an order or a payment must never be sent twice.
  */
 import {
+  CacheableResponsePlugin,
   CacheFirst,
   ExpirationPlugin,
   NetworkFirst,
@@ -28,6 +29,9 @@ declare const self: ServiceWorkerGlobalScope;
 const DAY = 24 * 60 * 60;
 const CACHE_VERSION = "v2";
 const sameOrigin = (url: URL) => url.origin === self.location.origin;
+const imageOrigin = process.env.NEXT_PUBLIC_IMAGE_ORIGIN
+  ? new URL(process.env.NEXT_PUBLIC_IMAGE_ORIGIN).origin
+  : null;
 
 /** Paths whose pages and data are private or money-related: never cached. */
 const PRIVATE =
@@ -86,6 +90,21 @@ const runtimeCaching: RuntimeCaching[] = [
     matcher: ({ url }) => sameOrigin(url) && url.pathname.startsWith("/_next/image"),
     handler: marketplaceCache(`choolink-images-${CACHE_VERSION}`),
   },
+  // Public R2/custom-domain photos are immutable public assets; cache opaque and normal responses for fast repeat views.
+  ...(imageOrigin
+    ? [
+        {
+          matcher: ({ request, url }) => request.destination === "image" && url.origin === imageOrigin,
+          handler: new CacheFirst({
+            cacheName: `choolink-image-cdn-${CACHE_VERSION}`,
+            plugins: [
+              new CacheableResponsePlugin({ statuses: [0, 200] }),
+              new ExpirationPlugin({ maxEntries: 300, maxAgeSeconds: 30 * DAY }),
+            ],
+          }),
+        } satisfies RuntimeCaching,
+      ]
+    : []),
   // Build assets are content-hashed; whatever was not precached is cached on first use.
   {
     matcher: ({ url }) => sameOrigin(url) && url.pathname.startsWith("/_next/static/"),
@@ -99,8 +118,7 @@ const runtimeCaching: RuntimeCaching[] = [
     matcher: ({ url }) => sameOrigin(url) && url.pathname.startsWith("/uploads/"),
     handler: marketplaceCache(`choolink-uploads-${CACHE_VERSION}`),
   },
-  // Unmatched same-origin requests: network only. Do not intercept cross-origin images:
-  // the browser loads R2 directly, avoiding opaque-response caching and SW error fallbacks.
+  // Unmatched same-origin requests: network only. Other cross-origin resources remain untouched.
   { matcher: ({ url }) => sameOrigin(url), handler: new NetworkOnly() },
 ];
 
@@ -124,7 +142,7 @@ self.addEventListener("activate", (event) => {
         names
           .filter(
             (name) =>
-              /^choolink-(navigation|private-navigation|static|uploads|images)-/.test(name) &&
+              /^choolink-(navigation|private-navigation|static|uploads|images|image-cdn)-/.test(name) &&
               !name.endsWith(`-${CACHE_VERSION}`),
           )
           .map((name) => caches.delete(name)),
