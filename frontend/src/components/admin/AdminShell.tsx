@@ -24,6 +24,7 @@ import {
   Users,
 } from "lucide-react";
 import { LazyAccountMenu } from "@/components/shared/lazy";
+import { RefreshAppButton } from "@/components/shared/RefreshAppButton";
 import { IconButton } from "@/components/ui/IconButton";
 import { Logo } from "@/components/ui/Logo";
 import { Sheet } from "@/components/ui/Sheet";
@@ -246,6 +247,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
               Admin console
             </span>
             <div className="ml-auto flex items-center gap-1">
+              <RefreshAppButton />
               <LazyAccountMenu />
             </div>
           </div>

@@ -8,6 +8,7 @@ import { Suspense, type ReactNode } from "react";
 import { Home, Package, UserRound, Users, Compass } from "lucide-react";
 import { SearchForm } from "@/components/customer/SearchForm";
 import { LazyAccountMenu, LazyNotificationsBell } from "@/components/shared/lazy";
+import { RefreshAppButton } from "@/components/shared/RefreshAppButton";
 import { Logo } from "@/components/ui/Logo";
 import { CartBar } from "@/features/cart/CartBar";
 import { CartButton } from "@/features/cart/CartButton";
@@ -159,6 +160,7 @@ export function CustomerShell({ children }: { children: ReactNode }) {
             <DesktopNav />
           </Suspense>
           <div className="ml-auto flex items-center gap-1 md:ml-0">
+            <RefreshAppButton />
             <CartButton />
             <LazyNotificationsBell />
             <LazyAccountMenu />

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { ShieldCheck } from "lucide-react";
+import { RefreshAppButton } from "@/components/shared/RefreshAppButton";
 import { Logo } from "@/components/ui/Logo";
 
 type Props = {
@@ -13,13 +14,16 @@ type Props = {
 export function CenteredShell({ children, trustLine = false }: Props) {
   return (
     <div className="flex min-h-dvh flex-col">
-      <header className="flex h-14 items-center justify-center border-b border-line bg-white pt-[env(safe-area-inset-top)]">
+      <header className="relative flex h-14 items-center justify-center border-b border-line bg-white pt-[env(safe-area-inset-top)]">
         <Link
           href="/"
           className="rounded-lg p-2 focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"
         >
           <Logo />
         </Link>
+        <div className="absolute right-4">
+          <RefreshAppButton />
+        </div>
       </header>
       <main className="mx-auto flex w-full max-w-[480px] flex-1 flex-col gap-4 px-4 py-6 md:py-10">
         {children}

@@ -23,6 +23,7 @@ import { AlertRuntime } from "@/features/vendor/orders/AlertRuntime";
 import { StoreStatusControl } from "@/features/vendor/StoreStatusControl";
 import { LazyAccountMenu } from "@/components/shared/lazy";
 import { LazyNotificationsBell } from "@/components/shared/lazy";
+import { RefreshAppButton } from "@/components/shared/RefreshAppButton";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { Logo } from "@/components/ui/Logo";
 import { Select } from "@/components/ui/Select";
@@ -206,6 +207,7 @@ export function VendorShell({ children }: { children: ReactNode }) {
               <StoreStatusControl />
             </div>
             <div className="ml-auto flex items-center gap-1">
+              <RefreshAppButton />
               <LazyNotificationsBell allHref={"/vendor/notifications" as Route} vendorId={active.id} />
               <LazyAccountMenu />
             </div>
