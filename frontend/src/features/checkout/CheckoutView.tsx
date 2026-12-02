@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Bike, Check, HandCoins, ShieldCheck, Store, Users, Wallet } from "lucide-react";
 import { Price } from "@/components/shared/Price";
-import { Button } from "@/components/ui/Button";
+import { buttonVariants, Button } from "@/components/ui/Button";
 import { NetworkButton } from "@/components/ui/NetworkButton";
 import { Card } from "@/components/ui/Card";
 import { Checkbox } from "@/components/ui/Checkbox";
@@ -39,6 +39,7 @@ import { useConfig, useSetting } from "@/lib/config/ConfigProvider";
 import { formatGhs } from "@/lib/format/money";
 import { formatPhone, parseGhanaPhone, phoneProblemMessage } from "@/lib/format/phone";
 import { toast } from "@/lib/toast";
+import { cn } from "@/lib/utils";
 
 type Errors = Partial<
   Record<"zone" | "area" | "recipientPhone" | "note" | "story" | "payForMe", string>
@@ -145,6 +146,15 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
   const [leaving, setLeaving] = useState<null | "paystack" | "link">(null);
   const submitting = useRef(false);
   const savedAddress = useRef<{ signature: string; id: string } | null>(null);
+  const communitySuccessRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (!communitySuccess) return;
+    const frame = window.requestAnimationFrame(() => {
+      communitySuccessRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [communitySuccess]);
 
   if (leaving) {
     const label =
@@ -158,8 +168,9 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
       : "/community";
     return (
       <section
+        ref={communitySuccessRef}
         aria-labelledby="community-success-title"
-        className="mx-auto flex w-full max-w-xl flex-col gap-5 py-5"
+        className="mx-auto flex w-full max-w-xl scroll-mt-20 flex-col gap-5 py-5"
       >
         <Card className="relative isolate flex flex-col gap-5 overflow-hidden border-success/20 bg-gradient-to-br from-success-50 via-white to-gold-100/50 p-5 shadow-raised sm:p-7">
           <div
@@ -207,17 +218,24 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
           </div>
 
           <div className="flex flex-col gap-2 sm:flex-row">
-            <Button asChild size="lg" className="flex-1">
-              <Link href={communityUrl as Route}>View in Community</Link>
-            </Button>
-            <Button
-              size="lg"
-              variant="outline"
-              className="flex-1 bg-white"
-              onClick={() => router.push(`/orders/${communitySuccess.id}?editCommunity=1` as Route)}
+            <a
+              href={communityUrl}
+              className={cn(
+                buttonVariants({ size: "lg", fullWidth: true }),
+                "h-auto min-h-13 flex-1 px-5 py-3 text-center whitespace-normal",
+              )}
+            >
+              View in Community
+            </a>
+            <a
+              href={`/orders/${communitySuccess.id}?editCommunity=1`}
+              className={cn(
+                buttonVariants({ size: "lg", variant: "outline", fullWidth: true }),
+                "h-auto min-h-13 flex-1 bg-white px-5 py-3 text-center whitespace-normal",
+              )}
             >
               Edit
-            </Button>
+            </a>
           </div>
         </Card>
       </section>

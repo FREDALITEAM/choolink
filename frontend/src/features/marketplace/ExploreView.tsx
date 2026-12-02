@@ -34,7 +34,15 @@ type Props = {
   fixedCategory?: { id: string; name: string };
 };
 
-function SearchBox({ initial, onSearch }: { initial: string; onSearch: (q: string) => void }) {
+function SearchBox({
+  initial,
+  onSearch,
+  onSearchDebounced,
+}: {
+  initial: string;
+  onSearch: (q: string) => void;
+  onSearchDebounced: (q: string) => void;
+}) {
   const [text, setText] = useState(initial);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -77,7 +85,7 @@ function SearchBox({ initial, onSearch }: { initial: string; onSearch: (q: strin
           const value = event.target.value;
           setText(value);
           if (timer.current) clearTimeout(timer.current);
-          timer.current = setTimeout(() => onSearch(value.trim()), 500);
+          timer.current = setTimeout(() => onSearchDebounced(value.trim()), 500);
         }}
         className="h-11 w-full rounded-lg border border-line bg-white pr-3 pl-10 text-[15px] text-ink placeholder:text-ink-muted focus-visible:border-navy focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-1 focus-visible:outline-none"
       />
@@ -89,19 +97,34 @@ export function ExploreView({ title, fixedCategory }: Props) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const urlFilters = parseFilters(new URLSearchParams(searchParams.toString()));
+  const searchKey = searchParams.toString();
+  const urlFilters = parseFilters(new URLSearchParams(searchKey));
+  const fixedCategoryId = fixedCategory?.id;
   const filters: MealFilters = fixedCategory
-    ? { ...urlFilters, categoryId: fixedCategory.id }
+    ? { ...urlFilters, categoryId: fixedCategoryId ?? "" }
     : urlFilters;
+  const filtersRef = useRef(filters);
+  useEffect(() => {
+    const current = parseFilters(new URLSearchParams(searchKey));
+    filtersRef.current = fixedCategoryId ? { ...current, categoryId: fixedCategoryId } : current;
+  }, [searchKey, fixedCategoryId]);
   const categories = useCategories();
 
   const [sheetOpen, setSheetOpen] = useState(false);
   const [draft, setDraft] = useState<MealFilters>(filters);
 
-  function apply(next: MealFilters) {
-    const params = filtersToParams(fixedCategory ? { ...next, categoryId: "" } : next);
+  function apply(next: MealFilters, history: "push" | "replace" = "push") {
+    filtersRef.current = fixedCategory ? { ...next, categoryId: fixedCategory.id } : next;
+    const params = filtersToParams(
+      fixedCategory ? { ...filtersRef.current, categoryId: "" } : filtersRef.current,
+    );
     const query = params.toString();
-    router.push((query ? `${pathname}?${query}` : pathname) as Route, { scroll: false });
+    const href = (query ? `${pathname}?${query}` : pathname) as Route;
+    if (history === "replace") {
+      router.replace(href, { scroll: false });
+    } else {
+      router.push(href, { scroll: false });
+    }
   }
 
   const apiQuery = (f: MealFilters, page: number, limit: number) => ({
@@ -292,7 +315,8 @@ export function ExploreView({ title, fixedCategory }: Props) {
               <SearchBox
                 key={filters.q}
                 initial={filters.q}
-                onSearch={(q) => apply({ ...filters, q })}
+                onSearch={(q) => apply({ ...filtersRef.current, q })}
+                onSearchDebounced={(q) => apply({ ...filtersRef.current, q }, "replace")}
               />
             </div>
             <Button

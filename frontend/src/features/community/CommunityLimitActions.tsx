@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import type { Route } from "next";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { ApiError, errorMessage } from "@/lib/api/errors";
@@ -52,9 +52,12 @@ export function CommunityRemoveDialog({
     setPending(true);
     setError(null);
     try {
-      const { data } = await api.post<{ requested: boolean; order: OrderDto }>(`orders/${orderId}/cancel`, {
-        body: reason.trim() ? { reason: reason.trim() } : {},
-      });
+      const { data } = await api.post<{ requested: boolean; order: OrderDto }>(
+        `orders/${orderId}/cancel`,
+        {
+          body: reason.trim() ? { reason: reason.trim() } : {},
+        },
+      );
       queryClient.setQueryData(orderKeys.detail(orderId), data.order);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: [...orderKeys.all, "list"] }),
@@ -109,6 +112,15 @@ export function CommunityRemoveDialog({
 export function CommunityLimitActions({ message, details }: Props) {
   const requests = openRequestIds(details);
   const [removeOrderId, setRemoveOrderId] = useState<string | null>(null);
+  const alertRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (requests.length === 0 || !alertRef.current) return;
+    const frame = window.requestAnimationFrame(() => {
+      alertRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [requests.length, message]);
 
   if (requests.length === 0) {
     return (
@@ -121,9 +133,10 @@ export function CommunityLimitActions({ message, details }: Props) {
   return (
     <>
       <div
+        ref={alertRef}
         role="alert"
         aria-live="assertive"
-        className="flex flex-col gap-3 rounded-xl border border-danger/25 bg-danger-50 p-4 text-[14px] leading-5 text-ink"
+        className="flex scroll-mt-24 scroll-mb-32 flex-col gap-3 rounded-xl border border-danger/25 bg-danger-50 p-4 text-[14px] leading-5 text-ink"
       >
         <p>{message}</p>
         <ul className="flex flex-col gap-3">

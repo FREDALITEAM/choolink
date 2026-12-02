@@ -20,10 +20,11 @@ export function HorizontalScroller({ children, label, className }: Props) {
   const measure = useCallback(() => {
     const el = scroller.current;
     if (!el) return;
-    setEdges({
-      start: el.scrollLeft <= 4,
-      end: el.scrollLeft + el.clientWidth >= el.scrollWidth - 4,
-    });
+    const start = el.scrollLeft <= 4;
+    const end = el.scrollLeft + el.clientWidth >= el.scrollWidth - 4;
+    setEdges((current) =>
+      current.start === start && current.end === end ? current : { start, end },
+    );
   }, []);
 
   useEffect(() => {
@@ -63,7 +64,7 @@ export function HorizontalScroller({ children, label, className }: Props) {
         aria-label={label}
         tabIndex={0}
         onScroll={measure}
-        className="-mx-4 flex snap-x snap-mandatory [scrollbar-width:none] gap-3 overflow-x-auto px-4 pb-1 focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none md:mx-0 md:min-w-0 md:flex-1 md:px-1[&::-webkit-scrollbar]:hidden [&>*]:snap-start"
+        className="-mx-4 flex snap-x snap-mandatory [scrollbar-width:none] gap-3 overflow-x-auto px-4 pb-1 focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none md:mx-0 md:min-w-0 md:flex-1 md:px-1 [&::-webkit-scrollbar]:hidden [&>*]:snap-start"
       >
         {children}
       </div>

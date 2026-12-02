@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import { AlertCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -26,7 +26,21 @@ export function FormField({ label, help, error, required, hint, className, child
   const id = useId();
   const helpId = `${id}-help`;
   const errorId = `${id}-error`;
+  const errorRef = useRef<HTMLParagraphElement>(null);
   const describedBy = [error ? errorId : null, help ? helpId : null].filter(Boolean).join(" ");
+
+  useEffect(() => {
+    const element = errorRef.current;
+    if (!error || !element) return;
+    const frame = window.requestAnimationFrame(() => {
+      const firstError = Array.from(
+        document.querySelectorAll<HTMLElement>("[data-form-field-error]"),
+      ).find((candidate) => candidate.getClientRects().length > 0);
+      if (firstError !== element) return;
+      element.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [error]);
 
   return (
     <div className={cn("flex flex-col gap-1", className)}>
@@ -47,9 +61,11 @@ export function FormField({ label, help, error, required, hint, className, child
       })}
       {error ? (
         <p
+          ref={errorRef}
           id={errorId}
           role="alert"
-          className="flex items-start gap-1.5 text-[13px] leading-[18px] font-medium text-danger"
+          data-form-field-error
+          className="flex scroll-mt-24 scroll-mb-32 items-start gap-1.5 text-[13px] leading-[18px] font-medium text-danger"
         >
           <AlertCircle size={16} strokeWidth={1.75} aria-hidden className="mt-px shrink-0" />
           {error}

@@ -307,10 +307,13 @@ export function CommunityOrderEditor({ order, open, onOpenChange, onRemovePost }
                                 {formatGhs(extra.priceGhs)}
                               </p>
                             </div>
-                            <div className="flex shrink-0 items-center gap-1">
+                            <div
+                              className="flex h-10 shrink-0 items-center rounded-xl border border-line bg-white p-0.5"
+                              aria-label={`Quantity of ${extra.name}`}
+                            >
                               <Button
                                 size="sm"
-                                variant="outline"
+                                variant="ghost"
                                 className="size-9 px-0"
                                 aria-label={`Remove one ${extra.name}`}
                                 disabled={!selected}
@@ -327,17 +330,17 @@ export function CommunityOrderEditor({ order, open, onOpenChange, onRemovePost }
                                   }))
                                 }
                               >
-                                <Minus size={14} aria-hidden />
+                                <Minus size={16} aria-hidden />
                               </Button>
                               <span
-                                className="min-w-6 text-center text-sm font-semibold text-navy tabular-nums"
+                                className="min-w-8 text-center text-sm font-bold text-navy tabular-nums"
                                 aria-live="polite"
                               >
                                 {selected?.quantity ?? 0}
                               </span>
                               <Button
                                 size="sm"
-                                variant="outline"
+                                variant="ghost"
                                 className="size-9 px-0"
                                 aria-label={`Add one ${extra.name}`}
                                 disabled={
@@ -368,7 +371,7 @@ export function CommunityOrderEditor({ order, open, onOpenChange, onRemovePost }
                                   })
                                 }
                               >
-                                <Plus size={14} aria-hidden />
+                                <Plus size={16} aria-hidden />
                               </Button>
                             </div>
                           </li>
