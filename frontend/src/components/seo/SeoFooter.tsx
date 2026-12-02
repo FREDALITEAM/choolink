@@ -1,7 +1,6 @@
 import Link from "next/link";
 import type { Route } from "next";
 import { getSeoIndex, seoPaths } from "@/lib/seo/site";
-import { categoriesFromApi } from "@/features/seo/public";
 import { Logo } from "@/components/ui/Logo";
 
 const linkClass =
@@ -10,16 +9,15 @@ const chipClass =
   "rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-[12px] leading-4 text-white/75 transition-colors hover:border-gold/40 hover:bg-gold/10 hover:text-gold focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none";
 
 export async function SeoFooter() {
-  const [index, categories] = await Promise.all([
-    getSeoIndex().catch(() => null),
-    categoriesFromApi(),
-  ]);
+  const index = await getSeoIndex().catch(() => null);
   const towns = [
     ...new Set(
       (index?.places ?? []).filter((place) => place.vendorCount > 0).map((place) => place.town),
     ),
   ];
-  const activeCategories = categories.filter((category) => category.mealCount > 0).slice(0, 6);
+  const activeCategories = (index?.categories ?? [])
+    .filter((category) => category.mealCount > 0)
+    .slice(0, 6);
   return (
     <footer className="mt-10 overflow-hidden bg-navy-900 text-white">
       <div className="border-b border-white/10 bg-gradient-to-r from-navy-900 via-navy to-navy-700">

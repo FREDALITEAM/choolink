@@ -5,7 +5,7 @@ import type { Route } from "next";
 import { notFound } from "next/navigation";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { MealGrid } from "@/components/customer/MealCards";
-import type { CardDto, CategoryDto, HomeDto, StorefrontDto } from "@/lib/api/types/marketplace";
+import type { CardDto, HomeDto, StorefrontDto } from "@/lib/api/types/marketplace";
 import { formatGhs } from "@/lib/format/money";
 import { publicGet, publicList } from "@/lib/marketplace/server";
 import { LANDINGS, type SeoFaq, type SeoLanding } from "./content";
@@ -544,14 +544,6 @@ export function MealSchema({
 
 export function StaticLandingMeta(slug: string): SeoLanding | null {
   return LANDINGS[slug] ?? null;
-}
-
-export async function categoriesFromApi() {
-  try {
-    return (await publicGet<CategoryDto[]>("marketplace/categories")) ?? [];
-  } catch {
-    return [];
-  }
 }
 
 export async function homepageData() {
