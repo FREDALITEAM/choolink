@@ -268,12 +268,15 @@ async function applyPaid(m: EntityManager, reference: string, t: { id: number; c
   if (!p || p.status === "PAID") return { applied: false };
   const order = await loadOrder(m, p.order_id, true);
   const alreadyPaid = rowsOf(await m.query(`SELECT 1 FROM payments WHERE order_id = $1 AND status = 'PAID' AND NOT is_duplicate`, [order.id])).length > 0;
-  const duplicate = alreadyPaid || order.status !== "AWAITING_PAYMENT";
+  // A payment page opened before the customer changed the order carries the old price: it must never pay for the new order.
+  const superseded = !alreadyPaid && order.status === "AWAITING_PAYMENT" && p.amount_pesewas !== order.total_pesewas;
+  const duplicate = alreadyPaid || order.status !== "AWAITING_PAYMENT" || superseded;
 
   await m.query(
     `UPDATE payments SET status = 'PAID', paid_at = COALESCE($2::timestamptz, now()), channel = $3, paystack_transaction_id = $4, fees_pesewas = $5,
             is_duplicate = $6, needs_review = $6, review_note = CASE WHEN $6 THEN $7 ELSE review_note END, failure_reason = NULL WHERE id = $1`,
-    [p.id, t.paidAt, t.channel, t.id, t.fees, duplicate, duplicate ? `Order was already ${alreadyPaid ? "paid" : order.status.toLowerCase()} when this payment arrived; refunded automatically.` : null]);
+    [p.id, t.paidAt, t.channel, t.id, t.fees, duplicate, duplicate ? (superseded ? "The order was changed before this payment arrived (old amount); refunded automatically."
+      : `Order was already ${alreadyPaid ? "paid" : order.status.toLowerCase()} when this payment arrived; refunded automatically.`) : null]);
 
   // What Paystack actually did with the money, whatever happens next.
   await ledger(m, "CUSTOMER_PAYMENT", order.vendor_id, order.id, p.id, p.amount_pesewas);
@@ -285,7 +288,9 @@ async function applyPaid(m: EntityManager, reference: string, t: { id: number; c
 
   if (duplicate) {
     const refund = await RefundService.create(m, { order, payment: { ...p, status: "PAID" }, amount: p.amount_pesewas, initiatedBy: "SYSTEM", userId: null,
-      reason: alreadyPaid ? "This meal had already been paid for by someone else" : `The order was ${order.status.toLowerCase().replace(/_/g, " ")} before the payment arrived`, markOrder: false });
+      reason: alreadyPaid ? "This meal had already been paid for by someone else"
+        : superseded ? "The order was changed after this payment page was opened, so the amount no longer matched"
+        : `The order was ${order.status.toLowerCase().replace(/_/g, " ")} before the payment arrived`, markOrder: false });
     await writeAuditLog({ vendorId: order.vendor_id, category: AuditCategory.PAYMENT, action: AuditAction.PAYMENT_DUPLICATE, entityType: "payments", entityId: p.id, summary: `Extra payment for ${order.code} refunded`, newValues: { reference } }, m);
     await m.query(`UPDATE contributions SET status = 'REFUNDED' WHERE payment_id = $1`, [p.id]);
     await m.query(`UPDATE community_requests SET reserved_until = NULL, reserved_payment_id = NULL WHERE reserved_payment_id = $1`, [p.id]);

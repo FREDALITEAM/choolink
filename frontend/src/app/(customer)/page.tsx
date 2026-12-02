@@ -21,8 +21,10 @@ import { SectionHeader } from "@/components/shared/SectionHeader";
 import { Price } from "@/components/shared/Price";
 import { Button } from "@/components/ui/Button";
 import { VendorCard } from "@/components/shared/VendorCard";
+import { RequestCard } from "@/features/community/RequestCard";
 import type { HomeDto } from "@/lib/api/types/marketplace";
-import { publicGet } from "@/lib/marketplace/server";
+import type { CommunityRequestDto } from "@/lib/api/types/community";
+import { publicGet, publicList } from "@/lib/marketplace/server";
 import { mealHref } from "@/lib/routes";
 import { getSeoIndex, seoPaths, SITE_URL } from "@/lib/seo/site";
 import { FaqSection } from "@/features/seo/public";
@@ -43,10 +45,20 @@ async function loadHome(): Promise<HomeDto | null> {
   }
 }
 
+async function loadCommunityRequests(): Promise<CommunityRequestDto[]> {
+  try {
+    const result = await publicList<CommunityRequestDto>("community?page=1&limit=3");
+    return (result?.items ?? []).filter((request) => request.status === "OPEN").slice(0, 3);
+  } catch {
+    return [];
+  }
+}
+
 export default async function HomePage() {
-  const [home, seo] = await Promise.all([
+  const [home, seo, communityRequests] = await Promise.all([
     loadHome(),
     getSeoIndex().catch(() => null),
+    loadCommunityRequests(),
   ]);
   if (!home) return <LoadFailed what="today's meals" />;
 
@@ -88,8 +100,8 @@ export default async function HomePage() {
               Order food online in Ghana with ChooLink
             </h1>
             <p className="max-w-lg text-[15px] leading-6 text-white/80 sm:text-[16px]">
-              Find a meal nearby, then choose how it gets paid for: pay yourself, send someone a
-              Pay for Me link, or ask the community for help.
+              Find a meal nearby, then choose how it gets paid for: pay yourself, send someone a Pay
+              for Me link, or ask the community for help.
             </p>
           </div>
           <SearchForm className="relative w-full max-w-xl" label="Search from the home page" />
@@ -201,7 +213,7 @@ export default async function HomePage() {
                   size={18}
                   strokeWidth={1.8}
                   aria-hidden
-                  className="text-ink-muted transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5"
+                  className="text-ink-muted transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
                 />
               </span>
               <span className="flex flex-col gap-1">
@@ -225,7 +237,7 @@ export default async function HomePage() {
                   size={18}
                   strokeWidth={1.8}
                   aria-hidden
-                  className="text-ink-muted transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5"
+                  className="text-ink-muted transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
                 />
               </span>
               <span className="flex flex-col gap-1">
@@ -251,13 +263,11 @@ export default async function HomePage() {
                   size={18}
                   strokeWidth={1.8}
                   aria-hidden
-                  className="text-ink-muted transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5"
+                  className="text-ink-muted transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
                 />
               </span>
               <span className="flex flex-col gap-1">
-                <span className="text-[15px] leading-5 font-bold text-navy">
-                  Ask the community
-                </span>
+                <span className="text-[15px] leading-5 font-bold text-navy">Ask the community</span>
                 <span className="text-[13px] leading-[18px] text-ink-muted">
                   Post a meal request publicly for a kind person to cover.
                 </span>
@@ -277,13 +287,11 @@ export default async function HomePage() {
                   size={18}
                   strokeWidth={1.8}
                   aria-hidden
-                  className="text-ink-muted transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5"
+                  className="text-ink-muted transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
                 />
               </span>
               <span className="flex flex-col gap-1">
-                <span className="text-[15px] leading-5 font-bold text-navy">
-                  Help someone eat
-                </span>
+                <span className="text-[15px] leading-5 font-bold text-navy">Help someone eat</span>
                 <span className="text-[13px] leading-[18px] text-ink-muted">
                   Help someone eat: find an open community request and pay for their meal.
                 </span>
@@ -295,6 +303,31 @@ export default async function HomePage() {
 
       <InstallCard />
 
+      <section
+        aria-labelledby="help-someone"
+        className="flex flex-col gap-4 rounded-2xl border border-success/20 bg-gradient-to-br from-success-50/80 via-white to-gold-100/40 p-4 shadow-card sm:p-5"
+      >
+        <SectionHeader
+          id="help-someone"
+          title="Help someone get a meal"
+          subtitle="Browse open requests and choose whether you’d like to help."
+          seeAllHref={"/community" as Route}
+        />
+        {communityRequests.length > 0 ? (
+          <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {communityRequests.map((request) => (
+              <li key={request.id}>
+                <RequestCard request={request} />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="rounded-xl border border-success/15 bg-white/80 p-4 text-[14px] leading-5 text-ink-muted">
+            There are no open requests right now. Visit Community to check again later.
+          </p>
+        )}
+      </section>
+
       {nothingYet ? (
         <p className="rounded-xl border border-line bg-white p-5 text-[15px] leading-[22px] text-ink-muted">
           No vendors are taking orders right now. Please check back soon.
@@ -303,13 +336,24 @@ export default async function HomePage() {
 
       {seo?.places.some((place) => place.vendorCount > 0) ? (
         <section aria-labelledby="places" className="flex flex-col gap-4">
-          <SectionHeader id="places" title="Find food by place" subtitle="Browse real vendors listed in these towns and neighbourhoods." />
+          <SectionHeader
+            id="places"
+            title="Find food by place"
+            subtitle="Browse real vendors listed in these towns and neighbourhoods."
+          />
           <ul className="flex flex-wrap gap-3">
-            {[...new Set(seo.places.filter((place) => place.vendorCount > 0).map((place) => place.town))]
+            {[
+              ...new Set(
+                seo.places.filter((place) => place.vendorCount > 0).map((place) => place.town),
+              ),
+            ]
               .slice(0, 12)
               .map((town) => (
                 <li key={town}>
-                  <Link href={seoPaths.town(town) as Route} className="rounded-full border border-line bg-white px-4 py-2 text-[14px] font-semibold text-navy underline">
+                  <Link
+                    href={seoPaths.town(town) as Route}
+                    className="rounded-full border border-line bg-white px-4 py-2 text-[14px] font-semibold text-navy underline"
+                  >
                     Food in {town}
                   </Link>
                 </li>
@@ -337,35 +381,59 @@ export default async function HomePage() {
         </section>
       ) : null}
 
-      <section aria-labelledby="how-it-works" className="grid gap-4 rounded-2xl border border-line bg-white p-5 md:grid-cols-3">
+      <section
+        aria-labelledby="how-it-works"
+        className="grid gap-4 rounded-2xl border border-line bg-white p-5 md:grid-cols-3"
+      >
         <div>
-          <h2 id="how-it-works" className="font-bold text-navy">Choose a meal</h2>
-          <p className="mt-1 text-[14px] leading-5 text-ink-muted">Browse live menus and check the vendor, price, and current ordering state.</p>
+          <h2 id="how-it-works" className="font-bold text-navy">
+            Choose a meal
+          </h2>
+          <p className="mt-1 text-[14px] leading-5 text-ink-muted">
+            Browse live menus and check the vendor, price, and current ordering state.
+          </p>
         </div>
         <div>
           <h2 className="font-bold text-navy">Choose how to pay</h2>
-          <p className="mt-1 text-[14px] leading-5 text-ink-muted">Pay yourself, share a Pay for Me link with someone who may pay, or voluntarily chip in on a community request.</p>
+          <p className="mt-1 text-[14px] leading-5 text-ink-muted">
+            Pay yourself, share a Pay for Me link with someone who may pay, or voluntarily chip in
+            on a community request.
+          </p>
         </div>
         <div>
           <h2 className="font-bold text-navy">Pick up or get delivery</h2>
-          <p className="mt-1 text-[14px] leading-5 text-ink-muted">Choose pickup or delivery when the vendor offers it for your order and location.</p>
+          <p className="mt-1 text-[14px] leading-5 text-ink-muted">
+            Choose pickup or delivery when the vendor offers it for your order and location.
+          </p>
         </div>
       </section>
-      <FaqSection items={[
-        { question: "Can I order food online for delivery or pickup?", answer: "Yes. Choose from the options each vendor offers. Check its location and service area before confirming." },
-        { question: "Can someone else pay for my meal?", answer: "Pay for Me lets you share a payment link with someone who may choose to pay. Community contributions are voluntary." },
-      ]} />
+      <FaqSection
+        items={[
+          {
+            question: "Can I order food online for delivery or pickup?",
+            answer:
+              "Yes. Choose from the options each vendor offers. Check its location and service area before confirming.",
+          },
+          {
+            question: "Can someone else pay for my meal?",
+            answer:
+              "Pay for Me lets you share a payment link with someone who may choose to pay. Community contributions are voluntary.",
+          },
+        ]}
+      />
       {home && (
-        <JsonLd value={{
-          "@context": "https://schema.org",
-          "@type": "ItemList",
-          itemListElement: availableNow.slice(0, 8).map((meal, index) => ({
-            "@type": "ListItem",
-            position: index + 1,
-            name: meal.name,
-            url: `${SITE_URL()}/meals/${meal.id}`,
-          })),
-        }} />
+        <JsonLd
+          value={{
+            "@context": "https://schema.org",
+            "@type": "ItemList",
+            itemListElement: availableNow.slice(0, 8).map((meal, index) => ({
+              "@type": "ListItem",
+              position: index + 1,
+              name: meal.name,
+              url: `${SITE_URL()}/meals/${meal.id}`,
+            })),
+          }}
+        />
       )}
 
       {trending.items.length > 0 ? (

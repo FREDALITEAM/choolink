@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import type { Route } from "next";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Bike, MapPin, Phone, Store } from "lucide-react";
 import { CountdownPill } from "@/components/shared/CountdownPill";
@@ -28,6 +28,8 @@ import { formatGhs } from "@/lib/format/money";
 import { RefundPromiseCard } from "./RefundPromiseCard";
 import { formatPhone } from "@/lib/format/phone";
 import { ThankYouComposer } from "@/features/community/ThankYouComposer";
+import { CommunityOrderEditor } from "@/features/community/CommunityOrderEditor";
+import { CommunityRemoveDialog } from "@/features/community/CommunityLimitActions";
 import { PushPrompt } from "@/features/notifications/PushPrompt";
 import { InstallCard } from "@/components/shared/InstallCard";
 import { LastSynced } from "@/components/shared/LastSynced";
@@ -46,8 +48,6 @@ const EDITABLE_DELIVERY = new Set([
   "READY",
   "DELIVERY_ATTEMPTED",
 ]);
-const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? "";
-
 function PayForMePanel({ order }: { order: OrderDto }) {
   const info = order.payForMe;
   if (!info) return null;
@@ -97,7 +97,6 @@ function PayForMePanel({ order }: { order: OrderDto }) {
 function CommunityPanel({ order }: { order: OrderDto }) {
   const info = order.community;
   if (!info) return null;
-  const url = `${APP_URL}/community/${info.id}`;
   return (
     <section aria-labelledby="community-heading" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -121,11 +120,6 @@ function CommunityPanel({ order }: { order: OrderDto }) {
           {info.someoneIsPaying ? (
             <FormAlert tone="info">Someone is paying for it right now.</FormAlert>
           ) : null}
-          <ShareLinkCard
-            title="Your public request"
-            url={url}
-            message="Can you help me with a meal on ChooLink?"
-          />
         </>
       ) : null}
       {info.status === "FUNDED" ? (
@@ -178,18 +172,21 @@ function ReceivedButton({ order }: { order: OrderDto }) {
 }
 
 export function OrderView({ id }: { id: string }) {
+  const router = useRouter();
   const params = useSearchParams();
   const order = useOrder(id);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [deliveryOpen, setDeliveryOpen] = useState(false);
-  const sharePanel = useRef<HTMLDivElement>(null);
+  const [communityEditOpen, setCommunityEditOpen] = useState(params.get("editCommunity") === "1");
+  const [communityRemoveOpen, setCommunityRemoveOpen] = useState(false);
+  const payForMePanel = useRef<HTMLDivElement>(null);
   const wantsShare = params.get("share") === "1";
   const loaded = Boolean(order.data);
 
   useEffect(() => {
-    if (wantsShare && loaded)
-      sharePanel.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, [wantsShare, loaded]);
+    if (wantsShare && loaded && order.data?.payForMe)
+      payForMePanel.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [wantsShare, loaded, order.data?.payForMe]);
 
   if (order.isPending) {
     return (
@@ -234,6 +231,16 @@ export function OrderView({ id }: { id: string }) {
   const askOnly = o.status === "ACCEPTED" || o.status === "PREPARING";
   const canEditDelivery = paid && o.fulfilment === "DELIVERY" && EDITABLE_DELIVERY.has(o.status);
   const onTheWay = paid && o.fulfilment === "DELIVERY" && ON_THE_WAY.has(o.status);
+  const canEditCommunity =
+    o.paymentMode === "COMMUNITY" &&
+    o.paymentStatus === "UNPAID" &&
+    o.status === "AWAITING_PAYMENT" &&
+    o.community?.status === "OPEN";
+  const canEditPayForMe =
+    o.paymentMode === "PAY_FOR_ME" &&
+    o.paymentStatus === "UNPAID" &&
+    o.status === "AWAITING_PAYMENT" &&
+    o.payForMe?.status === "OPEN";
 
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-5">
@@ -318,12 +325,36 @@ export function OrderView({ id }: { id: string }) {
         </Card>
       ) : null}
 
-      {o.payForMe || o.community ? (
-        <div ref={sharePanel} className="scroll-mt-24">
+      {o.payForMe ? (
+        <div ref={payForMePanel} className="scroll-mt-24">
           <Card className="flex flex-col gap-3 p-4 md:p-5">
             <PayForMePanel order={o} />
-            <CommunityPanel order={o} />
           </Card>
+        </div>
+      ) : null}
+      {o.community ? (
+        <Card className="flex flex-col gap-3 p-4 md:p-5">
+          <CommunityPanel order={o} />
+        </Card>
+      ) : null}
+      {canEditCommunity || canEditPayForMe ? (
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={() => setCommunityEditOpen(true)}>
+            {canEditCommunity ? "Edit request" : "Edit meal"}
+          </Button>
+          {canEditCommunity ? (
+            <Button
+              variant="ghost"
+              className="text-danger"
+              onClick={() => setCommunityRemoveOpen(true)}
+            >
+              Remove request
+            </Button>
+          ) : (
+            <Button variant="ghost" className="text-danger" onClick={() => setCancelOpen(true)}>
+              Cancel order
+            </Button>
+          )}
         </div>
       ) : null}
 
@@ -443,6 +474,36 @@ export function OrderView({ id }: { id: string }) {
       ) : null}
 
       <CancelOrderDialog order={o} open={cancelOpen} onOpenChange={setCancelOpen} />
+      {communityEditOpen ? (
+        <CommunityOrderEditor
+          key={id}
+          order={o}
+          open
+          onOpenChange={(open) => {
+            setCommunityEditOpen(open);
+            if (!open && params.get("editCommunity") === "1") {
+              router.replace(`/orders/${id}` as Route, { scroll: false });
+            }
+          }}
+          onRemovePost={() => {
+            setCommunityEditOpen(false);
+            if (o.paymentMode === "COMMUNITY") {
+              if (params.get("editCommunity") === "1") {
+                router.replace(`/orders/${id}` as Route, { scroll: false });
+              }
+              setCommunityRemoveOpen(true);
+            } else {
+              setCancelOpen(true);
+            }
+          }}
+        />
+      ) : null}
+      <CommunityRemoveDialog
+        orderId={o.id}
+        communityId={o.community?.id}
+        open={communityRemoveOpen}
+        onOpenChange={setCommunityRemoveOpen}
+      />
       {canEditDelivery ? (
         <EditDeliverySheet
           key={deliveryOpen ? "open" : "closed"}

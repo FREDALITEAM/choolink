@@ -75,6 +75,14 @@ function deliveryToken(ctx: PublicContext): string {
 
 export const OrderController = {
   /* ───── customer ───── */
+  /** Change the meals, quantities or extras of an unpaid order (e.g. a community request). Body: { items } like when ordering. */
+  async updateItems(ctx: AuthedContext) {
+    ctx.limit(RateRules.ORDER_CREATE);
+    const body = await ctx.body();
+    const { items } = readCart({ items: body.items, fulfilment: "PICKUP" }); // fulfilment is the order's own; only items are read here
+    return respond.ok(await OrderService.updateItems(ctx.actor, ctx.id(), items, ctx.meta), "Order updated");
+  },
+
   async quote(ctx: AuthedContext) { return respond.ok(await OrderService.quote(readCart(await ctx.body()), ctx.actor)); },
 
   async create(ctx: AuthedContext) {
@@ -100,7 +108,7 @@ export const OrderController = {
     v.done();
     const res = await OrderService.create(ctx.actor, { ...cart, paymentMode, addressId, delivery, recipientName, recipientPhone, note, payForMe, community }, ctx.meta);
     const msg = paymentMode === "SELF" ? "Order placed. Complete the payment to send it to the vendor."
-      : paymentMode === "PAY_FOR_ME" ? "Your YƐ Me CHOO…! link is ready. Share it with the person who will pay." : "Your request is live in the community.";
+      : paymentMode === "PAY_FOR_ME" ? "Your Tua Ma Me link is ready. Share it with the person who will pay." : "Your request is live in the community.";
     return respond.created(res, msg);
   },
 
@@ -217,3 +225,4 @@ export const OrderController = {
   },
   async adminResetHandover(ctx: AuthedContext) { return respond.updated(await OrderService.resetHandoverAttempts(ctx.actor, ctx.id(), ctx.meta), "Handover unlocked"); },
 };
+

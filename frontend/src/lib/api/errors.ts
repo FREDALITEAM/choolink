@@ -40,21 +40,6 @@ export class ApiError extends Error {
   }
 }
 
-// Codes whose server message already carries the specifics a person needs (password rules, attempts left, state).
-const SERVER_MESSAGE_CODES = new Set([
-  "CHL_E0003", // VALIDATION_FAILED: the field details say what is wrong
-  "CHL_E0207", // WEAK_PASSWORD
-  "CHL_E0211", // INVALID_CODE
-  "CHL_E0212", // CODE_RESEND_TOO_SOON
-  "CHL_E0015", // INVALID_STATE
-  "CHL_E0308", // LAST_ADMIN_PROTECTED: names what is protected (role or account)
-  "CHL_E0601", // ORDER_INVALID_STATUS
-  "CHL_E0602", // HANDOVER_CODE_INVALID: "Wrong code. 4 attempts left."
-  "CHL_E0603", // HANDOVER_LOCKED: says ChooLink support must confirm the handover
-  "CHL_E1010", // REFUND_NOT_ALLOWED: says how much can still be refunded
-  "CHL_E0604", // ORDER_NOT_PAYABLE: says why (expired, already paid, vendor cannot receive payments)
-]);
-
 // Keys win over codes: several errors share a code but need their own wording.
 const BY_KEY: Record<string, string> = {
   invalid_credentials: "Incorrect phone number, email or password.",
@@ -153,7 +138,7 @@ export function tooManyAttemptsMessage(seconds?: number): string {
   return `Too many attempts. Try again in ${s} ${s === 1 ? "second" : "seconds"}.`;
 }
 
-/** The friendly ChooLink wording for an error; falls back to the server's message, then a generic line. */
+/** Preserve actionable client error text from the API; use app wording for server and network failures. */
 export function friendlyMessage(input: {
   status: number;
   code: string;
@@ -162,8 +147,9 @@ export function friendlyMessage(input: {
   retryAfterSeconds?: number;
 }): string {
   const server = input.message?.trim();
-  if (server && SERVER_MESSAGE_CODES.has(input.code)) return server;
-  if (input.status === 429) return tooManyAttemptsMessage(input.retryAfterSeconds);
+  if (input.status === 429) return server || tooManyAttemptsMessage(input.retryAfterSeconds);
+  if (input.status >= 400 && input.status < 500 && server) return server;
+  if (input.status >= 500) return BY_KEY[input.key] ?? BY_CODE[input.code] ?? GENERIC;
   return BY_KEY[input.key] ?? BY_CODE[input.code] ?? (server || GENERIC);
 }
 
@@ -178,8 +164,9 @@ export function apiErrorFromBody(
   const key = typeof b.key === "string" ? b.key : `http_${status}`;
   const retry = retryAfterHeader ? Number(retryAfterHeader) : undefined;
   const retryAfterSeconds = retry !== undefined && Number.isFinite(retry) ? retry : undefined;
-  const details = Array.isArray(b.details)
-    ? b.details.filter(isDetail).map((d) => ({ field: d.field, message: d.message }))
+  const rawDetails = Array.isArray(b.errors) ? b.errors : b.details;
+  const details = Array.isArray(rawDetails)
+    ? rawDetails.filter(isDetail).map((d) => ({ field: d.field, message: d.message }))
     : [];
   return new ApiError({
     status,

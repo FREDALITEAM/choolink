@@ -143,8 +143,9 @@ export const ROUTES = [
   ["GET", "/orders/[id]", "authed", {}, "OrderController.get", "Order detail (pickup: 2-digit collection code once paid; delivery: the delivery guy's name and phone once sent out)"],
   ["POST", "/orders/[id]/received", "authed", {}, "OrderController.received", "Delivery: the buyer confirms the food arrived"],
   ["POST", "/orders/[id]/pay", "authed", {}, "OrderController.pay", "Start Paystack payment (returns authorizationUrl)"],
+  ["PATCH", "/orders/[id]/items", "authed", {}, "OrderController.updateItems", "Change meals/quantities/extras of an unpaid order (community request, Pay for Me, or own); refused while someone is paying"],
   ["PATCH", "/orders/[id]/delivery", "authed", {}, "OrderController.updateDelivery", "Change delivery details before acceptance"],
-  ["POST", "/orders/[id]/cancel", "authed", {}, "OrderController.cancel", "Cancel (or request cancellation after acceptance)"],
+  ["POST", "/orders/[id]/cancel", "authed", {}, "OrderController.cancel", "Cancel (or request cancellation after acceptance). An unpaid community request or Pay for Me link is taken down with it"],
   ["GET", "/payments/[reference]", "public", {}, "PaymentController.publicStatus", "Payment result for the Paystack return page (verifies); includes payer-safe refunds[] for this payment"],
 
   // ── Pay for Me / community ──

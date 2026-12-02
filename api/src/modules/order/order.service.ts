@@ -19,7 +19,7 @@ import { RefundService, type CreatedRefund } from "@/modules/payment/refund.serv
 import { workingDaysLabel } from "@/lib/time/workingDays";
 import { PayForMeService } from "@/modules/pay-for-me/payForMe.service";
 import { CommunityService } from "@/modules/community/community.service";
-import { addOwnStoreProblem, assertOrderable, priceCart, quoteDto, type CartInput } from "./pricing";
+import { addOwnStoreProblem, assertOrderable, priceCart, quoteDto, type CartInput, type PricedCart } from "./pricing";
 import { ACTIVE_PAID_STATUSES, FINAL_STATUSES, addEvent, loadOrder, orderDetail, orderList, transition, type OrderRow, type OrderStatus } from "./order.shared";
 
 export interface DeliveryDetails { town?: string | null; area: string; landmark?: string | null; directions?: string | null; mapUrl?: string | null; latitude?: number | null; longitude?: number | null }
@@ -97,6 +97,21 @@ async function smsDeliveryGuy(m: EntityManager, o: OrderRow, phone: string, link
   });
 }
 
+/** Writes the priced lines (and their extras) of an order. */
+async function insertItems(m: EntityManager, orderId: string, lines: PricedCart["lines"]) {
+  for (const [i, l] of lines.entries()) {
+    const item = rowsOf<{ id: string }>(await m.query(
+      `INSERT INTO order_items (order_id, meal_id, meal_name, image_key, unit_price_pesewas, extras_unit_pesewas, quantity, line_total_pesewas, sort_order)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`, [orderId, l.mealId, l.mealName, l.imageKey, l.unitPrice, l.extrasUnit, l.quantity, l.lineTotal, i]))[0];
+    for (const e of l.extras) {
+      await m.query(`INSERT INTO order_item_extras (order_item_id, extra_id, extra_name, unit_price_pesewas, quantity) VALUES ($1,$2,$3,$4,$5)`, [item.id, e.extraId, e.name, e.unitPrice, e.quantity]);
+    }
+  }
+}
+
+/** How long a started checkout counts as "someone may be paying right now" (the payment page is reused for this long). */
+const CHECKOUT_ACTIVE_MINUTES = 30;
+
 export const OrderService = {
   async quote(cart: CartInput, actor?: Actor) {
     const db = await getDataSource();
@@ -149,14 +164,7 @@ export const OrderService = {
         items_subtotal_pesewas: priced.itemsSubtotal, delivery_fee_pesewas: priced.deliveryFee, total_pesewas: priced.total,
         commission_rate_bps: priced.commissionRateBps, commission_pesewas: priced.commission, payment_expires_at: paymentExpiresAt, handover_code: input.fulfilment === "PICKUP" ? generateHandoverCode() : null,
       });
-      for (const [i, l] of priced.lines.entries()) {
-        const item = rowsOf<{ id: string }>(await m.query(
-          `INSERT INTO order_items (order_id, meal_id, meal_name, image_key, unit_price_pesewas, extras_unit_pesewas, quantity, line_total_pesewas, sort_order)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`, [orderId, l.mealId, l.mealName, l.imageKey, l.unitPrice, l.extrasUnit, l.quantity, l.lineTotal, i]))[0];
-        for (const e of l.extras) {
-          await m.query(`INSERT INTO order_item_extras (order_item_id, extra_id, extra_name, unit_price_pesewas, quantity) VALUES ($1,$2,$3,$4,$5)`, [item.id, e.extraId, e.name, e.unitPrice, e.quantity]);
-        }
-      }
+      await insertItems(m, orderId, priced.lines);
       await addEvent(m, orderId, "CREATED", "CUSTOMER", actor.userId, input.paymentMode === "SELF" ? null : input.paymentMode === "PAY_FOR_ME" ? "Pay for Me link created" : "Shared with the community");
       await writeAuditLog({ actorUserId: actor.userId, vendorId: priced.vendor.id, category: AuditCategory.ORDER, action: AuditAction.ORDER_CREATED, entityType: "orders", entityId: orderId,
         newValues: { total: priced.total, mode: input.paymentMode, fulfilment: input.fulfilment }, meta }, m);
@@ -172,6 +180,54 @@ export const OrderService = {
       payment = await PaymentService.start(created.orderId, { kind: "CUSTOMER", userId: actor.userId, name: `${actor.firstName} ${actor.lastName}`, email: actor.email, phone: actor.phone });
     }
     return { order: await this.getForCustomer(actor, created.orderId), payment, payForMe: input.paymentMode === "PAY_FOR_ME" ? created.link : null, community: input.paymentMode === "COMMUNITY" ? created.link : null };
+  },
+
+  /**
+   * Customer changes what is in an order that nobody has paid for yet: add or remove meals, change quantities or extras (typical for a
+   * community request or a Pay for Me link). Priced again from the current menu; same vendor, same pickup/delivery and zone.
+   * Refused while someone may be paying (a reserved community request, or a payment page opened in the last 30 minutes), because the
+   * amount must never change under a payer. Older unfinished payment pages are retired, so they can no longer be used.
+   */
+  async updateItems(actor: Actor, orderId: string, items: CartInput["items"], meta: RequestMeta) {
+    const db = await getDataSource();
+    await db.transaction(async (m) => {
+      const o = await loadOrder(m, orderId, true);
+      if (o.customer_user_id !== actor.userId) throw Errors.notFound("Order");
+      if (o.status !== "AWAITING_PAYMENT" || o.payment_status !== "UNPAID") {
+        throw appError(ErrorCodes.ORDER_INVALID_STATUS, "This order can no longer be changed because it has been paid or closed.", 409, "order_invalid_status");
+      }
+      const reserved = rowsOf<{ id: string }>(await m.query(
+        `SELECT cr.id FROM community_requests cr JOIN payments p ON p.id = cr.reserved_payment_id
+          WHERE cr.order_id = $1 AND cr.reserved_until > now() AND p.status = 'PENDING' FOR UPDATE OF cr`, [o.id]))[0];
+      const active = rowsOf<{ id: string }>(await m.query(
+        `SELECT id FROM payments WHERE order_id = $1 AND status = 'PENDING' AND created_at > now() - make_interval(mins => $2) LIMIT 1`, [o.id, CHECKOUT_ACTIVE_MINUTES]))[0];
+      if (reserved || active) {
+        throw appError(ErrorCodes.PAYMENT_IN_PROGRESS, o.payment_mode === "SELF"
+          ? "A payment for this order was started a moment ago. Finish or close it, then try again in a few minutes."
+          : "Someone may be paying for this meal right now. Try again in a few minutes.", 409, "payment_in_progress");
+      }
+
+      const priced = addOwnStoreProblem(await priceCart(m, { items, fulfilment: o.fulfilment, deliveryZoneId: o.delivery_zone_id }), actor);
+      if (priced.vendor.id !== o.vendor_id) {
+        throw appError(ErrorCodes.MIXED_VENDOR_CART, `This order is from ${o.vendor_name}. You can only add meals from the same vendor.`, 400, "mixed_vendor_cart");
+      }
+      assertOrderable(priced);
+      const maxItems = await PlatformSettingService.value("orders.max_items", m);
+      if (priced.lines.length > maxItems) throw Errors.validation([{ field: "items", message: `An order can have at most ${maxItems} lines` }]);
+
+      // Old unfinished payment pages carry the old amount: retire them (a late success would not match and is flagged for a refund).
+      await m.query(`UPDATE payments SET status = 'ABANDONED', failure_reason = 'Order changed before payment' WHERE order_id = $1 AND status = 'PENDING'`, [o.id]);
+      await m.query(`DELETE FROM order_items WHERE order_id = $1`, [o.id]);
+      await insertItems(m, o.id, priced.lines);
+      await m.query(
+        `UPDATE orders SET items_subtotal_pesewas = $2, delivery_fee_pesewas = $3, total_pesewas = $4, commission_rate_bps = $5, commission_pesewas = $6, row_version = row_version + 1
+          WHERE id = $1`, [o.id, priced.itemsSubtotal, priced.deliveryFee, priced.total, priced.commissionRateBps, priced.commission]);
+      if (o.payment_mode === "COMMUNITY") await m.query(`UPDATE community_requests SET target_pesewas = $2, updated_at = now() WHERE order_id = $1 AND status = 'OPEN'`, [o.id, priced.total]);
+      await addEvent(m, o.id, "ITEMS_CHANGED", "CUSTOMER", actor.userId, `New total ${formatGhs(priced.total)}`);
+      await writeAuditLog({ actorUserId: actor.userId, vendorId: o.vendor_id, category: AuditCategory.ORDER, action: AuditAction.ORDER_ITEMS_CHANGED, entityType: "orders", entityId: o.id,
+        oldValues: { total: o.total_pesewas }, newValues: { total: priced.total, lines: priced.lines.length }, meta }, m);
+    });
+    return this.getForCustomer(actor, orderId);
   },
 
   /** Opens (or reopens) the payment page for the customer's own order. */

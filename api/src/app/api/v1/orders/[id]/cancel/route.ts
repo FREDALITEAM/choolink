@@ -2,5 +2,5 @@
 import { authedRoute } from "@/middleware/routes";
 import { OrderController } from "@/modules/order/order.controller";
 
-/** Cancel (or request cancellation after acceptance) */
+/** Cancel (or request cancellation after acceptance). An unpaid community request or Pay for Me link is taken down with it */
 export const POST = authedRoute({}, (ctx) => OrderController.cancel(ctx));

@@ -65,6 +65,7 @@ export const AuditAction = {
   PROMOTION_SAVED: "promotion.save",
   // orders
   ORDER_CREATED: "order.create",
+  ORDER_ITEMS_CHANGED: "order.items_change",
   ORDER_ACCEPTED: "order.accept",
   ORDER_REJECTED: "order.reject",
   ORDER_CANCELLED: "order.cancel",

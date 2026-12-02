@@ -30,10 +30,11 @@ import {
   useQuote,
 } from "@/features/cart/hooks";
 import { quoteRequestBody, useBuyNowStore, useCartStore } from "@/features/cart/store";
+import { CommunityLimitActions } from "@/features/community/CommunityLimitActions";
 import { rememberLastOrder, useCreateOrder, type CreateOrderBody } from "@/features/orders/hooks";
 import { markOrdered } from "@/lib/pwa/install";
 import { ApiError, errorMessage } from "@/lib/api/errors";
-import type { PaymentMode } from "@/lib/api/types/order";
+import type { OrderDto, PaymentMode } from "@/lib/api/types/order";
 import { useConfig, useSetting } from "@/lib/config/ConfigProvider";
 import { formatGhs } from "@/lib/format/money";
 import { formatPhone, parseGhanaPhone, phoneProblemMessage } from "@/lib/format/phone";
@@ -136,18 +137,91 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
   const [showName, setShowName] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState<string | null>(null);
-  const [leaving, setLeaving] = useState<null | "paystack" | "link" | "community">(null);
+  const [communityLimitError, setCommunityLimitError] = useState<{
+    message: string;
+    details: ApiError["details"];
+  } | null>(null);
+  const [communitySuccess, setCommunitySuccess] = useState<OrderDto | null>(null);
+  const [leaving, setLeaving] = useState<null | "paystack" | "link">(null);
   const submitting = useRef(false);
   const savedAddress = useRef<{ signature: string; id: string } | null>(null);
 
   if (leaving) {
     const label =
-      leaving === "paystack"
-        ? "Taking you to Paystack…"
-        : leaving === "link"
-          ? "Getting your YƐ Me CHOO…! link ready…"
-          : "Sharing your request with the community…";
+      leaving === "paystack" ? "Taking you to Paystack…" : "Getting your YƐ Me CHOO…! link ready…";
     return <Cloche label={label} size="lg" className="my-16" />;
+  }
+
+  if (communitySuccess) {
+    const communityUrl = communitySuccess.community
+      ? `/community/${communitySuccess.community.id}`
+      : "/community";
+    return (
+      <section
+        aria-labelledby="community-success-title"
+        className="mx-auto flex w-full max-w-xl flex-col gap-5 py-5"
+      >
+        <Card className="relative isolate flex flex-col gap-5 overflow-hidden border-success/20 bg-gradient-to-br from-success-50 via-white to-gold-100/50 p-5 shadow-raised sm:p-7">
+          <div
+            aria-hidden
+            className="pointer-events-none absolute -top-16 -right-10 -z-10 size-48 rounded-full bg-success/10 blur-2xl"
+          />
+          <div className="flex flex-col items-center gap-3 text-center">
+            <span className="grid size-14 place-items-center rounded-full bg-success text-white shadow-card">
+              <Check size={28} strokeWidth={2.25} aria-hidden />
+            </span>
+            <div className="flex flex-col gap-1">
+              <p className="text-[12px] leading-4 font-bold tracking-[0.12em] text-success uppercase">
+                Posted successfully
+              </p>
+              <h1
+                id="community-success-title"
+                className="text-[24px] leading-8 font-extrabold tracking-[-0.02em] text-navy sm:text-[28px]"
+              >
+                Your meal request is live in the Community 🎉
+              </h1>
+              <p className="text-[14px] leading-5 text-ink-muted">
+                Your request is now visible in the community feed.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-3 rounded-xl border border-line bg-white/90 p-4 shadow-sm">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-[12px] leading-4 font-semibold text-ink-muted">Your request</p>
+                <p className="mt-1 text-[15px] leading-5 font-bold text-navy">
+                  {communitySuccess.items
+                    .map((item) => `${item.quantity} × ${item.mealName}`)
+                    .join(", ")}
+                </p>
+                <p className="mt-1 text-[13px] leading-[18px] text-ink-muted">
+                  {communitySuccess.vendor.name}
+                </p>
+              </div>
+              <Price value={communitySuccess.totalGhs} size="detail" />
+            </div>
+            <p className="border-t border-line pt-3 text-[13px] leading-[18px] text-ink-muted">
+              People can find your request in Community and choose whether to help cover this meal.
+            </p>
+          </div>
+
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Button asChild size="lg" className="flex-1">
+              <Link href={communityUrl as Route}>View in Community</Link>
+            </Button>
+            <Button
+              size="lg"
+              variant="outline"
+              className="flex-1 bg-white"
+              onClick={() => router.push(`/orders/${communitySuccess.id}?editCommunity=1` as Route)}
+            >
+              Edit
+            </Button>
+          </div>
+        </Card>
+      </section>
+    );
   }
 
   if (!cart.hydrated) {
@@ -219,6 +293,7 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
     const found = validate();
     setErrors(found);
     setFormError(null);
+    setCommunityLimitError(null);
     if (Object.keys(found).length > 0) return;
     submitting.current = true;
 
@@ -291,7 +366,11 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
         router.replace(`/orders/${result.order.id}` as Route);
         return;
       }
-      setLeaving(mode === "PAY_FOR_ME" ? "link" : "community");
+      if (mode === "COMMUNITY") {
+        setCommunitySuccess(result.order);
+        return;
+      }
+      setLeaving("link");
       router.replace(`/orders/${result.order.id}?share=1` as Route);
     } catch (error) {
       submitting.current = false;
@@ -312,7 +391,15 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
         }
         setErrors(fieldErrors);
       }
-      setFormError(errorMessage(error));
+      if (
+        mode === "COMMUNITY" &&
+        error instanceof ApiError &&
+        error.key === "community_limit_reached"
+      ) {
+        setCommunityLimitError({ message: error.message, details: error.details });
+      } else {
+        setFormError(errorMessage(error));
+      }
     }
   }
 
@@ -738,6 +825,12 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
             </div>
             {summary}
             {formError ? <FormAlert>{formError}</FormAlert> : null}
+            {communityLimitError ? (
+              <CommunityLimitActions
+                message={communityLimitError.message}
+                details={communityLimitError.details}
+              />
+            ) : null}
             <div className="hidden md:block">
               <NetworkButton
                 size="lg"

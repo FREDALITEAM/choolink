@@ -9,7 +9,7 @@ import type {
   ThankYouDto,
   ThankYouResultDto,
 } from "@/lib/api/types/community";
-import type { PaymentDto } from "@/lib/api/types/order";
+import type { OrderDto, OrderSummaryDto, PaymentDto } from "@/lib/api/types/order";
 
 export const communityKeys = {
   feed: () => ["community", "feed"] as const,
@@ -45,6 +45,40 @@ export function useCommunityRequest(id: string, initial: CommunityRequestDto | n
     retry: false,
     queryFn: async ({ signal }) =>
       (await api.get<CommunityRequestDto>(`community/${id}`, { signal, noRedirect: true })).data,
+  });
+}
+
+/** Finds the signed-in requester's open community order without exposing ownership in public feed data. */
+export function useOwnedCommunityOrder(requestId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["community", "owned-order", requestId],
+    enabled,
+    staleTime: 30_000,
+    retry: false,
+    queryFn: async ({ signal }): Promise<OrderDto | null> => {
+      let totalPages = 1;
+      for (let page = 1; page <= totalPages; page += 1) {
+        const result = await api.get<OrderSummaryDto[]>("orders", {
+          query: { active: "true", page, limit: 10 },
+          signal,
+        });
+        totalPages = result.meta?.totalPages ?? page;
+        const candidates = result.data.filter(
+          (order) =>
+            order.paymentMode === "COMMUNITY" &&
+            order.paymentStatus === "UNPAID" &&
+            order.status === "AWAITING_PAYMENT",
+        );
+        const details = await Promise.all(
+          candidates.map(async ({ id }) =>
+            (await api.get<OrderDto>(`orders/${id}`, { signal })).data,
+          ),
+        );
+        const owned = details.find((order) => order.community?.id === requestId);
+        if (owned) return owned;
+      }
+      return null;
+    },
   });
 }
 

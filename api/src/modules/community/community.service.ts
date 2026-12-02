@@ -60,8 +60,14 @@ export const CommunityService = {
       throw appError(ErrorCodes.COMMUNITY_NOT_ELIGIBLE, `New accounts can post community requests after ${minHours} hours. You can still use Pay for Me with friends.`, 403, "community_not_eligible");
     }
     const max = await PlatformSettingService.value("community.max_open_per_user", m);
-    const open = rowsOf<{ n: number }>(await m.query(`SELECT count(*)::int AS n FROM community_requests WHERE requester_user_id = $1 AND status = 'OPEN'`, [actor.userId]))[0].n;
-    if (open >= max) throw appError(ErrorCodes.COMMUNITY_LIMIT_REACHED, `You can have ${max} open community request${max === 1 ? "" : "s"} at a time.`, 409, "community_limit_reached");
+    // Past their end time they no longer count, even if the expiry job has not closed them yet.
+    const open = rowsOf<{ id: string; order_id: string }>(await m.query(
+      `SELECT id, order_id FROM community_requests WHERE requester_user_id = $1 AND status = 'OPEN' AND expires_at > now() ORDER BY created_at DESC`, [actor.userId]));
+    if (open.length >= max) {
+      throw appError(ErrorCodes.COMMUNITY_LIMIT_REACHED,
+        `You already have ${max === 1 ? "an open community request" : `${max} open community requests`}. You can edit ${max === 1 ? "it" : "one"}, remove ${max === 1 ? "it" : "one"}, or wait until ${max === 1 ? "it is" : "one is"} paid for or ends.`,
+        409, "community_limit_reached", open.map((r) => ({ field: "openRequest", message: `${r.id}:${r.order_id}` })));
+    }
   },
 
   async createFor(m: EntityManager, actor: Actor, orderId: string, total: number, expiresAt: Date, input: { displayName?: string | null; story?: string | null }) {

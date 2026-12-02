@@ -20,29 +20,34 @@ describe("apiErrorFromBody", () => {
     expect(error.details).toEqual([{ field: "password", message: "password is required" }]);
   });
 
-  it("uses friendly wording for known keys and codes", () => {
+  it("preserves API wording for client errors, including known keys and codes", () => {
     const credentials = apiErrorFromBody(401, {
       code: "CHL_E0202",
       key: "invalid_credentials",
       message: "x",
     });
-    expect(credentials.message).toBe("Incorrect phone number, email or password.");
+    expect(credentials.message).toBe("x");
     const closed = apiErrorFromBody(409, {
       code: "CHL_E0501",
       key: "store_closed",
       message: "Store is closed",
     });
-    expect(closed.message).toBe(
-      "This vendor is closed right now, so the order can't be placed or paid. Try again when they open.",
-    );
+    expect(closed.message).toBe("Store is closed");
     const storeLogo = apiErrorFromBody(409, {
       code: "CHL_E0406",
       key: "vendor_uses_logo",
       message: "x",
     });
-    expect(storeLogo.message).toBe(
-      "Your store logo is your profile picture. Change it in your storefront settings.",
-    );
+    expect(storeLogo.message).toBe("x");
+  });
+
+  it("preserves the API message when editing a meal that is not already in the order", () => {
+    const error = apiErrorFromBody(409, {
+      code: "CHL_E0610",
+      key: "order_edit_meal_not_in_order",
+      message: "Only meals already in this order can be edited.",
+    });
+    expect(error.message).toBe("Only meals already in this order can be edited.");
   });
 
   it("keeps the server wording where it carries the detail", () => {
@@ -52,6 +57,17 @@ describe("apiErrorFromBody", () => {
       message: "Password needs 8 or more characters",
     });
     expect(weak.message).toBe("Password needs 8 or more characters");
+  });
+
+  it("reads server errors[] entries as field details", () => {
+    const error = apiErrorFromBody(409, {
+      code: "CHL_E0712",
+      key: "community_limit_reached",
+      message: "You already have an open request.",
+      errors: [{ field: "openRequest", message: "request-1:order-1" }],
+    });
+    expect(error.message).toBe("You already have an open request.");
+    expect(error.details).toEqual([{ field: "openRequest", message: "request-1:order-1" }]);
   });
 
   it("falls back to the server message, then a generic line", () => {
@@ -67,7 +83,7 @@ describe("apiErrorFromBody", () => {
       "42",
     );
     expect(error.retryAfterSeconds).toBe(42);
-    expect(error.message).toBe("Too many attempts. Try again in 42 seconds.");
+    expect(error.message).toBe("x");
   });
 });
 

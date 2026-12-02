@@ -28,7 +28,9 @@ import type { CommunityRequestDto, ReportReason } from "@/lib/api/types/communit
 import { formatGhs } from "@/lib/format/money";
 import { parseGhanaPhone, phoneProblemMessage } from "@/lib/format/phone";
 import { toast } from "@/lib/toast";
-import { useCommunityRequest, useContribute, useReport } from "./hooks";
+import { useCommunityRequest, useContribute, useOwnedCommunityOrder, useReport } from "./hooks";
+import { CommunityOrderEditor } from "./CommunityOrderEditor";
+import { CommunityRemoveDialog } from "./CommunityLimitActions";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -283,9 +285,12 @@ export function CommunityRequestView({
   const pathname = usePathname();
   const me = useMe();
   const query = useCommunityRequest(id, initial);
+  const ownedOrder = useOwnedCommunityOrder(id, Boolean(me.data));
   const [payOpen, setPayOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [reserved, setReserved] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [removeOpen, setRemoveOpen] = useState(false);
 
   if (query.isError && query.error instanceof ApiError && query.error.status === 404) {
     return (
@@ -305,6 +310,8 @@ export function CommunityRequestView({
   const r = query.data ?? initial;
   const open = r.status === "OPEN";
   const busy = open && (r.someoneIsPaying || reserved);
+  const ownerOrder = ownedOrder.data;
+  const isOwner = Boolean(ownerOrder);
 
   return (
     <div className="mx-auto flex w-full max-w-xl flex-col gap-4">
@@ -367,35 +374,86 @@ export function CommunityRequestView({
 
       {open ? (
         <div className="flex flex-col gap-2">
-          {busy ? (
-            <FormAlert tone="info">
-              Someone is paying for this right now. Check back in a few minutes.
+          {isOwner ? (
+            <Card className="flex flex-col gap-3 border-gold/30 bg-gold-100/50 p-4">
+              <p className="text-[14px] leading-5 text-ink">
+                This is your community request. You can&apos;t pay for your own request.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" onClick={() => setEditOpen(true)}>
+                  Edit request
+                </Button>
+                <Button
+                  variant="ghost"
+                  className="text-danger"
+                  onClick={() => setRemoveOpen(true)}
+                >
+                  Remove request
+                </Button>
+              </div>
+            </Card>
+          ) : me.isPending || (me.data && ownedOrder.isPending) ? (
+            <FormAlert tone="info">Checking request ownership…</FormAlert>
+          ) : me.isError ? (
+            <FormAlert>
+              We couldn&apos;t verify your sign-in, so payment is temporarily unavailable.
+              <Button
+                className="mt-2"
+                size="sm"
+                variant="outline"
+                onClick={() => void me.refetch()}
+              >
+                Try again
+              </Button>
             </FormAlert>
-          ) : null}
-          <Button size="lg" fullWidth disabled={busy} onClick={() => setPayOpen(true)}>
-            Pay for this meal · {formatGhs(r.remainingGhs)}
-          </Button>
-          <p className="text-center text-[13px] leading-[18px] text-ink-muted">
-            One person pays for the whole meal. If the vendor can&apos;t serve it, you are refunded.
-          </p>
+          ) : me.data && ownedOrder.isError ? (
+            <FormAlert>
+              We couldn&apos;t check whether this request is yours, so payment is temporarily
+              unavailable.
+              <Button
+                className="mt-2"
+                size="sm"
+                variant="outline"
+                onClick={() => void ownedOrder.refetch()}
+              >
+                Try again
+              </Button>
+            </FormAlert>
+          ) : (
+            <>
+              {busy ? (
+                <FormAlert tone="info">
+                  Someone is paying for this right now. Check back in a few minutes.
+                </FormAlert>
+              ) : null}
+              <Button size="lg" fullWidth disabled={busy} onClick={() => setPayOpen(true)}>
+                Pay for this meal · {formatGhs(r.remainingGhs)}
+              </Button>
+              <p className="text-center text-[13px] leading-[18px] text-ink-muted">
+                One person pays for the whole meal. If the vendor can&apos;t serve it, you are refunded.
+              </p>
+            </>
+          )}
         </div>
       ) : null}
 
-      <div className="flex justify-center">
-        {me.data ? (
-          <Button variant="ghost" onClick={() => setReportOpen(true)}>
-            <Flag size={18} strokeWidth={1.75} aria-hidden />
-            Report this request
-          </Button>
-        ) : (
-          <Button asChild variant="ghost">
-            <Link href={`/login?next=${encodeURIComponent(pathname)}` as Route}>
+      {!isOwner ? (
+        <div className="flex justify-center">
+          {me.data ? (
+            <Button variant="ghost" onClick={() => setReportOpen(true)}>
               <Flag size={18} strokeWidth={1.75} aria-hidden />
-              Sign in to report
-            </Link>
-          </Button>
-        )}
-      </div>
+              Report this request
+            </Button>
+          ) : (
+            <Button asChild variant="ghost">
+              <Link href={`/login?next=${encodeURIComponent(pathname)}` as Route}>
+                <Flag size={18} strokeWidth={1.75} aria-hidden />
+                Sign in to report
+              </Link>
+            </Button>
+          )}
+        </div>
+      ) : null}
 
       <ContributeSheet
         request={r}
@@ -406,7 +464,30 @@ export function CommunityRequestView({
           void query.refetch();
         }}
       />
-      {me.data ? <ReportSheet request={r} open={reportOpen} onOpenChange={setReportOpen} /> : null}
+      {me.data && !isOwner ? (
+        <ReportSheet request={r} open={reportOpen} onOpenChange={setReportOpen} />
+      ) : null}
+      {ownerOrder && open ? (
+        <>
+          {editOpen ? (
+            <CommunityOrderEditor
+              order={ownerOrder}
+              open
+              onOpenChange={(nextOpen) => setEditOpen(nextOpen)}
+              onRemovePost={() => {
+                setEditOpen(false);
+                setRemoveOpen(true);
+              }}
+            />
+          ) : null}
+          <CommunityRemoveDialog
+            orderId={ownerOrder.id}
+            communityId={ownerOrder.community?.id}
+            open={removeOpen}
+            onOpenChange={setRemoveOpen}
+          />
+        </>
+      ) : null}
     </div>
   );
 }

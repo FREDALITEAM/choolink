@@ -100,8 +100,9 @@ Vendor endpoints accept `X-Vendor-Id` when the user belongs to several vendors. 
 | GET | `/orders/{id}` | signed in | Order detail (pickup: 2-digit collection code once paid; delivery: the delivery guy's name and phone once sent out) |
 | POST | `/orders/{id}/received` | signed in | Delivery: the buyer confirms the food arrived |
 | POST | `/orders/{id}/pay` | signed in | Start Paystack payment (returns authorizationUrl) |
+| PATCH | `/orders/{id}/items` | signed in | Change meals/quantities/extras of an unpaid order (community request, Pay for Me, or own); refused while someone is paying |
 | PATCH | `/orders/{id}/delivery` | signed in | Change delivery details before acceptance |
-| POST | `/orders/{id}/cancel` | signed in | Cancel (or request cancellation after acceptance) |
+| POST | `/orders/{id}/cancel` | signed in | Cancel (or request cancellation after acceptance). An unpaid community request or Pay for Me link is taken down with it |
 | GET | `/payments/{reference}` | none | Payment result for the Paystack return page (verifies); includes payer-safe refunds[] for this payment |
 | GET | `/pay/{token}` | none | Open a Pay for Me link |
 | POST | `/pay/{token}` | optional | Pay through a Pay for Me link (guest or signed in) |
