@@ -8,6 +8,7 @@ import { Suspense, type ReactNode } from "react";
 import { Home, Package, UserRound, Users, Compass } from "lucide-react";
 import { SearchForm } from "@/components/customer/SearchForm";
 import { LazyAccountMenu, LazyNotificationsBell } from "@/components/shared/lazy";
+import { BottomNav } from "@/components/shared/BottomNav";
 import { RefreshAppButton } from "@/components/shared/RefreshAppButton";
 import { Logo } from "@/components/ui/Logo";
 import { CartBar } from "@/features/cart/CartBar";
@@ -98,43 +99,15 @@ function DesktopNav() {
   );
 }
 
-function BottomNav() {
+function MobileNav() {
   const pathname = usePathname();
-  const items = useNavItems();
-
-  return (
-    <nav
-      aria-label="Main"
-      className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-white pb-[env(safe-area-inset-bottom)] md:hidden"
-    >
-      <ul
-        className="mx-auto grid max-w-lg"
-        style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}
-      >
-        {items.map((item) => {
-          const active = item.matches(pathname);
-          return (
-            <li key={item.label}>
-              <Link
-                href={item.href}
-                aria-current={active ? "page" : undefined}
-                className={cn(
-                  "relative flex h-16 flex-col items-center justify-center gap-0.5 text-[12px] leading-4 font-semibold focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none focus-visible:ring-inset",
-                  active ? "text-navy" : "text-ink-muted",
-                )}
-              >
-                {active ? (
-                  <span aria-hidden className="absolute top-0 h-1 w-8 rounded-b-full bg-gold" />
-                ) : null}
-                <item.icon size={24} strokeWidth={1.75} aria-hidden />
-                {item.label}
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
-    </nav>
-  );
+  const items = useNavItems().map((item) => ({
+    label: item.label,
+    icon: item.icon,
+    href: item.href,
+    active: item.matches(pathname),
+  }));
+  return <BottomNav label="Main" items={items} />;
 }
 
 /** Mobile: top bar and a bottom nav. From 768px: a top nav with search, links, bell and account menu. */
@@ -179,7 +152,7 @@ export function CustomerShell({ children }: { children: ReactNode }) {
       <UnreadTitle />
 
       <Suspense fallback={null}>
-        <BottomNav />
+        <MobileNav />
       </Suspense>
     </div>
   );

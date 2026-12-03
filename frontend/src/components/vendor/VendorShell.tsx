@@ -24,6 +24,7 @@ import { StoreStatusControl } from "@/features/vendor/StoreStatusControl";
 import { LazyAccountMenu } from "@/components/shared/lazy";
 import { LazyNotificationsBell } from "@/components/shared/lazy";
 import { RefreshAppButton } from "@/components/shared/RefreshAppButton";
+import { BottomNav } from "@/components/shared/BottomNav";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { Logo } from "@/components/ui/Logo";
 import { Select } from "@/components/ui/Select";
@@ -32,7 +33,7 @@ import { sessionApi } from "@/lib/api/client";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { useVendor } from "@/features/vendor/VendorContext";
-import { useMyVendor, useVendorBalance } from "@/features/vendor/hooks";
+import { useMyVendor, useVendorBalance, useVendorOrders } from "@/features/vendor/hooks";
 import { formatGhs } from "@/lib/format/money";
 
 type Item = {
@@ -54,7 +55,12 @@ const MORE: Item[] = [
   { href: "/vendor/settings/payout" as Route, label: "Payout", icon: Landmark, ownerOnly: true },
   { href: "/vendor/balance" as Route, label: "What you owe", icon: HandCoins, ownerOnly: true },
   { href: "/vendor/settings/staff" as Route, label: "Staff", icon: Users, ownerOnly: true },
-  { href: "/vendor/settings/refund-policy" as Route, label: "Refund policy", icon: ShieldCheck, ownerOnly: true },
+  {
+    href: "/vendor/settings/refund-policy" as Route,
+    label: "Refund policy",
+    icon: ShieldCheck,
+    ownerOnly: true,
+  },
   { href: "/vendor/settings/alerts" as Route, label: "Order alerts", icon: Bell },
 ];
 
@@ -102,6 +108,12 @@ export function VendorShell({ children }: { children: ReactNode }) {
   const [moreOpen, setMoreOpen] = useState(false);
   const more = MORE.filter((item) => !item.ownerOnly || active.role === "OWNER");
   const moreActive = more.some((item) => isActive(item, pathname));
+  // Same query as the new-order alerts (shared cache, no extra requests): orders still waiting to be accepted.
+  const live = active.status === "VERIFIED" || active.status === "SUSPENDED";
+  const waiting = useVendorOrders(active.id, "new", 1, live);
+  const newOrders = (waiting.data?.data ?? []).filter(
+    (o) => o.status === "AWAITING_ACCEPTANCE",
+  ).length;
   const onHold = Boolean(vendor.data?.debtHold || balance.data?.onHold);
   const owed = balance.data?.owedGhs;
 
@@ -139,7 +151,10 @@ export function VendorShell({ children }: { children: ReactNode }) {
                 <item.icon size={20} strokeWidth={1.75} aria-hidden />
                 {item.label}
                 {item.href === "/vendor/balance" && Number(owed ?? 0) > 0 ? (
-                  <span aria-label="Outstanding balance" className="ml-auto size-2 rounded-full bg-gold" />
+                  <span
+                    aria-label="Outstanding balance"
+                    className="ml-auto size-2 rounded-full bg-gold"
+                  />
                 ) : null}
                 {current ? (
                   <span aria-hidden className="ml-auto h-5 w-1 rounded-full bg-gold" />
@@ -208,7 +223,10 @@ export function VendorShell({ children }: { children: ReactNode }) {
             </div>
             <div className="ml-auto flex items-center gap-1">
               <RefreshAppButton />
-              <LazyNotificationsBell allHref={"/vendor/notifications" as Route} vendorId={active.id} />
+              <LazyNotificationsBell
+                allHref={"/vendor/notifications" as Route}
+                vendorId={active.id}
+              />
               <LazyAccountMenu />
             </div>
           </div>
@@ -237,50 +255,21 @@ export function VendorShell({ children }: { children: ReactNode }) {
         </main>
       </div>
 
-      <nav
-        aria-label="Vendor"
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-white pb-[env(safe-area-inset-bottom)] md:hidden"
-      >
-        <ul className="grid grid-cols-5">
-          {MAIN.map((item) => {
-            const current = isActive(item, pathname);
-            return (
-              <li key={item.label}>
-                <Link
-                  href={item.href}
-                  aria-current={current ? "page" : undefined}
-                  className={cn(
-                    "relative flex h-16 flex-col items-center justify-center gap-0.5 text-[12px] leading-4 font-semibold focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none focus-visible:ring-inset",
-                    current ? "text-navy" : "text-ink-muted",
-                  )}
-                >
-                  {current ? (
-                    <span aria-hidden className="absolute top-0 h-1 w-8 rounded-b-full bg-gold" />
-                  ) : null}
-                  <item.icon size={24} strokeWidth={1.75} aria-hidden />
-                  {item.label}
-                </Link>
-              </li>
-            );
-          })}
-          <li>
-            <button
-              type="button"
-              onClick={() => setMoreOpen(true)}
-              className={cn(
-                "relative flex h-16 w-full flex-col items-center justify-center gap-0.5 text-[12px] leading-4 font-semibold focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none focus-visible:ring-inset",
-                moreActive ? "text-navy" : "text-ink-muted",
-              )}
-            >
-              {moreActive ? (
-                <span aria-hidden className="absolute top-0 h-1 w-8 rounded-b-full bg-gold" />
-              ) : null}
-              <Ellipsis size={24} strokeWidth={1.75} aria-hidden />
-              More
-            </button>
-          </li>
-        </ul>
-      </nav>
+      <BottomNav
+        label="Vendor"
+        items={[
+          ...MAIN.map((item) => ({
+            label: item.label,
+            icon: item.icon,
+            href: item.href,
+            active: isActive(item, pathname),
+            ...(item.href === "/vendor/orders"
+              ? { badge: newOrders, badgeLabel: newOrders === 1 ? "new order" : "new orders" }
+              : {}),
+          })),
+          { label: "More", icon: Ellipsis, active: moreActive, onClick: () => setMoreOpen(true) },
+        ]}
+      />
 
       <Sheet open={moreOpen} onOpenChange={setMoreOpen} title="More">
         <ul className="flex flex-col gap-1 pb-4">
@@ -298,7 +287,10 @@ export function VendorShell({ children }: { children: ReactNode }) {
                 <item.icon size={20} strokeWidth={1.75} aria-hidden />
                 {item.label}
                 {item.href === "/vendor/balance" && Number(owed ?? 0) > 0 ? (
-                  <span aria-label="Outstanding balance" className="ml-auto size-2 rounded-full bg-gold" />
+                  <span
+                    aria-label="Outstanding balance"
+                    className="ml-auto size-2 rounded-full bg-gold"
+                  />
                 ) : null}
               </Link>
             </li>
