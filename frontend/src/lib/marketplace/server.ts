@@ -5,10 +5,16 @@ import type { ApiEnvelope, ApiMeta } from "@/lib/api/types/common";
 
 type Cached<T> = { status: number; data?: T; meta?: ApiMeta };
 
+/** Cache tag of the community feed: cleared by the BFF whenever a request is posted, changed, funded or moderated. */
+export const COMMUNITY_FEED_TAG = "community-feed";
+
 /** One cached GET of a public marketplace endpoint, shared by every visitor for 30 seconds. */
 async function fetchPublic<T>(path: string): Promise<Cached<T>> {
   "use cache";
   cacheTag("marketplace-public");
+  if (path === "community" || path.startsWith("community?") || path.startsWith("community/")) {
+    cacheTag(COMMUNITY_FEED_TAG);
+  }
   cacheLife({ stale: 30, revalidate: 30, expire: 300 });
   const response = await fetch(`${env().API_URL}/api/v1/${path}`, {
     headers: { Accept: "application/json" },

@@ -71,7 +71,7 @@ async function Content() {
       </section>
       <CommunityExplainer />
       {first ? (
-        <CommunityFeed first={first.items} hasMore={(first.meta.totalPages ?? 1) > 1} />
+        <CommunityFeed first={first.items} firstMeta={first.meta} />
       ) : (
         <LoadFailed what="the community requests" />
       )}

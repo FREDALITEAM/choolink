@@ -4,14 +4,13 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "@/lib/zod";
-import { Pencil, Plus } from "lucide-react";
+import { MapPin, Pencil, Plus } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { NetworkButton } from "@/components/ui/NetworkButton";
 import { Dialog } from "@/components/ui/Dialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { FormAlert } from "@/components/ui/FormAlert";
 import { FormField } from "@/components/ui/FormField";
-import { IconButton } from "@/components/ui/IconButton";
 import { Input } from "@/components/ui/Input";
 import { MoneyInput } from "@/components/ui/MoneyInput";
 import { Switch } from "@/components/ui/Switch";
@@ -22,6 +21,7 @@ import type { DeliveryZoneDto } from "@/lib/api/types/marketplace";
 import type { PrivateVendorDto } from "@/lib/api/types/vendor";
 import { formatGhs, toMoneyString } from "@/lib/format/money";
 import { toast } from "@/lib/toast";
+import { cn } from "@/lib/utils";
 import { useVendor } from "../VendorContext";
 import { useSaveZone } from "../hooks";
 
@@ -146,7 +146,7 @@ function ZoneDialog({
   );
 }
 
-function ZoneRow({
+function ZoneCard({
   zone,
   readOnly,
   onEdit,
@@ -157,41 +157,75 @@ function ZoneRow({
 }) {
   const { active } = useVendor();
   const save = useSaveZone(active.id);
+  const free = zone.feeGhs === "0.00";
   return (
-    <li className="flex items-center gap-3 py-3">
-      <div className="flex min-w-0 flex-1 flex-col">
-        <span className="text-[15px] font-semibold text-navy">{zone.name}</span>
-        <span className="text-[13px] leading-[18px] text-ink-muted">
-          Fee {formatGhs(zone.feeGhs)}
-          {zone.minOrderGhs !== "0.00" ? ` · minimum ${formatGhs(zone.minOrderGhs)}` : ""}
-          {zone.isActive ? "" : " · switched off"}
-        </span>
-      </div>
-      {readOnly ? null : (
-        <IconButton label={`Edit ${zone.name}`} onClick={onEdit}>
-          <Pencil size={18} strokeWidth={1.75} />
-        </IconButton>
+    <li
+      className={cn(
+        "flex flex-col gap-3 rounded-xl border p-4 transition-colors",
+        zone.isActive ? "border-line bg-white shadow-card" : "border-dashed border-line bg-canvas",
       )}
-      <Switch
-        checked={zone.isActive}
-        disabled={readOnly || save.isPending}
-        aria-label={`Deliver to ${zone.name}`}
-        onCheckedChange={(isActive) =>
-          void save
-            .mutateAsync({
-              id: zone.id,
-              name: zone.name,
-              description: zone.description,
-              feeGhs: zone.feeGhs,
-              minOrderGhs: zone.minOrderGhs,
-              isActive,
-            })
-            .then(() =>
-              toast.success(isActive ? `${zone.name} switched on.` : `${zone.name} switched off.`),
-            )
-            .catch((error) => toast.error(error))
-        }
-      />
+    >
+      <div className="flex items-start gap-3">
+        <span
+          className={cn(
+            "grid size-10 shrink-0 place-items-center rounded-lg",
+            zone.isActive ? "bg-navy-50 text-navy" : "bg-white text-ink-muted",
+          )}
+        >
+          <MapPin size={20} strokeWidth={1.75} aria-hidden />
+        </span>
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="truncate text-[15px] font-bold text-navy">{zone.name}</span>
+          <span className="text-[13px] leading-[18px] text-ink-muted">
+            {zone.isActive ? "Customers can choose this zone" : "Switched off"}
+          </span>
+        </div>
+        <Switch
+          checked={zone.isActive}
+          disabled={readOnly || save.isPending}
+          aria-label={`Deliver to ${zone.name}`}
+          onCheckedChange={(isActive) =>
+            void save
+              .mutateAsync({
+                id: zone.id,
+                name: zone.name,
+                description: zone.description,
+                feeGhs: zone.feeGhs,
+                minOrderGhs: zone.minOrderGhs,
+                isActive,
+              })
+              .then(() =>
+                toast.success(
+                  isActive ? `${zone.name} switched on.` : `${zone.name} switched off.`,
+                ),
+              )
+              .catch((error) => toast.error(error))
+          }
+        />
+      </div>
+      <dl className="grid grid-cols-2 gap-2">
+        <div className="rounded-lg bg-navy-50/70 px-3 py-2">
+          <dt className="text-[12px] font-semibold text-ink-muted">Delivery fee</dt>
+          <dd className="text-[16px] font-bold text-navy tabular-nums">
+            {free ? "Free" : formatGhs(zone.feeGhs)}
+          </dd>
+        </div>
+        <div className="rounded-lg bg-navy-50/70 px-3 py-2">
+          <dt className="text-[12px] font-semibold text-ink-muted">Minimum order</dt>
+          <dd className="text-[16px] font-bold text-navy tabular-nums">
+            {zone.minOrderGhs === "0.00" ? "None" : formatGhs(zone.minOrderGhs)}
+          </dd>
+        </div>
+      </dl>
+      {zone.description ? (
+        <p className="line-clamp-2 text-[13px] leading-[18px] text-ink-muted">{zone.description}</p>
+      ) : null}
+      {readOnly ? null : (
+        <Button variant="outline" size="sm" className="w-fit" onClick={onEdit}>
+          <Pencil size={16} strokeWidth={1.75} aria-hidden />
+          Edit zone
+        </Button>
+      )}
     </li>
   );
 }
@@ -204,7 +238,9 @@ export function ZonesSection({
   readOnly: boolean;
 }) {
   const [editing, setEditing] = useState<DeliveryZoneDto | "new" | null>(null);
-  const zones = [...vendor.deliveryZones].sort((a, b) => a.sortOrder - b.sortOrder);
+  const zones = [...vendor.deliveryZones].sort(
+    (a, b) => Number(b.isActive) - Number(a.isActive) || a.sortOrder - b.sortOrder,
+  );
 
   return (
     <div className="flex flex-col gap-3">
@@ -213,28 +249,41 @@ export function ZonesSection({
           Delivery is off. Turn it on under Service to use these zones.
         </FormAlert>
       ) : null}
-      {zones.length === 0 ? (
+      {zones.length === 0 && readOnly ? (
         <EmptyState
           title="No delivery zones"
           description="Add the areas you deliver to and what each costs."
         />
       ) : (
-        <ul className="flex flex-col divide-y divide-line">
+        <ul className="grid gap-3 sm:grid-cols-2">
           {zones.map((zone) => (
-            <ZoneRow
+            <ZoneCard
               key={zone.id}
               zone={zone}
               readOnly={readOnly}
               onEdit={() => setEditing(zone)}
             />
           ))}
+          {readOnly ? null : (
+            <li>
+              <button
+                type="button"
+                onClick={() => setEditing("new")}
+                className="flex size-full min-h-40 flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-line bg-white p-4 text-center transition-colors hover:border-navy hover:bg-navy-50 focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"
+              >
+                <span className="grid size-10 place-items-center rounded-full bg-gold text-navy">
+                  <Plus size={20} strokeWidth={2.25} aria-hidden />
+                </span>
+                <span className="text-[15px] font-bold text-navy">Add a delivery zone</span>
+                <span className="text-[13px] leading-[18px] text-ink-muted">
+                  {zones.length === 0
+                    ? "Add the areas you deliver to and what each costs."
+                    : "Another area, with its own fee."}
+                </span>
+              </button>
+            </li>
+          )}
         </ul>
-      )}
-      {readOnly ? null : (
-        <Button variant="outline" className="w-fit" onClick={() => setEditing("new")}>
-          <Plus size={18} strokeWidth={2} aria-hidden />
-          Add zone
-        </Button>
       )}
       {editing ? (
         <ZoneDialog

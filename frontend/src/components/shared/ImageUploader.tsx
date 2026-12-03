@@ -26,12 +26,6 @@ type Props = {
   onReorder?: (ids: string[]) => void;
   /** Text for the file picker button. */
   chooseLabel?: string;
-  /** Use a compact control when a separate visual preview is shown nearby. */
-  compact?: boolean;
-  /** Show Edit, Replace, and Remove actions for a full compact uploader. */
-  editActions?: boolean;
-  /** Name used to distinguish edit actions, for example "logo" or "cover photo". */
-  editLabel?: string;
   label?: string;
   className?: string;
 };
@@ -49,19 +43,14 @@ export function ImageUploader({
   onRemove,
   onReorder,
   chooseLabel = "Choose photos",
-  compact = false,
-  editActions = false,
-  editLabel = "photo",
   label = "Photos",
   className,
 }: Props) {
   const fileInput = useRef<HTMLInputElement>(null);
-  const replaceInput = useRef<HTMLInputElement>(null);
   const previews = useRef(new Map<number, string>());
   const [pending, setPending] = useState<Pending[]>([]);
   const [dragging, setDragging] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
-  const [editActionsOpen, setEditActionsOpen] = useState(false);
 
   const room = max - images.length - pending.filter((p) => !p.error).length;
 
@@ -84,11 +73,7 @@ export function ImageUploader({
     setPending((list) => list.map((p) => (p.key === key ? { ...p, ...change } : p)));
   }
 
-  async function start(file: File, replacePending = false) {
-    if (replacePending) {
-      pending.forEach((item) => revokePreview(item.key));
-      setPending((list) => list.map((item) => ({ ...item, preview: "" })));
-    }
+  async function start(file: File) {
     const key = nextKey++;
     const preview = URL.createObjectURL(file);
     previews.current.set(key, preview);
@@ -165,36 +150,21 @@ export function ImageUploader({
           onDragLeave={() => setDragging(false)}
           onDrop={onZoneDrop}
           className={cn(
-            "rounded-xl border-2 border-dashed transition-colors",
-            compact
-              ? "flex flex-wrap items-center justify-between gap-3 p-3"
-              : "flex flex-col items-center gap-3 p-5 text-center",
+            "flex flex-col items-center gap-3 rounded-xl border-2 border-dashed p-5 text-center transition-colors",
             dragging ? "border-navy bg-navy-50" : "border-line bg-white",
           )}
         >
-          <div className={cn("flex items-center gap-3", compact && "min-w-0 flex-1")}>
-            <ImagePlus
-              size={compact ? 20 : 28}
-              strokeWidth={1.75}
-              aria-hidden
-              className="shrink-0 text-navy"
-            />
+          <div className="flex items-center gap-3">
+            <ImagePlus size={28} strokeWidth={1.75} aria-hidden className="shrink-0 text-navy" />
             <p className="text-left text-[15px] leading-[22px] text-ink">
               <span className="font-semibold text-navy">{label}</span>
               <span className="block text-[13px] leading-[18px] font-medium text-ink-muted">
-                {compact
-                  ? `Drop a file or choose one · ${MAX_UPLOAD_BYTES / MB} MB max`
-                  : `Drag photos here or choose them. Up to ${max}, ${MAX_UPLOAD_BYTES / MB} MB each.`}
+                {`Drag photos here or choose them. Up to ${max}, ${MAX_UPLOAD_BYTES / MB} MB each.`}
               </span>
             </p>
           </div>
           <div className="flex flex-wrap justify-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => fileInput.current?.click()}
-              className={cn(compact && "shrink-0")}
-            >
+            <Button variant="outline" size="sm" onClick={() => fileInput.current?.click()}>
               {chooseLabel}
             </Button>
           </div>
@@ -211,129 +181,64 @@ export function ImageUploader({
           />
         </div>
       ) : (
-        <div
-          className={cn(
-            "flex items-center justify-between gap-3 text-[13px] leading-[18px] font-medium text-ink-muted",
-            compact && "rounded-xl border border-line bg-navy-50/60 p-3",
-          )}
-        >
-          {compact && editActions && images[0] ? null : (
-            <span>
-              Up to {max} {max === 1 ? "photo" : "photos"}
-            </span>
-          )}
-          {compact && onRemove && images[0] && editActions ? (
-            editActionsOpen ? (
-              <div className="flex shrink-0 items-center gap-1">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    replaceInput.current?.click();
-                  }}
-                  className="text-[13px]"
-                >
-                  Replace
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    onRemove(images[0]);
-                    setEditActionsOpen(false);
-                  }}
-                  className="text-[13px] text-danger hover:bg-danger/5"
-                >
-                  Remove
-                </Button>
-              </div>
-            ) : (
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-label={`Edit ${editLabel}`}
-                aria-expanded={editActionsOpen}
-                onClick={() => setEditActionsOpen(true)}
-                className="shrink-0 text-[13px] text-navy"
-              >
-                Edit {editLabel}
-              </Button>
-            )
-          ) : null}
-        </div>
+        <p className="text-[13px] leading-[18px] font-medium text-ink-muted">
+          Up to {max} {max === 1 ? "photo" : "photos"}
+        </p>
       )}
-      {compact && editActions && images.length > 0 && editActionsOpen ? (
-        <input
-          ref={replaceInput}
-          type="file"
-          accept="image/*"
-          hidden
-          onChange={(event) => {
-            const file = event.target.files?.[0];
-            if (file) {
-              setEditActionsOpen(false);
-              void start(file, true);
-            }
-            event.target.value = "";
-          }}
-        />
-      ) : null}
 
-      {(!compact && images.length > 0) || pending.length > 0 ? (
+      {images.length > 0 || pending.length > 0 ? (
         <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          {!compact
-            ? images.map((image, index) => (
-                <li
-                  key={image.id}
-                  draggable={Boolean(onReorder)}
-                  onDragStart={() => setDragId(image.id)}
-                  onDragOver={(event) => dragId && event.preventDefault()}
-                  onDrop={() => dropOn(image.id)}
-                  className={cn("flex flex-col gap-2", dragId === image.id && "opacity-50")}
-                >
-                  <div className="relative aspect-square overflow-hidden rounded-xl bg-navy-50">
-                    <FoodImage
-                      src={image.cardUrl ?? image.url}
-                      alt={`Photo ${index + 1}`}
-                      sizes="200px"
-                    />
+          {images.map((image, index) => (
+            <li
+              key={image.id}
+              draggable={Boolean(onReorder)}
+              onDragStart={() => setDragId(image.id)}
+              onDragOver={(event) => dragId && event.preventDefault()}
+              onDrop={() => dropOn(image.id)}
+              className={cn("flex flex-col gap-2", dragId === image.id && "opacity-50")}
+            >
+              <div className="relative aspect-square overflow-hidden rounded-xl bg-navy-50">
+                <FoodImage
+                  src={image.cardUrl ?? image.url}
+                  alt={`Photo ${index + 1}`}
+                  sizes="200px"
+                />
+              </div>
+              <div className="flex items-center justify-between">
+                {onReorder ? (
+                  <div className="flex">
+                    <IconButton
+                      label={`Move photo ${index + 1} earlier`}
+                      size="sm"
+                      disabled={index === 0}
+                      onClick={() => move(image.id, -1)}
+                    >
+                      <ArrowUp size={18} strokeWidth={1.75} aria-hidden />
+                    </IconButton>
+                    <IconButton
+                      label={`Move photo ${index + 1} later`}
+                      size="sm"
+                      disabled={index === images.length - 1}
+                      onClick={() => move(image.id, 1)}
+                    >
+                      <ArrowDown size={18} strokeWidth={1.75} aria-hidden />
+                    </IconButton>
                   </div>
-                  <div className="flex items-center justify-between">
-                    {onReorder ? (
-                      <div className="flex">
-                        <IconButton
-                          label={`Move photo ${index + 1} earlier`}
-                          size="sm"
-                          disabled={index === 0}
-                          onClick={() => move(image.id, -1)}
-                        >
-                          <ArrowUp size={18} strokeWidth={1.75} aria-hidden />
-                        </IconButton>
-                        <IconButton
-                          label={`Move photo ${index + 1} later`}
-                          size="sm"
-                          disabled={index === images.length - 1}
-                          onClick={() => move(image.id, 1)}
-                        >
-                          <ArrowDown size={18} strokeWidth={1.75} aria-hidden />
-                        </IconButton>
-                      </div>
-                    ) : (
-                      <span />
-                    )}
-                    {onRemove ? (
-                      <IconButton
-                        label={`Remove photo ${index + 1}`}
-                        size="sm"
-                        onClick={() => onRemove(image)}
-                      >
-                        <Trash2 size={18} strokeWidth={1.75} aria-hidden className="text-danger" />
-                      </IconButton>
-                    ) : null}
-                  </div>
-                </li>
-              ))
-            : null}
+                ) : (
+                  <span />
+                )}
+                {onRemove ? (
+                  <IconButton
+                    label={`Remove photo ${index + 1}`}
+                    size="sm"
+                    onClick={() => onRemove(image)}
+                  >
+                    <Trash2 size={18} strokeWidth={1.75} aria-hidden className="text-danger" />
+                  </IconButton>
+                ) : null}
+              </div>
+            </li>
+          ))}
           {pending.map((item) => (
             <li key={item.key} className="flex flex-col gap-2">
               <div className="relative aspect-square overflow-hidden rounded-xl bg-navy-50">

@@ -1,15 +1,15 @@
 "use client";
 
-import { useState } from "react";
 import { HeartHandshake } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import type { CommunityRequestDto } from "@/lib/api/types/community";
-import { useMoreRequests } from "./hooks";
+import type { ApiMeta } from "@/lib/api/types/common";
+import { useCommunityFeed } from "./hooks";
 import { RequestCard } from "./RequestCard";
 
-type Props = { first: CommunityRequestDto[]; hasMore: boolean };
+type Props = { first: CommunityRequestDto[]; firstMeta: ApiMeta };
 
 export function CommunityExplainer() {
   return (
@@ -29,13 +29,15 @@ export function CommunityExplainer() {
   );
 }
 
-/** The public feed: the first page comes from the server, later pages load here. */
-export function CommunityFeed({ first, hasMore }: Props) {
-  const [wantMore, setWantMore] = useState(false);
-  const more = useMoreRequests(wantMore);
-  const extra = more.data?.pages.flatMap((p) => p.data) ?? [];
-  const items = [...first, ...extra.filter((r) => !first.some((f) => f.id === r.id))];
-  const canLoadMore = wantMore ? Boolean(more.hasNextPage) : hasMore;
+/** The public feed: the first page comes from the server and is refreshed here at once; later pages load on demand. */
+export function CommunityFeed({ first, firstMeta }: Props) {
+  const feed = useCommunityFeed(first, firstMeta);
+  const seen = new Set<string>();
+  // A request can move between pages while new ones arrive: show each once.
+  const items = feed.data.pages
+    .flatMap((p) => p.data)
+    .filter((r) => (seen.has(r.id) ? false : (seen.add(r.id), true)));
+  const canLoadMore = Boolean(feed.hasNextPage);
 
   if (items.length === 0) {
     return (
@@ -77,9 +79,9 @@ export function CommunityFeed({ first, hasMore }: Props) {
         <div className="flex justify-center pt-1">
           <Button
             variant="outline"
-            loading={more.isFetching}
+            loading={feed.isFetchingNextPage}
             loadingLabel="Loading more…"
-            onClick={() => (wantMore ? void more.fetchNextPage() : setWantMore(true))}
+            onClick={() => void feed.fetchNextPage()}
           >
             Load more
           </Button>

@@ -2,6 +2,8 @@
 
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api/client";
+import type { ApiMeta } from "@/lib/api/types/common";
+import { pollingOptions } from "@/lib/hooks/polling";
 import type {
   CommunityRequestDto,
   ReportReason,
@@ -18,13 +20,21 @@ export const communityKeys = {
 };
 
 const PAGE_SIZE = 12;
+/** How often an open feed re-asks while the tab is visible (it also refreshes on every visit, return and reconnect). */
+const FEED_REFRESH_MS = 60_000;
 
-/** Pages after the first (the first is server-rendered). */
-export function useMoreRequests(enabled: boolean) {
+/**
+ * The public feed. The server-rendered first page shows at once; the feed then asks the API straight away (the server
+ * copy can be up to a few seconds old, and the browser may have kept an older page), so a request posted a moment ago
+ * appears on the next visit. "Load more" adds the following pages.
+ */
+export function useCommunityFeed(first: CommunityRequestDto[], firstMeta: ApiMeta) {
   return useInfiniteQuery({
     queryKey: communityKeys.feed(),
-    enabled,
-    initialPageParam: 2,
+    initialPageParam: 1,
+    initialData: { pages: [{ data: first, meta: firstMeta, message: "" }], pageParams: [1] },
+    refetchOnMount: "always",
+    ...pollingOptions(FEED_REFRESH_MS),
     queryFn: ({ pageParam, signal }) =>
       api.get<CommunityRequestDto[]>("community", {
         query: { page: pageParam, limit: PAGE_SIZE },

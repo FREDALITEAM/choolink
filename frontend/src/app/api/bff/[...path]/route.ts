@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { revalidateTag } from "next/cache";
 import { callBackend, toNextResponse } from "@/lib/api/backend";
 import { ERR_BAD_PATH, csrfGuard, errorResponse } from "@/lib/api/http";
+import { COMMUNITY_FEED_TAG } from "@/lib/marketplace/server";
 
 /** Top-level backend areas the browser may reach. Webhooks and cron are not among them. */
 const ALLOWED_AREAS = new Set([
@@ -30,6 +31,20 @@ const TOKEN_ENDPOINTS = new Set([
   "POST auth/activation",
   "POST auth/logout",
 ]);
+
+/**
+ * Writes that can add, change or remove a public community request. The server-rendered feed is cached, so it is cleared
+ * after any of them succeeds: a new post shows on the next visit instead of after the cache runs out.
+ */
+const COMMUNITY_WRITES: RegExp[] = [
+  /^POST orders$/, // placing an order (a community request is created with it)
+  /^PATCH orders\/[^/]+\/items$/, // editing an unpaid order
+  /^POST orders\/[^/]+\/cancel$/,
+  /^POST community\/[^/]+\/(contribute|report)$/,
+  /^POST admin\/community\/[^/]+\/moderate$/,
+];
+const changesCommunity = (method: string, target: string) =>
+  COMMUNITY_WRITES.some((rule) => rule.test(`${method} ${target}`));
 
 function resolvePath(segments: string[], method: string): string | null {
   if (segments.length === 0) return null;
@@ -62,6 +77,9 @@ async function handle(req: NextRequest, ctx: RouteContext<"/api/bff/[...path]">)
       (req.method === "PUT" && target === "vendor/hours"))
   ) {
     revalidateTag("marketplace-public", { expire: 0 });
+  }
+  if (outcome.response.ok && changesCommunity(req.method, target)) {
+    revalidateTag(COMMUNITY_FEED_TAG, { expire: 0 });
   }
   return toNextResponse(outcome);
 }

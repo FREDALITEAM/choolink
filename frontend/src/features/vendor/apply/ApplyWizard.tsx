@@ -418,10 +418,10 @@ export function ApplyWizard({ ownerName, phone }: { ownerName: string; phone: st
               )}
             </FormField>
             <FormField label="Town" error={errors.town?.message} required>
-              {(c) => <Input {...c} maxLength={80} placeholder="Accra" {...register("town")} />}
+              {(c) => <Input {...c} maxLength={80} placeholder="Odoben" {...register("town")} />}
             </FormField>
             <FormField label="Area" error={errors.area?.message} required>
-              {(c) => <Input {...c} maxLength={100} placeholder="Madina" {...register("area")} />}
+              {(c) => <Input {...c} maxLength={100} placeholder="New town" {...register("area")} />}
             </FormField>
             <FormField label="Landmark" hint="(optional)" error={errors.landmark?.message}>
               {(c) => (
