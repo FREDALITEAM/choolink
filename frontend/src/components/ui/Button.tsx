@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 import { Spinner } from "./Spinner";
 
 export const buttonVariants = cva(
-  "relative inline-flex shrink-0 items-center justify-center gap-2 rounded-lg text-[15px] leading-5 font-semibold whitespace-nowrap transition-[background-color,color,transform] duration-150 ease-out select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-2 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50",
+  "relative inline-flex shrink-0 items-center justify-center gap-2 rounded-lg text-[15px] leading-5 font-semibold whitespace-nowrap transition-[background-color,color,transform] duration-150 ease-out select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-2 active:scale-[0.97] motion-reduce:active:scale-100 disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50",
   {
     variants: {
       variant: {

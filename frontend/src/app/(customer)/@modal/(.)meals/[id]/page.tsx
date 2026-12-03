@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import { loadMeal } from "@/features/marketplace/meal";
 import { MealSheet } from "@/features/marketplace/MealSheet";
+import { MealSheetSkeleton } from "@/features/marketplace/MealSheetSkeleton";
 
 async function Content({ params }: { params: Promise<{ id: string }> }) {
   await connection();
@@ -11,7 +12,7 @@ async function Content({ params }: { params: Promise<{ id: string }> }) {
 
 export default function MealModal({ params }: { params: Promise<{ id: string }> }) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<MealSheetSkeleton />}>
       <Content params={params} />
     </Suspense>
   );

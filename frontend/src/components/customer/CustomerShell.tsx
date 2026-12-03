@@ -4,13 +4,14 @@ import Link from "next/link";
 import type { Route } from "next";
 import { usePathname } from "next/navigation";
 import dynamic from "next/dynamic";
-import { Suspense, type ReactNode } from "react";
+import { Suspense, useEffect, type ReactNode } from "react";
 import { Home, Package, UserRound, Users, Compass } from "lucide-react";
 import { SearchForm } from "@/components/customer/SearchForm";
 import { LazyAccountMenu, LazyNotificationsBell } from "@/components/shared/lazy";
 import { BottomNav } from "@/components/shared/BottomNav";
 import { RefreshAppButton } from "@/components/shared/RefreshAppButton";
 import { Logo } from "@/components/ui/Logo";
+import { Spinner } from "@/components/ui/Spinner";
 import { CartBar } from "@/features/cart/CartBar";
 import { CartButton } from "@/features/cart/CartButton";
 import { useHydrateCart } from "@/features/cart/hooks";
@@ -21,18 +22,56 @@ import { useSetting } from "@/lib/config/ConfigProvider";
 import { useTitleBadge } from "@/lib/hooks/useTitleBadge";
 import { cn } from "@/lib/utils";
 
-const CartDrawer = dynamic(() => import("@/features/cart/CartDrawer").then((m) => m.CartDrawer), {
+// The cart drawer and the "start a new order?" dialog stay out of the first page load, but their code is fetched in the
+// background as soon as the browser is idle, so the first tap opens them at once instead of waiting for a download.
+const loadCartDrawer = () => import("@/features/cart/CartDrawer");
+const loadCartConflictDialog = () => import("@/features/cart/CartConflictDialog");
+
+/** Shown only if someone taps before the background download finished: the tap is answered at once. */
+function OverlayLoading({ label }: { label: string }) {
+  return (
+    <div
+      role="status"
+      className="fixed inset-0 z-50 flex animate-fade-in items-end justify-center bg-navy-900/40 md:items-center"
+    >
+      <div className="flex w-full items-center justify-center gap-3 rounded-t-2xl bg-white p-6 text-[15px] font-semibold text-navy shadow-raised md:w-auto md:rounded-2xl md:px-8">
+        <Spinner className="size-5" />
+        {label}
+      </div>
+    </div>
+  );
+}
+
+const CartDrawer = dynamic(() => loadCartDrawer().then((m) => m.CartDrawer), {
   ssr: false,
+  loading: () => <OverlayLoading label="Opening your order…" />,
 });
 const CartConflictDialog = dynamic(
-  () => import("@/features/cart/CartConflictDialog").then((m) => m.CartConflictDialog),
-  { ssr: false },
+  () => loadCartConflictDialog().then((m) => m.CartConflictDialog),
+  {
+    ssr: false,
+    loading: () => <OverlayLoading label="One moment…" />,
+  },
 );
 
-/** The cart drawer and the "start a new order?" dialog load only when they open. */
+/** The cart drawer and the "start a new order?" dialog: rendered when they open, their code preloaded while idle. */
 function CartOverlays() {
   const drawerOpen = useCartStore((s) => s.drawerOpen);
   const conflict = useCartStore((s) => s.pending !== null);
+
+  useEffect(() => {
+    const preload = () => {
+      void loadCartDrawer();
+      void loadCartConflictDialog();
+    };
+    if ("requestIdleCallback" in window) {
+      const id = window.requestIdleCallback(preload, { timeout: 3_000 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const timer = setTimeout(preload, 1_500);
+    return () => clearTimeout(timer);
+  }, []);
+
   return (
     <>
       {conflict ? <CartConflictDialog /> : null}

@@ -31,6 +31,7 @@ import { addGhs, formatGhs, mulGhs } from "@/lib/format/money";
 import { cn } from "@/lib/utils";
 import { useNowMinute } from "@/lib/hooks/useNowMinute";
 import { vendorHref } from "@/lib/routes";
+import { startNavigationProgress } from "@/components/shared/NavigationProgress";
 import { PhotoCarousel } from "./PhotoCarousel";
 import { closedReason } from "./storeState";
 
@@ -277,6 +278,7 @@ export function MealDetail({ meal, onAdded, priorityImage, showName = true }: Pr
   /** Buys this meal straight away: checkout for just this item, the cart untouched. */
   function buy(mode: PaymentMode) {
     useBuyNowStore.getState().startWith(vendor, line);
+    startNavigationProgress();
     router.push(`/checkout?buy=now&mode=${mode}` as Route);
   }
 

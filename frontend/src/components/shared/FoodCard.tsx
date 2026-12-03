@@ -8,6 +8,7 @@ import type { CardDto, CardLabel } from "@/lib/api/types/marketplace";
 import { mealHref, vendorHref } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 import { FoodImage } from "./FoodImage";
+import { LinkPendingVeil } from "./LinkPendingVeil";
 import { Price } from "./Price";
 
 type Props = {
@@ -53,7 +54,7 @@ export function FoodCard({ meal, quickAdd, priority, className }: Props) {
     <article
       className={cn(
         "group relative flex flex-col overflow-hidden rounded-2xl border border-line bg-white shadow-card transition-[transform,box-shadow,border-color] duration-200 ease-out",
-        "focus-within:border-navy/30 hover:-translate-y-0.5 hover:border-navy/20 hover:shadow-raised motion-reduce:hover:translate-y-0",
+        "focus-within:border-navy/30 hover:-translate-y-0.5 hover:border-navy/20 hover:shadow-raised active:translate-y-0 active:scale-[0.98] active:shadow-card motion-reduce:hover:translate-y-0 motion-reduce:active:scale-100",
         className,
       )}
     >
@@ -99,6 +100,7 @@ export function FoodCard({ meal, quickAdd, priority, className }: Props) {
             className="after:absolute after:inset-0 after:z-0 after:content-[''] focus-visible:outline-none focus-visible:after:rounded-2xl focus-visible:after:ring-2 focus-visible:after:ring-gold"
           >
             {meal.name}
+            <LinkPendingVeil className="rounded-2xl" />
           </Link>
         </h3>
 

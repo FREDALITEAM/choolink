@@ -44,6 +44,31 @@
   --animate-sheet-right-out: sheet-right-out 200ms var(--ease-out) forwards;
   --animate-lid: lid 1.2s ease-in-out infinite;
   --animate-confirm: confirm 400ms var(--ease-out);
+  /* Top navigation bar: races to a third, then creeps towards 90% until the page arrives; then fills and fades. */
+  --animate-nav-progress: nav-progress 8s cubic-bezier(0.1, 0.7, 0.2, 1) forwards;
+  --animate-nav-done: nav-done 300ms ease-out forwards;
+
+  @keyframes nav-progress {
+    0% {
+      transform: scaleX(0);
+    }
+    10% {
+      transform: scaleX(0.35);
+    }
+    100% {
+      transform: scaleX(0.9);
+    }
+  }
+  @keyframes nav-done {
+    0% {
+      transform: scaleX(1);
+      opacity: 1;
+    }
+    100% {
+      transform: scaleX(1);
+      opacity: 0;
+    }
+  }
 
   @keyframes fade-in {
     from {
@@ -131,6 +156,8 @@
 @layer base {
   html {
     color-scheme: light;
+    /* Our own pressed states replace the grey flash mobile browsers draw on every tap. */
+    -webkit-tap-highlight-color: transparent;
     background-color: var(--color-canvas);
     color: var(--color-ink);
     -webkit-text-size-adjust: 100%;
