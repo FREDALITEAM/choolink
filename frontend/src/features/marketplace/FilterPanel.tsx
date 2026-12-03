@@ -115,7 +115,7 @@ export function FilterPanel({ value, onChange, hideCategory }: Props) {
         key={`town-${value.town}`}
         label="Town"
         initial={value.town}
-        placeholder="For example Accra"
+        placeholder="E.g, Odoben"
         onCommit={(town) => set({ town })}
       />
 
