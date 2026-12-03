@@ -46,6 +46,8 @@ export const env = {
 
   // --- networking
   get trustedProxyCount() { return int("TRUSTED_PROXY_COUNT", 1); },
+  /** Shared with the web app (BFF): it signs the visitor IP it forwards (x-choolink-client-ip*). At least 32 characters; unset = not used. */
+  get bffClientIpSecret() { const v = process.env.BFF_CLIENT_IP_SECRET?.trim(); return v && v.length >= 32 ? v : null; },
   get rateLimitEnabled() { return bool("RATE_LIMIT_ENABLED", true); },
 
   // --- background jobs

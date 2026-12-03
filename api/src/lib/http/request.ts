@@ -1,3 +1,4 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { env } from "@/config/env";
 import { Errors } from "@/lib/errors/errors";
@@ -9,7 +10,29 @@ export const MAX_JSON_BYTES = 1024 * 1024; // 1 MB
  * that append to X-Forwarded-For (Render = 1); we take the entry that many hops from the right,
  * so a client-supplied X-Forwarded-For prefix cannot spoof the address used for rate limiting.
  */
+/**
+ * The web app (BFF) calls the API from its own servers, so without help every visitor would look like the same IP and share one
+ * rate-limit budget. The BFF therefore sends the visitor's IP with an HMAC signature (shared secret BFF_CLIENT_IP_SECRET):
+ *   x-choolink-client-ip: <ip>   x-choolink-client-ip-ts: <unix seconds>   x-choolink-client-ip-sig: hex HMAC-SHA256(secret, "<ip>.<ts>")
+ * It is trusted only with a valid signature made within the last 2 minutes; anything else is ignored (never an error).
+ */
+const SIGNED_IP_MAX_AGE_S = 120;
+function signedClientIp(req: NextRequest): string | null {
+  const secret = env.bffClientIpSecret;
+  if (!secret) return null;
+  const ip = req.headers.get("x-choolink-client-ip")?.trim();
+  const ts = req.headers.get("x-choolink-client-ip-ts")?.trim();
+  const sig = req.headers.get("x-choolink-client-ip-sig")?.trim().toLowerCase();
+  if (!ip || !ts || !sig || ip.length > 64 || !/^[0-9a-f:.]+$/i.test(ip) || !/^\d{9,11}$/.test(ts) || !/^[0-9a-f]{64}$/.test(sig)) return null;
+  if (Math.abs(Date.now() / 1000 - Number(ts)) > SIGNED_IP_MAX_AGE_S) return null;
+  const expected = createHmac("sha256", secret).update(`${ip}.${ts}`).digest();
+  const given = Buffer.from(sig, "hex");
+  return given.length === expected.length && timingSafeEqual(given, expected) ? ip : null;
+}
+
 export function getClientIp(req: NextRequest): string {
+  const signed = signedClientIp(req);
+  if (signed) return signed;
   const xff = req.headers.get("x-forwarded-for");
   if (xff) {
     const parts = xff.split(",").map((p) => p.trim()).filter(Boolean);

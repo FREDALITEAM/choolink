@@ -11,7 +11,7 @@ import type {
   PayoutBanksDto,
   PayoutInput,
   PrivateVendorDto,
-  StaffDto,
+  StaffListDto,
   VendorAnalyticsDto,
   VendorDebtBalanceDto,
   VendorOrderDto,
@@ -20,6 +20,7 @@ import type {
 } from "@/lib/api/types/vendor";
 import type { HourRangeDto } from "@/lib/format/hours";
 import { marketKeys } from "@/features/marketplace/hooks";
+import { pollingOptions } from "@/lib/hooks/polling";
 import { toast } from "@/lib/toast";
 import { authKeys } from "@/features/auth/keys";
 
@@ -86,7 +87,7 @@ export function useMyVendor(vendorId: string, refreshMs?: number) {
     queryKey: vendorKeys.mine(vendorId),
     queryFn: async ({ signal }) => (await api.get<PrivateVendorDto>("vendor", { signal })).data,
     staleTime: 15_000,
-    refetchInterval: refreshMs ?? false,
+    ...(refreshMs ? pollingOptions(refreshMs) : {}),
   });
 }
 
@@ -189,11 +190,21 @@ export function useRemoveVendorImage(vendorId: string) {
   return { mutateAsync: mutation.mutateAsync, isPending: mutation.isPending };
 }
 
+/** The owner's password is required: changing where the money goes is the most sensitive thing a store can do. */
 export function useSetPayout(vendorId: string) {
   return useVendorWrite(
     vendorId,
-    async (input: PayoutInput) =>
+    async (input: PayoutInput & { currentPassword: string }) =>
       (await api.put<PrivateVendorDto>("vendor/payout", { body: input })).data,
+  );
+}
+
+/** Withdraws a payout account change that ChooLink has not checked yet. */
+export function useWithdrawPayoutChange(vendorId: string) {
+  return useVendorWrite(
+    vendorId,
+    async () => (await api.delete<PrivateVendorDto>("vendor/payout/pending")).data,
+    "Payout change withdrawn. Payouts still go to your current account.",
   );
 }
 
@@ -225,8 +236,8 @@ export function usePayoutBanks(enabled = true) {
 /* ----------------------------------------------------------------- orders */
 
 /**
- * One bucket of the order board. Polled every 10 seconds and on focus (TanStack pauses polling while the tab is hidden,
- * so a phone in a pocket does not keep calling).
+ * One bucket of the order board. Polled every 12 seconds while visible, at once on focus, return or reconnect, and more
+ * slowly after repeated failures (see pollingOptions). History is not polled.
  */
 export function useVendorOrders(vendorId: string, bucket: OrderBucket, page = 1, enabled = true) {
   return useQuery({
@@ -236,8 +247,7 @@ export function useVendorOrders(vendorId: string, bucket: OrderBucket, page = 1,
         query: { bucket, page, limit: bucket === "history" ? 20 : 50 },
         signal,
       }),
-    refetchInterval: bucket === "history" ? false : 12_000,
-    refetchOnWindowFocus: true,
+    ...(bucket === "history" ? {} : pollingOptions(12_000)),
     enabled,
   });
 }
@@ -247,7 +257,7 @@ export function useVendorOrder(vendorId: string, id: string) {
     queryKey: vendorKeys.order(vendorId, id),
     queryFn: async ({ signal }) =>
       (await api.get<VendorOrderDto>(`vendor/orders/${id}`, { signal })).data,
-    refetchInterval: 10_000,
+    ...pollingOptions(10_000),
   });
 }
 
@@ -442,17 +452,32 @@ export function useArchiveMeal(vendorId: string) {
 export function useStaff(vendorId: string) {
   return useQuery({
     queryKey: vendorKeys.staff(vendorId),
-    queryFn: async ({ signal }) => (await api.get<StaffDto[]>("vendor/staff", { signal })).data,
+    queryFn: async ({ signal }) => (await api.get<StaffListDto>("vendor/staff", { signal })).data,
   });
 }
 
+/** Sends an invitation. The answer is the same whether or not the number has an account, so it never reveals who uses it. */
 export function useAddStaff(vendorId: string) {
   const queryClient = useQueryClient();
   const mutation = useMutation({
-    mutationFn: async (phone: string) => api.post<unknown>("vendor/staff", { body: { phone } }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: vendorKeys.staff(vendorId) }),
+    mutationFn: async (phone: string) => api.post<StaffListDto>("vendor/staff", { body: { phone } }),
+    onSuccess: ({ data }) => queryClient.setQueryData(vendorKeys.staff(vendorId), data),
   });
   return { mutateAsync: mutation.mutateAsync, isPending: mutation.isPending };
+}
+
+export function useCancelStaffInvite(vendorId: string) {
+  const queryClient = useQueryClient();
+  const mutation = useMutation({
+    mutationFn: async (id: string) =>
+      (await api.delete<StaffListDto>(`vendor/staff/invites/${id}`)).data,
+    onSuccess: (data) => {
+      queryClient.setQueryData(vendorKeys.staff(vendorId), data);
+      toast.success("Invitation cancelled.");
+    },
+    onError: (error) => toast.error(error),
+  });
+  return { mutate: mutation.mutate, isPending: mutation.isPending, variables: mutation.variables };
 }
 
 export function useRemoveStaff(vendorId: string) {

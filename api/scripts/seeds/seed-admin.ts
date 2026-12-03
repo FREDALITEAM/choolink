@@ -107,7 +107,7 @@ async function main() {
             const existing = (await m.query(`SELECT 1 FROM users WHERE (email = $1 OR ($2::text IS NOT NULL AND phone = $2)) AND deleted_at IS NULL`, [email, phone])) as unknown[];
             if (existing.length) throw new Error(`A user with this email or phone already exists.`);
             const user = (await m.query(
-                `INSERT INTO users (first_name, last_name, email, phone, phone_verified_at, password_hash, status) VALUES ($1,$2,$3,$4,$5,$6,'ACTIVE') RETURNING id`,
+                `INSERT INTO users (first_name, last_name, email, email_verified_at, phone, phone_verified_at, password_hash, status) VALUES ($1,$2,$3,now(),$4,$5,$6,'ACTIVE') RETURNING id`,
                 [firstName, lastName, email, phone, phone ? new Date() : null, await hashPassword(password)])) as { id: string }[];
             await m.query(`INSERT INTO user_roles (user_id, role_id) SELECT $1, id FROM roles WHERE code = 'SUPER_ADMIN'`, [user[0].id]);
             console.log(`\n✅ Super administrator created: ${email}`);

@@ -2,7 +2,7 @@
 
 Backend for **ChooLink** – a food marketplace for Ghana where customers order from local vendors, pay with Paystack (MoMo or card), ask a friend to pay ("Pay for Me"), or post a public meal request that a stranger can fund ("community"). Vendors are paid automatically through Paystack split payments.
 
-Built on the same structure as MaxExeat: Next.js App Router API routes, PostgreSQL (Neon) through TypeORM (migrations, transactions, raw SQL), mNotify SMS, Brevo/SMTP email, Cloudflare R2 images, Web Push.
+Built with Next.js App Router API routes, PostgreSQL (Neon) through TypeORM (migrations, transactions, raw SQL), mNotify SMS, Brevo/SMTP email, Cloudflare R2 images, Web Push.
 
 ## Contents
 1. [Architecture](#1-architecture)
@@ -47,7 +47,7 @@ scripts/
   db/migrate.ts  seeds/  routes/ (manifest, route + Insomnia generators)  push/  security/
 ```
 
-Principles carried over from MaxExeat: controllers only validate and shape responses; services own transactions; every state change that matters writes an audit row; outboxes (SMS, push) are written inside the business transaction and sent after commit, so a crash never loses or duplicates a message.
+Principles: controllers only validate and shape responses; services own transactions; every state change that matters writes an audit row; outboxes (SMS, push) are written inside the business transaction and sent after commit, so a crash never loses or duplicates a message.
 
 Money is stored as **integer pesewas** everywhere in the database. The API accepts and returns amounts as **GHS strings with two decimals** (`"45.00"`), fields ending in `Ghs`.
 
@@ -110,6 +110,17 @@ Sign-in: customers and vendors use **Ghana phone + password** (phone verified by
 **Vendors.** Statuses: `PENDING_REVIEW → VERIFIED | CHANGES_REQUESTED | REJECTED`, `VERIFIED ↔ SUSPENDED`. A vendor can build its menu while pending. It appears in the marketplace and can receive orders only when **VERIFIED and payout ACTIVE**. Store state = verified + not manually closed + (manually open, or within opening hours, or no hours set) + accepting orders. Ghana Card and payout account numbers are encrypted (AES-GCM, `DATA_ENCRYPTION_KEY`); only the last 4 digits are ever returned.
 
 **Vendor refund policy.** Applying requires `acceptRefundPolicy: true` and the `refundPolicyVersion` the applicant was shown (`GET /policies/vendor-refund`); a stale version gets 409 `POLICY_VERSION_OUTDATED` and the app reloads the text. Each acceptance is stored in `policy_acceptances` (vendor, user, version, time, IP, browser). Published versions can never be edited (database trigger): an administrator with SETTINGS_MANAGE publishes a new version (`POST /admin/policies/vendor-refund`), vendor owners are notified, and `GET /vendor` shows `refundPolicy.needsAcceptance` until they accept (`POST /vendor/refund-policy/accept`); their store keeps working meanwhile. An administrator cannot approve a vendor whose owner never accepted a version (409 `REFUND_POLICY_NOT_ACCEPTED`): ask for changes, the owner accepts while resubmitting. Version 1 is published by the migration; have it reviewed by a lawyer before launch.
+
+**Security hardening (review of December 2026).**
+- **Visitor IP:** the web app signs the real visitor IP (`x-choolink-client-ip`, `-ts`, `-sig` = HMAC-SHA256 of `"<ip>.<ts>"` with `BFF_CLIENT_IP_SECRET`). The API trusts it only with a valid signature from the last 2 minutes, so rate limits apply per visitor, not to the whole site.
+- **Refunds are sent once:** `send_started_at` is written before calling Paystack. A retry checks Paystack's refunds for the transaction (matched by our id in `merchant_note`) before sending again.
+- **E-mail must be confirmed** (link valid 48 hours, `POST /auth/verify-email`) before it can be used to sign in or receive security notices. An unconfirmed address can be claimed by its real owner, and sign-ups never confirmed by SMS are closed after 7 days.
+- **Phone change** needs the current password; the old number gets an SMS and other devices are signed out.
+- **SMS codes:** at most 5 per number per hour and 10 per day, enforced in the database.
+- **Payout account changes** on a live store need the password and wait for an administrator (`POST /admin/vendors/{id}/payout-change`). Payouts keep going to the old account; owners are told by app, SMS and e-mail.
+- **Staff are invited, not added:** they must accept. The answer never reveals whether a number has an account.
+- **Payments:** a guest never gets another guest's payment page, and one visitor can hold only one community request at a time.
+- **SMS:** links that are not ChooLink's own are removed from SMS text. Invisible and control characters are stripped from text fields.
 
 **New-order alerts to vendors.** Every new paid order goes to all store members in the app and as a high-priority push (data includes `sound: "new-order"`). About 2 minutes before an order would time out, a second "still waiting" push goes out once (`VENDOR_ORDER_REMINDER`, sent by the `acceptance-timeout` job). SMS for new orders is sent only when all three allow it: the platform setting `notifications.vendor_new_order_sms`, the store owner (`PATCH /vendor/notification-settings` `{ newOrderSms }`, on by default), and administrators (`PATCH /admin/vendors/{id}/order-sms` `{ blocked, reason }`; the owner is told).
 

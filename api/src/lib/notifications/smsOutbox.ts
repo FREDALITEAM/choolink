@@ -18,6 +18,22 @@ export interface QueueSmsInput {
  * contacted later by the dispatcher (right after commit, and by the cron job as a safety net). SMS is always on for ChooLink.
  * Numbers that are not valid Ghana numbers are ignored (there is nothing to send to). Returns true when a row was queued.
  */
+/** Anything that looks like a web address or domain. */
+const LINKISH = /\b(?:https?:\/\/|www\.)[^\s"'<>]+|\b[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)*\.(?:com|net|org|gh|io|ly|co|me|info|xyz|app|link|site|online|top|biz|shop|club|live|click|vip|cc|tk|ml|ga|cf|gq|ru|cn|in|ng)(?:\/[^\s"'<>]*)?\b/gi;
+
+/**
+ * SMS go out under ChooLink's sender ID and some include text people typed (names, thank-you messages, reasons, landmarks). Links in
+ * that text could be used for phishing, so every web address that is not ChooLink's own site is replaced. Our own links stay intact.
+ */
+export function neutralizeForeignLinks(body: string): string {
+  let own: string | null = null;
+  try { own = new URL(env.frontendUrl).host.toLowerCase(); } catch { own = null; }
+  return body.replace(LINKISH, (match) => {
+    const host = match.replace(/^https?:\/\//i, "").split(/[/?#]/)[0].toLowerCase();
+    return own && (host === own || host.endsWith(`.${own}`)) ? match : "[link removed]";
+  });
+}
+
 export async function queueSms(m: EntityManager, input: QueueSmsInput): Promise<boolean> {
   const p = parseGhanaPhone(input.to);
   if (!p.ok) return false;
@@ -28,6 +44,6 @@ export async function queueSms(m: EntityManager, input: QueueSmsInput): Promise<
   const rows = (await m.query(
     `INSERT INTO sms_messages (to_phone, body, kind, event_type, user_id, order_id, max_attempts, dedupe_key)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (dedupe_key) DO NOTHING RETURNING id`,
-    [p.e164, input.body.slice(0, 918), kind, input.eventType, input.userId ?? null, input.orderId ?? null, maxAttempts, input.dedupeKey ?? null])) as { id: string }[];
+    [p.e164, (kind === "OTP" ? input.body : neutralizeForeignLinks(input.body)).slice(0, 918), kind, input.eventType, input.userId ?? null, input.orderId ?? null, maxAttempts, input.dedupeKey ?? null])) as { id: string }[];
   return rows.length > 0;
 }

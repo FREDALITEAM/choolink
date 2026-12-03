@@ -6,7 +6,7 @@ import { ImageStorageAdapter, StoredObject } from "./imageStorage.types";
 const UPLOAD_ROOT = path.join(process.cwd(), "public", "uploads");
 const PUBLIC_BASE_URL = "/uploads";
 const CONTENT_TYPES: Record<string, string> = {
-  ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif", ".pdf": "application/pdf",
+  ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif",
 };
 
 /** Development-only adapter. Resolves a stored path and refuses anything outside the uploads folder. */

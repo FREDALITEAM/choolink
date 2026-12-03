@@ -127,6 +127,22 @@ export const AuthController = {
     return respond.ok(await AuthService.verifyActivation(token));
   },
 
+  /** The link from the "confirm your e-mail" message. */
+  async verifyEmail(ctx: PublicContext) {
+    ctx.limit(RateRules.TOKEN_REDEEM, ctx.meta.ip);
+    const v = new Validator(await ctx.body());
+    const token = v.string("token", { required: true, max: 200 });
+    v.done();
+    return respond.ok(await AuthService.verifyEmail(token!), "E-mail confirmed");
+  },
+
+  /** Signed-in: send the confirmation link again. */
+  async resendEmailVerification(ctx: AuthedContext) {
+    ctx.limit(RateRules.OTP_SEND_PHONE);
+    const r = await AuthService.sendEmailVerification(ctx.actor.userId);
+    return respond.ok(r, r.sent ? `We sent a link to ${r.email}.` : r.email ? "Your e-mail is already confirmed." : "Add an e-mail address first.");
+  },
+
   async activate(ctx: PublicContext) {
     ctx.limit(RateRules.TOKEN_REDEEM, ctx.meta.ip);
     const v = new Validator(await ctx.body());

@@ -6,27 +6,40 @@ import { Card } from "@/components/ui/Card";
 import { FormAlert } from "@/components/ui/FormAlert";
 import { FormField } from "@/components/ui/FormField";
 import { OtpInput } from "@/components/ui/OtpInput";
+import { PasswordInput } from "@/components/ui/PasswordInput";
 import { PhoneInput } from "@/components/ui/PhoneInput";
 import { useMe } from "@/features/auth/hooks";
 import { ApiError, errorMessage } from "@/lib/api/errors";
 import { formatPhone, parseGhanaPhone, phoneProblemMessage } from "@/lib/format/phone";
-import { useCooldown } from "@/lib/hooks/useCooldown";
+import { formatWait, useCooldown } from "@/lib/hooks/useCooldown";
 import { BackLink } from "./BackLink";
 import { useConfirmPhoneChange, useRequestPhoneChange } from "./hooks";
 
-/** Change the account's phone number: a code goes to the NEW number, and the change happens only once it is entered. */
+/**
+ * Change the account's phone number. The current password is required (the phone is how the account is recovered); a code goes
+ * to the NEW number, and the change happens only once it is entered. The API then signs out other devices and tells the old number.
+ */
 export function PhoneChangeView() {
   const me = useMe();
   const request = useRequestPhoneChange();
   const confirm = useConfirmPhoneChange();
   const { remaining, start } = useCooldown();
   const [phone, setPhone] = useState("");
+  const [password, setPassword] = useState("");
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [changed, setChanged] = useState(false);
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   async function send(target: string) {
     setError(null);
+    setPasswordError(null);
+    setChanged(false);
+    if (!password) {
+      setPasswordError("Enter your current password.");
+      return;
+    }
     const parsed = parseGhanaPhone(target);
     if (!parsed.ok) {
       setError(phoneProblemMessage(parsed.problem));
@@ -37,14 +50,17 @@ export function PhoneChangeView() {
       return;
     }
     try {
-      const result = await request.mutateAsync(parsed.e164);
+      const result = await request.mutateAsync({ phone: parsed.e164, currentPassword: password });
       setSentTo(parsed.e164);
       setCode("");
       start(result.resendAfterSeconds);
     } catch (failure) {
       if (failure instanceof ApiError && failure.retryAfterSeconds)
         start(failure.retryAfterSeconds);
-      setError(errorMessage(failure));
+      const passwordField =
+        failure instanceof ApiError && failure.details.find((d) => d.field === "currentPassword");
+      if (passwordField) setPasswordError(passwordField.message);
+      else setError(errorMessage(failure));
     }
   }
 
@@ -55,7 +71,9 @@ export function PhoneChangeView() {
       await confirm.mutateAsync(value);
       setSentTo(null);
       setPhone("");
+      setPassword("");
       setCode("");
+      setChanged(true);
     } catch (failure) {
       setError(errorMessage(failure));
       setCode("");
@@ -76,6 +94,13 @@ export function PhoneChangeView() {
           </strong>
         </p>
 
+        {changed ? (
+          <FormAlert tone="success">
+            Your number was changed. Your other devices were signed out. We sent a notice to your
+            old number.
+          </FormAlert>
+        ) : null}
+
         {sentTo === null ? (
           <form
             method="post"
@@ -95,6 +120,21 @@ export function PhoneChangeView() {
                 <PhoneInput {...control} value={phone} onChange={(e) => setPhone(e.target.value)} />
               )}
             </FormField>
+            <FormField
+              label="Current password"
+              help="Your phone number is how you sign in and recover your account, so we check it is you."
+              error={passwordError ?? undefined}
+            >
+              {(control) => (
+                <PasswordInput
+                  {...control}
+                  autoComplete="current-password"
+                  maxLength={200}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+              )}
+            </FormField>
             <Button
               type="submit"
               className="w-fit"
@@ -106,7 +146,7 @@ export function PhoneChangeView() {
             </Button>
             {remaining > 0 ? (
               <p className="text-[13px] text-ink-muted">
-                You can ask again in {remaining} seconds.
+                You can ask again in {formatWait(remaining)}.
               </p>
             ) : null}
           </form>
@@ -150,12 +190,13 @@ export function PhoneChangeView() {
                 loading={request.isPending}
                 loadingLabel="Sending…"
               >
-                {remaining > 0 ? `Send again in ${remaining}s` : "Send a new code"}
+                {remaining > 0 ? `Send again in ${formatWait(remaining)}` : "Send a new code"}
               </Button>
               <Button
                 variant="ghost"
                 onClick={() => {
                   setSentTo(null);
+                  setPassword("");
                   setError(null);
                 }}
               >

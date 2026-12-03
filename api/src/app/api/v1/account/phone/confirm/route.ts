@@ -2,5 +2,5 @@
 import { authedRoute } from "@/middleware/routes";
 import { AccountController } from "@/modules/account/account.controller";
 
-/** Confirm the new phone number */
+/** Confirm the new phone number (old number is told by SMS; other devices signed out) */
 export const POST = authedRoute({}, (ctx) => AccountController.confirmPhoneChange(ctx));

@@ -18,6 +18,9 @@ import { PaystackApiError, PaystackClient, createSubaccount, listBanks, updateSu
 import { adminIdsWith, dispatchAfterCommit, notify } from "@/lib/notifications/notify";
 import { NotificationType } from "@/lib/notifications/types";
 import { Permission } from "@/lib/auth/permissions";
+import { verifyPassword } from "@/lib/security/crypto";
+import { maskPhone } from "@/modules/auth/auth.service";
+import { EmailService } from "@/lib/email/email.service";
 import { storeState, type HourRange } from "@/utils/helpers/storeHours";
 import { slugify, slugWithSuffix } from "@/utils/helpers/slug";
 
@@ -28,6 +31,8 @@ export interface VendorRow {
   owner_full_name: string; ghana_card_last4: string | null; business_registration_number: string | null;
   payout_method: string | null; payout_bank_code: string | null; payout_bank_name: string | null; payout_account_enc: string | null; payout_account_last4: string | null;
   payout_account_name: string | null; paystack_subaccount_code: string | null; payout_status: string; payout_error: string | null;
+  pending_payout_method: string | null; pending_payout_bank_name: string | null; pending_payout_account_last4: string | null; pending_payout_account_name: string | null;
+  pending_payout_requested_at: Date | null;
   commission_rate_bps_override: number | null; manual_status: string; accepting_orders: boolean; pickup_enabled: boolean; delivery_enabled: boolean;
   pickup_instructions: string | null; avg_prep_minutes: number; refund_policy_version: number | null; refund_policy_accepted_at: Date | null;
   debt_since: Date | null; debt_hold_at: Date | null; debt_hold_reason: string | null;
@@ -66,6 +71,9 @@ export function privateVendorDto(v: VendorRow, hours: HourRange[], zones: ZoneRo
     payout: {
       method: v.payout_method, bankCode: v.payout_bank_code, bankName: v.payout_bank_name, accountLast4: v.payout_account_last4, accountName: v.payout_account_name,
       status: v.payout_status, error: v.payout_error, ready: v.payout_status === "ACTIVE",
+      // A new account waiting for ChooLink's review; payouts keep going to the account above until it is approved.
+      pendingChange: v.pending_payout_requested_at ? { method: v.pending_payout_method, bankName: v.pending_payout_bank_name, accountLast4: v.pending_payout_account_last4,
+        accountName: v.pending_payout_account_name, requestedAt: v.pending_payout_requested_at } : null,
     },
     deliveryZones: zones.map(zoneDto),
     createdAt: v.created_at, updatedAt: v.updated_at,
@@ -234,7 +242,14 @@ export const VendorService = {
       }
       await m.query(`UPDATE vendors SET ${sets.join(", ")} WHERE id = $1`, args);
       await writeAuditLog({ actorUserId: actor.userId, vendorId: before.id, category: AuditCategory.VENDOR, action: AuditAction.VENDOR_UPDATED, entityType: "vendors", entityId: before.id, newValues: { ...input }, meta }, m);
+      // A verified store renaming itself could pose as another store: administrators are told, with the old and new name.
+      if (before.status === "VERIFIED" && input.name !== undefined && input.name !== null && input.name.trim().toLowerCase() !== before.name.trim().toLowerCase()) {
+        await notify(m, { type: NotificationType.ADMIN_ALERT, userIds: await adminIdsWith(m, [Permission.VENDORS_MANAGE]), title: `Store renamed: ${before.name} → ${input.name}`,
+          body: `A verified store changed its name from "${before.name}" to "${input.name}". Check it is not posing as another business.`, url: `/admin/vendors/${before.id}`,
+          dedupeKey: `vendor-rename:${before.id}:${Date.now()}`, data: { vendorId: before.id, needsAttention: true } });
+      }
     });
+    dispatchAfterCommit();
     return this.getMine(actor.vendor.vendorId);
   },
 
@@ -346,43 +361,190 @@ export const VendorService = {
     return data;
   },
 
-  /** Saves new payout details. For a verified vendor the Paystack subaccount is created or updated straight away. */
-  async setPayout(actor: VendorActor, input: PayoutInput, meta: RequestMeta) {
+  /**
+   * Saves payout details. Requires the owner's current password.
+   *  - No payout account yet (applying, or never activated): saved and, for a verified vendor, activated with Paystack straight away.
+   *  - Changing a LIVE payout account: saved as a pending change for an administrator to approve. Payouts keep going to the old account
+   *    meanwhile, every owner is told (in-app, SMS, e-mail) and administrators are alerted, so a stolen session cannot redirect money.
+   */
+  async setPayout(actor: VendorActor, input: PayoutInput, currentPassword: string, meta: RequestMeta) {
     requireCrypto();
     const db = await getDataSource();
+    const pw = rowsOf<{ password_hash: string | null }>(await db.query(`SELECT password_hash FROM users WHERE id = $1`, [actor.userId]))[0];
+    if (!pw?.password_hash || !(await verifyPassword(currentPassword, pw.password_hash))) {
+      throw Errors.validation([{ field: "currentPassword", message: "Your current password is incorrect" }]);
+    }
+    let pending = false;
     await db.transaction(async (m) => {
-      await storePayout(m, actor.vendor.vendorId, input);
-      await writeAuditLog({ actorUserId: actor.userId, vendorId: actor.vendor.vendorId, category: AuditCategory.VENDOR, action: AuditAction.VENDOR_PAYOUT_CHANGED, entityType: "vendors", entityId: actor.vendor.vendorId,
-        newValues: { method: input.method, bankCode: input.bankCode, accountLast4: input.accountNumber.slice(-4) }, meta }, m);
+      const v = await loadVendor(m, actor.vendor.vendorId, true);
+      pending = !!v.paystack_subaccount_code && v.payout_status === "ACTIVE";
+      const changes = { method: input.method, bankCode: input.bankCode, accountLast4: input.accountNumber.slice(-4) };
+      if (!pending) {
+        await storePayout(m, v.id, input);
+        await writeAuditLog({ actorUserId: actor.userId, vendorId: v.id, category: AuditCategory.VENDOR, action: AuditAction.VENDOR_PAYOUT_CHANGED, entityType: "vendors", entityId: v.id, newValues: changes, meta }, m);
+        return;
+      }
+      await m.query(
+        `UPDATE vendors SET pending_payout_method = $2, pending_payout_bank_code = $3, pending_payout_bank_name = $4, pending_payout_account_enc = $5,
+                pending_payout_account_last4 = $6, pending_payout_account_name = $7, pending_payout_requested_at = now(), pending_payout_requested_by = $8 WHERE id = $1`,
+        [v.id, input.method, input.bankCode, input.bankName, encryptField(input.accountNumber), input.accountNumber.slice(-4), input.accountName, actor.userId]);
+      await writeAuditLog({ actorUserId: actor.userId, vendorId: v.id, category: AuditCategory.VENDOR, action: AuditAction.VENDOR_PAYOUT_CHANGE_REQUESTED, entityType: "vendors", entityId: v.id,
+        summary: `New payout account ending ${changes.accountLast4} submitted for review`, newValues: changes, meta }, m);
+      const owners = rowsOf<{ user_id: string; phone: string | null }>(await m.query(
+        `SELECT u.id AS user_id, u.phone FROM vendor_members vm JOIN users u ON u.id = vm.user_id WHERE vm.vendor_id = $1 AND vm.role = 'OWNER'`, [v.id]));
+      const text = `A new payout account (${input.bankName}, ending ${changes.accountLast4}) was submitted for ${v.name}. ChooLink will check it before any money goes there; until then payouts go to the current account. If this was not you, contact ChooLink support now.`;
+      await notify(m, { type: NotificationType.VENDOR_PAYOUT_UPDATE, userIds: owners.map((o) => o.user_id), vendorId: v.id, title: "Payout account change submitted", body: text,
+        url: "/vendor/settings/payout", dedupeKey: `payout-change:${v.id}:${Date.now()}`, push: { urgency: "high" },
+        sms: { to: owners.map((o) => o.phone).filter((x): x is string => !!x), body: `ChooLink: a new payout account ending ${changes.accountLast4} was submitted for ${v.name}. Not you? Contact ChooLink support now.` } });
+      await notify(m, { type: NotificationType.ADMIN_ALERT, userIds: await adminIdsWith(m, [Permission.VENDORS_MANAGE]), title: `${v.name}: payout account change to review`,
+        body: `New account ${input.bankName} ending ${changes.accountLast4} (${input.accountName}). Confirm with the owner by phone before approving.`, url: `/admin/vendors/${v.id}`,
+        dedupeKey: `payout-change-admin:${v.id}:${Date.now()}`, data: { vendorId: v.id, needsAttention: true }, push: { urgency: "high" } });
     });
-    if (actor.vendor.status === "VERIFIED") await PayoutService.activate(actor.vendor.vendorId, actor.userId, meta);
+    dispatchAfterCommit();
+    if (pending) {
+      void PayoutService.emailPayoutChange(actor.vendor.vendorId, input.bankName, input.accountNumber.slice(-4));
+    } else if (actor.vendor.status === "VERIFIED") {
+      await PayoutService.activate(actor.vendor.vendorId, actor.userId, meta);
+    }
     return this.getMine(actor.vendor.vendorId);
   },
 
+  /** Owner withdraws a payout change that is still waiting for review. */
+  async cancelPendingPayout(actor: VendorActor, meta: RequestMeta) {
+    const db = await getDataSource();
+    const r = rowsOf<{ id: string }>(await db.query(`UPDATE vendors SET ${CLEAR_PENDING_PAYOUT} WHERE id = $1 AND pending_payout_requested_at IS NOT NULL RETURNING id`, [actor.vendor.vendorId]));
+    if (!r.length) throw Errors.invalidState("There is no payout change waiting for review");
+    await writeAuditLog({ actorUserId: actor.userId, vendorId: actor.vendor.vendorId, category: AuditCategory.VENDOR, action: AuditAction.VENDOR_PAYOUT_CHANGE_DECIDED, entityType: "vendors",
+      entityId: actor.vendor.vendorId, summary: "Payout change withdrawn by the owner", meta });
+    return this.getMine(actor.vendor.vendorId);
+  },
+
+  /** Administrator approves (the new account goes live with Paystack) or rejects a pending payout change. Owners are told either way. */
+  async decidePendingPayout(adminUserId: string, vendorId: string, approve: boolean, note: string | null, meta: RequestMeta) {
+    const db = await getDataSource();
+    const v = await db.transaction(async (m) => {
+      const row = rowsOf<{ id: string; name: string; pending_payout_method: string; pending_payout_bank_code: string; pending_payout_bank_name: string; pending_payout_account_enc: string;
+        pending_payout_account_last4: string; pending_payout_account_name: string }>(await m.query(
+        `SELECT id, name, pending_payout_method, pending_payout_bank_code, pending_payout_bank_name, pending_payout_account_enc, pending_payout_account_last4, pending_payout_account_name
+           FROM vendors WHERE id = $1 AND pending_payout_requested_at IS NOT NULL FOR UPDATE`, [vendorId]))[0];
+      if (!row) throw Errors.invalidState("There is no payout change waiting for review");
+      if (approve) {
+        await m.query(
+          `UPDATE vendors SET payout_method = pending_payout_method, payout_bank_code = pending_payout_bank_code, payout_bank_name = pending_payout_bank_name,
+                  payout_account_enc = pending_payout_account_enc, payout_account_last4 = pending_payout_account_last4, payout_account_name = pending_payout_account_name,
+                  payout_error = NULL, ${CLEAR_PENDING_PAYOUT} WHERE id = $1`, [vendorId]);
+      } else {
+        await m.query(`UPDATE vendors SET ${CLEAR_PENDING_PAYOUT} WHERE id = $1`, [vendorId]);
+      }
+      await writeAuditLog({ actorUserId: adminUserId, vendorId, category: AuditCategory.VENDOR, action: AuditAction.VENDOR_PAYOUT_CHANGE_DECIDED, entityType: "vendors", entityId: vendorId,
+        summary: `Payout change to account ending ${row.pending_payout_account_last4} ${approve ? "approved" : "rejected"}${note ? `: ${note}` : ""}`, meta }, m);
+      const owners = (await m.query(`SELECT user_id FROM vendor_members WHERE vendor_id = $1 AND role = 'OWNER'`, [vendorId])) as { user_id: string }[];
+      await notify(m, { type: NotificationType.VENDOR_PAYOUT_UPDATE, userIds: owners.map((o) => o.user_id), vendorId,
+        title: approve ? "New payout account approved" : "Payout account change not approved",
+        body: approve ? `Payouts for ${row.name} now go to ${row.pending_payout_bank_name}, ending ${row.pending_payout_account_last4}.`
+          : `ChooLink did not approve the new payout account ending ${row.pending_payout_account_last4}${note ? `: ${note}` : ""}. Payouts still go to your current account.`,
+        url: "/vendor/settings/payout", dedupeKey: `payout-decided:${vendorId}:${Date.now()}` });
+      return row;
+    });
+    dispatchAfterCommit();
+    if (approve) await PayoutService.activate(vendorId, adminUserId, meta);
+    return { vendorId: v.id, approved: approve };
+  },
+
+  /** Members, plus invitations still waiting for an answer (only a masked phone: no name until the person accepts). */
   async listStaff(actor: VendorActor) {
     const db = await getDataSource();
     const rows = (await db.query(
       `SELECT vm.id, vm.role, vm.created_at, u.id AS user_id, u.first_name, u.last_name, u.phone FROM vendor_members vm JOIN users u ON u.id = vm.user_id
         WHERE vm.vendor_id = $1 ORDER BY vm.role, vm.created_at`, [actor.vendor.vendorId])) as { id: string; role: string; created_at: Date; user_id: string; first_name: string; last_name: string; phone: string | null }[];
-    return rows.map((r) => ({ id: r.id, userId: r.user_id, name: `${r.first_name} ${r.last_name}`, phone: r.phone, role: r.role, addedAt: r.created_at }));
+    const invites = rowsOf<{ id: string; phone: string; created_at: Date; expires_at: Date }>(await db.query(
+      `SELECT id, phone, created_at, expires_at FROM vendor_staff_invites WHERE vendor_id = $1 AND status = 'PENDING' AND expires_at > now() ORDER BY created_at DESC`, [actor.vendor.vendorId]));
+    return {
+      members: rows.map((r) => ({ id: r.id, userId: r.user_id, name: `${r.first_name} ${r.last_name}`, phone: r.phone, role: r.role, addedAt: r.created_at })),
+      invites: invites.map((i) => ({ id: i.id, phone: maskPhone(i.phone), invitedAt: i.created_at, expiresAt: i.expires_at })),
+    };
   },
 
-  /** Adds an existing ChooLink account (found by phone number) as STAFF: they can handle orders and availability. */
+  /**
+   * Invites someone (by phone) to join as STAFF. Nobody is added without saying yes, and the answer is the same whether or not the
+   * number has a ChooLink account, so this cannot be used to find out who owns a number. An existing account is told in the app and by
+   * SMS; someone without an account sees the invitation after signing up with that number. Invitations expire after 7 days.
+   */
   async addStaff(actor: VendorActor, phone: string, meta: RequestMeta) {
     const db = await getDataSource();
     await db.transaction(async (m) => {
-      const u = rowsOf<{ id: string; first_name: string }>(await m.query(`SELECT id, first_name FROM users WHERE phone = $1 AND status = 'ACTIVE' AND deleted_at IS NULL`, [phone]))[0];
-      if (!u) throw Errors.notFound("ChooLink account with this phone number");
-      const n = rowsOf<{ n: number }>(await m.query(`SELECT count(*)::int AS n FROM vendor_members WHERE vendor_id = $1`, [actor.vendor.vendorId]))[0].n;
-      if (n >= 20) throw Errors.invalidState("A vendor can have at most 20 people");
-      const r = rowsOf<{ id: string }>(await m.query(`INSERT INTO vendor_members (vendor_id, user_id, role, added_by_user_id) VALUES ($1,$2,'STAFF',$3) ON CONFLICT (vendor_id, user_id) DO NOTHING RETURNING id`, [actor.vendor.vendorId, u.id, actor.userId]));
-      if (!r.length) throw Errors.exists("Staff member", "This person is already part of the vendor");
-      await writeAuditLog({ actorUserId: actor.userId, vendorId: actor.vendor.vendorId, category: AuditCategory.VENDOR, action: AuditAction.VENDOR_STAFF_ADDED, entityType: "users", entityId: u.id, meta }, m);
-      await notify(m, { type: NotificationType.VENDOR_APPLICATION_UPDATE, userIds: [u.id], vendorId: actor.vendor.vendorId, title: `You were added to ${actor.vendor.name}`,
-        body: `${actor.firstName} added you as staff. You can now see and handle its orders.`, url: "/vendor", dedupeKey: `staff-added:${r[0].id}` });
+      await m.query(`SELECT pg_advisory_xact_lock(hashtext('staff:' || $1))`, [actor.vendor.vendorId]);
+      const n = rowsOf<{ n: number }>(await m.query(
+        `SELECT (SELECT count(*) FROM vendor_members WHERE vendor_id = $1) + (SELECT count(*) FROM vendor_staff_invites WHERE vendor_id = $1 AND status = 'PENDING' AND expires_at > now()) AS n`,
+        [actor.vendor.vendorId]))[0].n;
+      if (Number(n) >= 20) throw Errors.invalidState("A vendor can have at most 20 people, including invitations waiting for an answer");
+      const member = rowsOf<{ id: string }>(await m.query(
+        `SELECT vm.id FROM vendor_members vm JOIN users u ON u.id = vm.user_id WHERE vm.vendor_id = $1 AND u.phone = $2`, [actor.vendor.vendorId, phone]));
+      if (member.length) return; // already part of the store: nothing to do (same answer as a new invitation)
+      await m.query(`UPDATE vendor_staff_invites SET status = 'CANCELLED' WHERE vendor_id = $1 AND phone = $2 AND status = 'PENDING' AND expires_at <= now()`, [actor.vendor.vendorId, phone]);
+      const inv = rowsOf<{ id: string }>(await m.query(
+        `INSERT INTO vendor_staff_invites (vendor_id, phone, invited_by_user_id) VALUES ($1,$2,$3)
+         ON CONFLICT (vendor_id, phone) WHERE status = 'PENDING' DO NOTHING RETURNING id`, [actor.vendor.vendorId, phone, actor.userId]))[0];
+      if (!inv) return; // an invitation is already waiting
+      await writeAuditLog({ actorUserId: actor.userId, vendorId: actor.vendor.vendorId, category: AuditCategory.VENDOR, action: AuditAction.VENDOR_STAFF_INVITED, entityType: "vendor_staff_invites",
+        entityId: inv.id, summary: `Invited ${maskPhone(phone)} as staff`, meta }, m);
+      const u = rowsOf<{ id: string }>(await m.query(`SELECT id FROM users WHERE phone = $1 AND status = 'ACTIVE' AND deleted_at IS NULL`, [phone]))[0];
+      if (u) {
+        await notify(m, { type: NotificationType.VENDOR_APPLICATION_UPDATE, userIds: [u.id], title: `Join ${actor.vendor.name} as staff?`,
+          body: `${actor.firstName} invited you to help run ${actor.vendor.name} on ChooLink (orders and availability). Accept or decline in your account.`,
+          url: "/account/invitations", dedupeKey: `staff-invite:${inv.id}`,
+          sms: { to: [phone], body: `ChooLink: you were invited to join ${actor.vendor.name.slice(0, 40)} as staff. Open the ChooLink app to accept or decline.` } });
+      }
     });
     dispatchAfterCommit();
     return this.listStaff(actor);
+  },
+
+  async cancelInvite(actor: VendorActor, inviteId: string) {
+    const db = await getDataSource();
+    const r = rowsOf<{ id: string }>(await db.query(
+      `UPDATE vendor_staff_invites SET status = 'CANCELLED', responded_at = now() WHERE id = $1 AND vendor_id = $2 AND status = 'PENDING' RETURNING id`, [inviteId, actor.vendor.vendorId]));
+    if (!r.length) throw Errors.notFound("Invitation");
+    return this.listStaff(actor);
+  },
+
+  /** For the invited person: invitations to their own (verified) phone number. */
+  async myInvites(actor: Actor) {
+    if (!actor.phone) return [];
+    const db = await getDataSource();
+    const rows = rowsOf<{ id: string; vendor_name: string; vendor_slug: string; invited_by: string | null; created_at: Date; expires_at: Date }>(await db.query(
+      `SELECT i.id, v.name AS vendor_name, v.slug AS vendor_slug, u.first_name AS invited_by, i.created_at, i.expires_at
+         FROM vendor_staff_invites i JOIN vendors v ON v.id = i.vendor_id LEFT JOIN users u ON u.id = i.invited_by_user_id
+        WHERE i.phone = $1 AND i.status = 'PENDING' AND i.expires_at > now() ORDER BY i.created_at DESC`, [actor.phone]));
+    return rows.map((r) => ({ id: r.id, vendorName: r.vendor_name, vendorSlug: r.vendor_slug, invitedBy: r.invited_by, invitedAt: r.created_at, expiresAt: r.expires_at }));
+  },
+
+  /** The invited person accepts (becomes STAFF) or declines. The store owners are told. */
+  async answerInvite(actor: Actor, inviteId: string, accept: boolean, meta: RequestMeta) {
+    if (!actor.phone) throw Errors.notFound("Invitation");
+    const db = await getDataSource();
+    await db.transaction(async (m) => {
+      const inv = rowsOf<{ id: string; vendor_id: string; vendor_name: string }>(await m.query(
+        `SELECT i.id, i.vendor_id, v.name AS vendor_name FROM vendor_staff_invites i JOIN vendors v ON v.id = i.vendor_id
+          WHERE i.id = $1 AND i.phone = $2 AND i.status = 'PENDING' AND i.expires_at > now() FOR UPDATE OF i`, [inviteId, actor.phone]))[0];
+      if (!inv) throw Errors.notFound("Invitation");
+      if (accept) {
+        const n = rowsOf<{ n: number }>(await m.query(`SELECT count(*)::int AS n FROM vendor_members WHERE vendor_id = $1`, [inv.vendor_id]))[0].n;
+        if (n >= 20) throw Errors.invalidState("This store already has the maximum number of people");
+        await m.query(`INSERT INTO vendor_members (vendor_id, user_id, role, added_by_user_id)
+                       SELECT $1, $2, 'STAFF', invited_by_user_id FROM vendor_staff_invites WHERE id = $3 ON CONFLICT (vendor_id, user_id) DO NOTHING`, [inv.vendor_id, actor.userId, inv.id]);
+      }
+      await m.query(`UPDATE vendor_staff_invites SET status = $2, responded_at = now(), responded_by_user_id = $3 WHERE id = $1`, [inv.id, accept ? "ACCEPTED" : "DECLINED", actor.userId]);
+      await writeAuditLog({ actorUserId: actor.userId, vendorId: inv.vendor_id, category: AuditCategory.VENDOR, action: accept ? AuditAction.VENDOR_STAFF_ADDED : AuditAction.VENDOR_STAFF_INVITE_ANSWERED,
+        entityType: "vendor_staff_invites", entityId: inv.id, summary: accept ? "Staff invitation accepted" : "Staff invitation declined", meta }, m);
+      const owners = (await m.query(`SELECT user_id FROM vendor_members WHERE vendor_id = $1 AND role = 'OWNER'`, [inv.vendor_id])) as { user_id: string }[];
+      await notify(m, { type: NotificationType.VENDOR_SETTINGS_UPDATE, userIds: owners.map((o) => o.user_id), vendorId: inv.vendor_id,
+        title: accept ? `${actor.firstName} joined ${inv.vendor_name}` : "A staff invitation was declined",
+        body: accept ? `${actor.firstName} ${actor.lastName} accepted your invitation and can now handle orders.` : "The person you invited declined.", url: "/vendor/settings/staff",
+        dedupeKey: `staff-answer:${inv.id}` });
+    });
+    dispatchAfterCommit();
+    return { accepted: accept, invites: await this.myInvites(actor) };
   },
 
   async removeStaff(actor: VendorActor, memberId: string, meta: RequestMeta) {
@@ -394,6 +556,9 @@ export const VendorService = {
     });
   },
 };
+
+const CLEAR_PENDING_PAYOUT = `pending_payout_method = NULL, pending_payout_bank_code = NULL, pending_payout_bank_name = NULL, pending_payout_account_enc = NULL,
+  pending_payout_account_last4 = NULL, pending_payout_account_name = NULL, pending_payout_requested_at = NULL, pending_payout_requested_by = NULL`;
 
 async function storePayout(m: EntityManager, vendorId: string, p: PayoutInput) {
   await m.query(
@@ -413,6 +578,20 @@ async function ensureDeliveryStillPossible(m: EntityManager, vendorId: string) {
  * only its commission through `transaction_charge`, so the subaccount's own percentage_charge is 0.
  */
 export const PayoutService = {
+  /** E-mails every owner with a verified address about a submitted payout change (after commit). */
+  async emailPayoutChange(vendorId: string, bankName: string, last4: string) {
+    try {
+      const db = await getDataSource();
+      const rows = rowsOf<{ email: string; first_name: string; name: string }>(await db.query(
+        `SELECT u.email, u.first_name, v.name FROM vendor_members vm JOIN users u ON u.id = vm.user_id JOIN vendors v ON v.id = vm.vendor_id
+          WHERE vm.vendor_id = $1 AND vm.role = 'OWNER' AND u.email IS NOT NULL AND u.email_verified_at IS NOT NULL`, [vendorId]));
+      for (const r of rows) {
+        await EmailService.sendNotice(r.email, { subject: `ChooLink: payout account change for ${r.name}`, title: "A new payout account was submitted",
+          intro: `Hi ${r.first_name}, a new payout account (${bankName}, ending ${last4}) was submitted for ${r.name}. ChooLink checks it before any money goes there; payouts keep going to your current account until then. If this was not you, contact ChooLink support immediately.` });
+      }
+    } catch (e) { console.error("payout change e-mail failed", e instanceof Error ? e.message : e); }
+  },
+
   async activate(vendorId: string, actorUserId: string | null, meta?: RequestMeta): Promise<{ status: string; error: string | null }> {
     const db = await getDataSource();
     const v = await loadVendor(db, vendorId);

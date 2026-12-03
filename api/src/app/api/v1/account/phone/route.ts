@@ -2,5 +2,5 @@
 import { authedRoute } from "@/middleware/routes";
 import { AccountController } from "@/modules/account/account.controller";
 
-/** Start a phone number change (SMS code to the new number) */
+/** Start a phone number change ({ phone, currentPassword }; SMS code to the new number) */
 export const POST = authedRoute({}, (ctx) => AccountController.requestPhoneChange(ctx));

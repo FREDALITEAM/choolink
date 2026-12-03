@@ -13,24 +13,16 @@ export function AlertRuntime() {
   const queryClient = useQueryClient();
   const wakeLock = useRef<WakeLockSentinel | null>(null);
 
+  // A new-order push refetches the board straight away (the order polls refetch by themselves on focus, return to the
+  // tab and reconnect). `cancelRefetch: false` joins a poll already in flight instead of starting a second one.
   useEffect(() => {
-    const refetch = () => {
-      void queryClient.invalidateQueries({ queryKey: vendorKeys.orders(active.id) });
-      void queryClient.invalidateQueries({ queryKey: ["notifications"] });
-    };
     const onMessage = (event: MessageEvent) => {
-      if (event.data?.type === "NEW_ORDER_ALERT") refetch();
+      if (event.data?.type !== "NEW_ORDER_ALERT") return;
+      void queryClient.invalidateQueries({ queryKey: vendorKeys.orders(active.id) }, { cancelRefetch: false });
+      void queryClient.invalidateQueries({ queryKey: ["notifications"] }, { cancelRefetch: false });
     };
     navigator.serviceWorker?.addEventListener("message", onMessage);
-    window.addEventListener("focus", refetch);
-    window.addEventListener("online", refetch);
-    document.addEventListener("visibilitychange", refetch);
-    return () => {
-      navigator.serviceWorker?.removeEventListener("message", onMessage);
-      window.removeEventListener("focus", refetch);
-      window.removeEventListener("online", refetch);
-      document.removeEventListener("visibilitychange", refetch);
-    };
+    return () => navigator.serviceWorker?.removeEventListener("message", onMessage);
   }, [active.id, queryClient]);
 
   useEffect(() => {

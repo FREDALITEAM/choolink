@@ -2,8 +2,8 @@
 import { vendorRoute } from "@/middleware/routes";
 import { VendorController } from "@/modules/vendor/vendor.controller";
 
-/** Staff members */
+/** Staff members and invitations waiting for an answer */
 export const GET = vendorRoute({ ownerOnly: true }, (ctx) => VendorController.listStaff(ctx));
 
-/** Add a staff member by phone */
+/** Invite someone as staff by phone (they must accept; same answer whether or not the number has an account) */
 export const POST = vendorRoute({ ownerOnly: true }, (ctx) => VendorController.addStaff(ctx));

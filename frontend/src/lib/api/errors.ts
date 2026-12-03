@@ -132,7 +132,7 @@ const BY_CODE: Record<string, string> = {
 };
 
 export function tooManyAttemptsMessage(seconds?: number): string {
-  if (!seconds || seconds < 1) return "Too many attempts. Please try again shortly.";
+  if (!seconds || seconds < 1) return "Too many attempts. Please wait a moment and try again.";
   if (seconds >= 120) return `Too many attempts. Try again in ${Math.ceil(seconds / 60)} minutes.`;
   const s = Math.ceil(seconds);
   return `Too many attempts. Try again in ${s} ${s === 1 ? "second" : "seconds"}.`;
@@ -147,7 +147,10 @@ export function friendlyMessage(input: {
   retryAfterSeconds?: number;
 }): string {
   const server = input.message?.trim();
-  if (input.status === 429) return server || tooManyAttemptsMessage(input.retryAfterSeconds);
+  // The generic rate limit gets our wording with the wait; specific 429s (code limits, a payment open elsewhere) explain themselves.
+  if (input.status === 429) {
+    return input.key === "rate_limited" || !server ? tooManyAttemptsMessage(input.retryAfterSeconds) : server;
+  }
   if (input.status >= 400 && input.status < 500 && server) return server;
   if (input.status >= 500) return BY_KEY[input.key] ?? BY_CODE[input.code] ?? GENERIC;
   return BY_KEY[input.key] ?? BY_CODE[input.code] ?? (server || GENERIC);

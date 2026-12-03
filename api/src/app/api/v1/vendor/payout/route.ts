@@ -2,5 +2,5 @@
 import { vendorRoute } from "@/middleware/routes";
 import { VendorController } from "@/modules/vendor/vendor.controller";
 
-/** Set the payout account (creates/updates the Paystack subaccount) */
+/** Set the payout account (+ currentPassword). First account: live at once; changing a live one: waits for ChooLink's review */
 export const PUT = vendorRoute({ ownerOnly: true }, (ctx) => VendorController.setPayout(ctx));

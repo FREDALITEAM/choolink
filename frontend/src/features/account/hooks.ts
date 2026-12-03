@@ -3,14 +3,17 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, sessionApi } from "@/lib/api/client";
 import type { AddressDto, DeviceSessionDto } from "@/lib/api/types/account";
+import type { MyStaffInviteDto } from "@/lib/api/types/vendor";
 import type { MeDto } from "@/lib/api/types/auth";
 import type { CodeSentDto } from "@/lib/api/types/config";
+import { clearUserData } from "@/lib/auth/user-data";
 import { toast } from "@/lib/toast";
 import { authKeys } from "@/features/auth/keys";
 
 export const accountKeys = {
   addresses: () => ["account", "addresses"] as const,
   sessions: () => ["account", "sessions"] as const,
+  staffInvites: () => ["account", "staff-invites"] as const,
 };
 
 export const MAX_ADDRESSES = 10;
@@ -90,10 +93,14 @@ export function useRemoveAvatar() {
   return { mutate: mutation.mutate, isPending: mutation.isPending };
 }
 
+const PHONE_CHANGED_MESSAGE =
+  "Phone number changed. Your other devices were signed out. We sent a notice to your old number.";
+
+/** Step 1: the current password proves it is the owner; the code then goes to the NEW number. */
 export function useRequestPhoneChange() {
   const mutation = useMutation({
-    mutationFn: async (phone: string) =>
-      (await api.post<CodeSentDto>("account/phone", { body: { phone } })).data,
+    mutationFn: async (input: { phone: string; currentPassword: string }) =>
+      (await api.post<CodeSentDto>("account/phone", { body: input })).data,
   });
   return { mutateAsync: mutation.mutateAsync, isPending: mutation.isPending };
 }
@@ -105,7 +112,7 @@ export function useConfirmPhoneChange() {
       (await api.post<MeDto>("account/phone/confirm", { body: { code } })).data,
     onSuccess: (me) => {
       queryClient.setQueryData(authKeys.me(), me);
-      toast.success("Phone number changed.");
+      toast.success(PHONE_CHANGED_MESSAGE);
     },
   });
   return { mutateAsync: mutation.mutateAsync, isPending: mutation.isPending };
@@ -154,6 +161,7 @@ export function useLogoutEverywhere() {
       await sessionApi.post<void>("logout").catch(() => undefined);
     },
     onSuccess: () => {
+      clearUserData();
       queryClient.clear();
       queryClient.setQueryData(authKeys.me(), null);
       toast.success("You're signed out on every device.");
@@ -161,4 +169,35 @@ export function useLogoutEverywhere() {
     onError: (error) => toast.error(error),
   });
   return { mutate: mutation.mutate, isPending: mutation.isPending };
+}
+
+/** Invitations to join a store as staff, for the signed-in person's own phone number. */
+export function useMyStaffInvites(enabled = true) {
+  return useQuery({
+    queryKey: accountKeys.staffInvites(),
+    enabled,
+    queryFn: async ({ signal }) =>
+      (await api.get<MyStaffInviteDto[]>("account/staff-invites", { signal })).data,
+  });
+}
+
+/** Accept (become staff) or decline. Accepting adds a vendor workspace, so the profile is reloaded. */
+export function useAnswerStaffInvite() {
+  const queryClient = useQueryClient();
+  const mutation = useMutation({
+    mutationFn: async ({ id, accept }: { id: string; accept: boolean }) =>
+      await api.post<{ accepted: boolean; invites: MyStaffInviteDto[] }>(
+        `account/staff-invites/${id}/${accept ? "accept" : "decline"}`,
+      ),
+    onSuccess: async ({ data, message }) => {
+      queryClient.setQueryData(accountKeys.staffInvites(), data.invites);
+      if (data.accepted) await queryClient.invalidateQueries({ queryKey: authKeys.me() });
+      toast.success(message || (data.accepted ? "You joined the store." : "Invitation declined."));
+    },
+    onError: (error) => {
+      toast.error(error);
+      void queryClient.invalidateQueries({ queryKey: accountKeys.staffInvites() });
+    },
+  });
+  return { mutate: mutation.mutate, isPending: mutation.isPending, variables: mutation.variables };
 }

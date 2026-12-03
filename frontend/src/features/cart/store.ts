@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import type { Fulfilment } from "@/lib/api/types/order";
+import { USER_DATA_CLEARED_EVENT } from "@/lib/auth/user-data";
 
 export type CartExtra = { extraId: string; name: string; priceGhs: string; quantity: number };
 
@@ -191,6 +192,14 @@ export type CartStore = ReturnType<typeof createCartStore>;
 
 export const useCartStore = createCartStore("cl_cart_v1", () => localStorage);
 export const useBuyNowStore = createCartStore("cl_buy_now_v1", () => sessionStorage);
+
+// A cart belongs to the person who built it: empty both on sign-out or when the session ends (see clearUserData()).
+if (typeof window !== "undefined") {
+  window.addEventListener(USER_DATA_CLEARED_EVENT, () => {
+    useCartStore.getState().clear();
+    useBuyNowStore.getState().clear();
+  });
+}
 
 /** Number of plates in the cart (sum of line quantities). */
 export const cartCount = (lines: readonly CartLine[]) =>

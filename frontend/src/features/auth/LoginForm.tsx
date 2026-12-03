@@ -121,7 +121,11 @@ export function LoginForm() {
 
           <form method="post" onSubmit={onSubmit} noValidate className="flex flex-col gap-5">
             {formError ? <FormAlert>{formError}</FormAlert> : null}
-            <FormField label="Phone number or email" error={errors.identifier?.message}>
+            <FormField
+              label="Phone number or email"
+              help="Signing in with e-mail works after you confirm it. You can always use your phone number."
+              error={errors.identifier?.message}
+            >
               {(control) => (
                 <Input
                   {...control}

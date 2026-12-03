@@ -6,7 +6,14 @@ import type { ReactNode } from "react";
 import { DropdownMenu as RadixMenu } from "radix-ui";
 import { cn } from "@/lib/utils";
 
-type ItemBase = { label: string; icon?: ReactNode; destructive?: boolean; disabled?: boolean };
+type ItemBase = {
+  label: string;
+  icon?: ReactNode;
+  destructive?: boolean;
+  disabled?: boolean;
+  /** A count shown after the label (e.g. invitations waiting); hidden when 0. */
+  badge?: number;
+};
 
 export type MenuItem =
   | ({ type?: "item"; onSelect: () => void; href?: undefined } & ItemBase)
@@ -70,7 +77,15 @@ export function DropdownMenu({ trigger, items, align = "end" }: Props) {
                     {item.icon}
                   </span>
                 ) : null}
-                {item.label}
+                <span className="flex-1">{item.label}</span>
+                {item.badge ? (
+                  <span
+                    aria-label={`${item.badge} waiting`}
+                    className="grid min-w-6 place-items-center rounded-full bg-gold px-1.5 text-[12px] leading-6 font-bold text-navy tabular-nums"
+                  >
+                    {item.badge}
+                  </span>
+                ) : null}
               </>
             );
             const className = cn(

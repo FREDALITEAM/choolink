@@ -24,6 +24,8 @@ Vendor endpoints accept `X-Vendor-Id` when the user belongs to several vendors. 
 | POST | `/auth/activation` | none | Activate an administrator account and set its password |
 | POST | `/auth/logout` | signed in | Sign out this device |
 | POST | `/auth/logout-all` | signed in | Sign out every device |
+| POST | `/auth/verify-email` | none | Confirm an e-mail address with the link token ({ token }) |
+| POST | `/auth/verify-email/resend` | signed in | Send the e-mail confirmation link again |
 | GET | `/auth/me` | signed in | Current user, roles, permissions and vendor memberships |
 | GET | `/auth/sessions` | signed in | Signed-in devices |
 | DELETE | `/auth/sessions/{id}` | signed in | Sign out one device |
@@ -31,8 +33,11 @@ Vendor endpoints accept `X-Vendor-Id` when the user belongs to several vendors. 
 | PATCH | `/account/profile` | signed in | Update name, email, community display name |
 | POST | `/account/avatar` | signed in | Upload a profile photo (multipart: image). Not for vendor owners: their store logo is their profile picture |
 | DELETE | `/account/avatar` | signed in | Remove the profile photo |
-| POST | `/account/phone` | signed in | Start a phone number change (SMS code to the new number) |
-| POST | `/account/phone/confirm` | signed in | Confirm the new phone number |
+| GET | `/account/staff-invites` | signed in | Invitations to join a store as staff (for my phone number) |
+| POST | `/account/staff-invites/{id}/accept` | signed in | Accept a staff invitation |
+| POST | `/account/staff-invites/{id}/decline` | signed in | Decline a staff invitation |
+| POST | `/account/phone` | signed in | Start a phone number change ({ phone, currentPassword }; SMS code to the new number) |
+| POST | `/account/phone/confirm` | signed in | Confirm the new phone number (old number is told by SMS; other devices signed out) |
 | GET | `/account/addresses` | signed in | Saved delivery addresses |
 | POST | `/account/addresses` | signed in | Save an address |
 | PATCH | `/account/addresses/{id}` | signed in | Edit an address |
@@ -62,9 +67,11 @@ Vendor endpoints accept `X-Vendor-Id` when the user belongs to several vendors. 
 | POST | `/vendor/cover` | vendor member (owner) | Upload the cover photo (multipart: image) |
 | DELETE | `/vendor/cover` | vendor member (owner) | Remove the cover photo |
 | GET | `/payout/banks` | signed in | Banks and Mobile Money providers for payouts (used by the vendor application too) |
-| PUT | `/vendor/payout` | vendor member (owner) | Set the payout account (creates/updates the Paystack subaccount) |
-| GET | `/vendor/staff` | vendor member (owner) | Staff members |
-| POST | `/vendor/staff` | vendor member (owner) | Add a staff member by phone |
+| PUT | `/vendor/payout` | vendor member (owner) | Set the payout account (+ currentPassword). First account: live at once; changing a live one: waits for ChooLink's review |
+| DELETE | `/vendor/payout/pending` | vendor member (owner) | Withdraw a payout change still waiting for review |
+| GET | `/vendor/staff` | vendor member (owner) | Staff members and invitations waiting for an answer |
+| POST | `/vendor/staff` | vendor member (owner) | Invite someone as staff by phone (they must accept; same answer whether or not the number has an account) |
+| DELETE | `/vendor/staff/invites/{id}` | vendor member (owner) | Cancel an invitation |
 | DELETE | `/vendor/staff/{id}` | vendor member (owner) | Remove a staff member |
 | GET | `/vendor/analytics` | vendor member | Sales analytics (?period=today|week|month|last30, or custom with from/to) |
 | GET | `/vendor/analytics/orders.csv` | vendor member (owner) | Orders export (CSV) |
@@ -100,7 +107,7 @@ Vendor endpoints accept `X-Vendor-Id` when the user belongs to several vendors. 
 | GET | `/orders/{id}` | signed in | Order detail (pickup: 2-digit collection code once paid; delivery: the delivery guy's name and phone once sent out) |
 | POST | `/orders/{id}/received` | signed in | Delivery: the buyer confirms the food arrived |
 | POST | `/orders/{id}/pay` | signed in | Start Paystack payment (returns authorizationUrl) |
-| PATCH | `/orders/{id}/items` | signed in | Change meals/quantities/extras of an unpaid order (community request, Pay for Me, or own); refused while someone is paying |
+| PATCH | `/orders/{id}/items` | signed in | Change quantities/extras of the meals already in an unpaid order, or remove one (never add new meals); refused while someone is paying |
 | PATCH | `/orders/{id}/delivery` | signed in | Change delivery details before acceptance |
 | POST | `/orders/{id}/cancel` | signed in | Cancel (or request cancellation after acceptance). An unpaid community request or Pay for Me link is taken down with it |
 | GET | `/payments/{reference}` | none | Payment result for the Paystack return page (verifies); includes payer-safe refunds[] for this payment |
@@ -142,6 +149,7 @@ Vendor endpoints accept `X-Vendor-Id` when the user belongs to several vendors. 
 | POST | `/admin/vendors/{id}/approve` | administrator: VENDORS_MANAGE | Approve (also sets up the payout subaccount) |
 | POST | `/admin/vendors/{id}/reject` | administrator: VENDORS_MANAGE | Reject an application |
 | POST | `/admin/vendors/{id}/request-changes` | administrator: VENDORS_MANAGE | Ask the applicant for changes |
+| POST | `/admin/vendors/{id}/payout-change` | administrator: VENDORS_MANAGE | Approve or reject a pending payout account change ({ approve, note }) |
 | PATCH | `/admin/vendors/{id}/order-sms` | administrator: VENDORS_MANAGE | Stop or allow new-order SMS for one store ({ blocked, reason }) |
 | POST | `/admin/vendors/{id}/suspend` | administrator: VENDORS_MANAGE | Suspend a vendor |
 | POST | `/admin/vendors/{id}/reactivate` | administrator: VENDORS_MANAGE | Lift a suspension |

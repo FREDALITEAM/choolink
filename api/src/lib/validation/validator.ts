@@ -26,6 +26,11 @@ type Out<O extends Base, T> = O extends { required: true } ? T : O extends { nul
  *   const town = v.string("town", { max: 100, nullable: true });            // string | null | undefined
  *   v.done();
  */
+/** Zero-width, bidi-override and BOM characters. */
+const INVISIBLE_CHARS = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g;
+/** C0/C1 controls except tab and newline (newlines in single-line fields are folded to spaces next). */
+const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g;
+
 export class Validator {
   constructor(
     private readonly input: Record<string, unknown>,
@@ -86,7 +91,11 @@ export class Validator {
     const p = this.pre(key, o);
     if (p.skip) return p.value as never;
     if (typeof p.value !== "string") { this.fail(key, `${key} must be a string`); return undefined as never; }
-    let s = p.value.trim();
+    let s = p.value;
+    // Text people read (names, areas, messages): no invisible or control characters (they end up in SMS and CSV exports).
+    // Raw strings (passwords, tokens) are never touched.
+    if (o.collapse || o.format) s = s.replace(INVISIBLE_CHARS, "").replace(CONTROL_CHARS, "");
+    s = s.trim();
     if (o.collapse || (o.format && o.format !== "sentence")) s = s.replace(/\s+/g, " ");
     if (o.format && s !== "") s = formatText(s, o.format);
     if (s === "") {

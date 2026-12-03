@@ -43,7 +43,7 @@ const SQL_CLAIM = `
     LEFT JOIN user_sessions us ON us.id = ps.session_id`;
 
 /**
- * Worker for the push outbox (MaxExeat design).
+ * Worker for the push outbox (same design as the SMS outbox worker).
  *  1. Re-queues rows stuck in SENDING (worker died mid-send).
  *  2. Claims due rows with FOR UPDATE SKIP LOCKED in one statement, so concurrent workers never share a row.
  *  3. Re-checks, at send time, that the device, user and login session are still valid; otherwise the row is SKIPPED.

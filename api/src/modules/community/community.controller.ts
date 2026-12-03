@@ -29,7 +29,7 @@ export const CommunityController = {
     const consent = v.boolean("contactConsent") ?? false;
     const message = v.string("message", { max: 200, nullable: true, format: "sentence" }) ?? null;
     v.done();
-    const p = await CommunityService.contribute(ctx.id(), { displayName: payer.name, anonymous, email: payer.email, phone: payer.phone, consent, message }, ctx.actor);
+    const p = await CommunityService.contribute(ctx.id(), { displayName: payer.name, anonymous, email: payer.email, phone: payer.phone, consent, message, ip: ctx.meta.ip ?? null }, ctx.actor);
     return respond.created(p, "Thank you! Open authorizationUrl to pay.");
   },
   async report(ctx: AuthedContext) {

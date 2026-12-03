@@ -12,7 +12,7 @@ export interface SmsDispatchResult { claimed: number; sent: number; requeued: nu
 interface Claimed { id: string; to_phone: string; body: string; kind: "OTP" | "TRANSACTIONAL"; attempt_count: number; max_attempts: number }
 
 /**
- * Worker for the SMS outbox (same design as MaxExeat's guardian SMS worker).
+ * Worker for the SMS outbox.
  *  1. Re-queues rows stuck in SENDING (worker died mid-send).
  *  2. Claims due rows with FOR UPDATE SKIP LOCKED in one statement, so concurrent workers never share a row. OTPs go first.
  *  3. Sends outside any transaction. SENT means the provider accepted the message (never presented as "delivered").

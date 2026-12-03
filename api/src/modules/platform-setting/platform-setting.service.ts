@@ -36,7 +36,7 @@ export const SETTINGS = {
   "community.max_open_per_user": { kind: "int", default: 1, min: 1, max: 5, description: "Open public requests one person may have at a time." },
   "community.min_account_age_hours": { kind: "int", default: 24, min: 0, max: 720, description: "How old an account must be before it can post a public request (fraud protection)." },
   "community.report_hide_threshold": { kind: "int", default: 3, min: 1, max: 20, description: "Reports from different people that hide a request until an administrator reviews it." },
-  "community.reservation_minutes": { kind: "int", default: 15, min: 5, max: 30, description: "While someone is on the payment page for a community request, others are asked to wait this long (prevents double funding)." },
+  "community.reservation_minutes": { kind: "int", default: 10, min: 5, max: 30, description: "While someone is on the payment page for a community request, others are asked to wait this long (prevents double funding)." },
   "marketplace.trending_min_orders": { kind: "int", default: 5, min: 1, max: 1000, description: "Paid orders in the last 48 hours the platform needs before the Trending section shows real data instead of picks by ChooLink." },
   "support.contact_email": { kind: "text", default: null, max: 254, email: true, public: true, description: "Support email shown in the app." },
   "support.contact_phone": { kind: "text", default: null, max: 13, phone: true, public: true, description: "Support phone shown in the app (Ghana number)." },
@@ -49,12 +49,16 @@ type ValueOf<K extends SettingKey> = (typeof SETTINGS)[K]["default"] extends num
 const CACHE_MS = 30_000;
 let cache: { at: number; values: Map<string, unknown> } | null = null;
 
+/** Inside a transaction the settings are read once and reused for the rest of it (a checkout reads 5+ of them). */
+const txCache = new WeakMap<EntityManager, Map<string, unknown>>();
+
 async function loadAll(m?: EntityManager): Promise<Map<string, unknown>> {
   if (!m && cache && Date.now() - cache.at < CACHE_MS) return cache.values;
+  if (m) { const hit = txCache.get(m); if (hit) return hit; }
   const runner = m ?? (await getDataSource());
   const rows = (await runner.query(`SELECT key, value FROM platform_settings`)) as { key: string; value: unknown }[];
   const values = new Map(rows.map((r) => [r.key, r.value]));
-  if (!m) cache = { at: Date.now(), values };
+  if (m) txCache.set(m, values); else cache = { at: Date.now(), values };
   return values;
 }
 

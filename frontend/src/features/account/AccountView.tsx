@@ -13,6 +13,7 @@ import {
   Bell,
   KeyRound,
   LogOut,
+  MailOpen,
   MapPin,
   Package,
   Phone,
@@ -34,7 +35,8 @@ import { errorMessage } from "@/lib/api/errors";
 import { applyApiErrors } from "@/lib/api/forms";
 import type { MeDto } from "@/lib/api/types/auth";
 import { formatPhone } from "@/lib/format/phone";
-import { useRemoveAvatar, useUpdateProfile } from "./hooks";
+import { EmailConfirmBanner } from "./EmailConfirmBanner";
+import { useMyStaffInvites, useRemoveAvatar, useUpdateProfile } from "./hooks";
 
 // mirrors AccountController.updateProfile()
 const profileSchema = z.object({
@@ -159,6 +161,8 @@ export function AccountView() {
   const me = useMe();
   const logout = useLogout();
   const removeAvatar = useRemoveAvatar();
+  const invites = useMyStaffInvites(Boolean(me.data));
+  const inviteCount = invites.data?.length ?? 0;
 
   if (me.isPending) {
     return (
@@ -180,6 +184,8 @@ export function AccountView() {
       <h1 className="text-[24px] leading-[30px] font-bold text-navy md:text-[28px] md:leading-[34px]">
         Account
       </h1>
+
+      <EmailConfirmBanner me={user} />
 
       <Card className="flex flex-col gap-4 p-4 md:p-5">
         <h2 className="text-[18px] leading-6 font-bold text-navy">Profile</h2>
@@ -227,6 +233,16 @@ export function AccountView() {
             href={"/account/security" as Route}
             icon={<KeyRound {...icon} />}
             label="Password and devices"
+          />
+          <NavRow
+            href={"/account/invitations" as Route}
+            icon={<MailOpen {...icon} />}
+            label="Staff invitations"
+            detail={
+              inviteCount > 0
+                ? `${inviteCount} waiting for your answer`
+                : "Invitations from stores to join as staff"
+            }
           />
           <NavRow
             href={"/account/notifications" as Route}

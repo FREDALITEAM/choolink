@@ -1,7 +1,7 @@
 /**
  * CSV helpers. Cells that start with = + - @ (or tab / CR) are prefixed with a single quote so spreadsheet
- * software cannot execute them as formulas ("CSV injection"), which matters because students' names,
- * destinations and reasons are user-supplied text.
+ * software cannot execute them as formulas ("CSV injection"), which matters because customer and vendor names,
+ * delivery areas, notes and reasons are user-supplied text.
  */
 const FORMULA_START = /^[=+\-@\t\r]/;
 

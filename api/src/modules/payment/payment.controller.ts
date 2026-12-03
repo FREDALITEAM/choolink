@@ -75,7 +75,7 @@ export const PaymentController = {
     }
     if (event.event === "charge.success" && typeof event.data?.reference === "string" && REFERENCE_RE.test(event.data.reference)) {
       await PaymentService.confirm(event.data.reference);
-    } else if (event.event.startsWith("refund.")) {
+    } else if (typeof event.event === "string" && event.event.startsWith("refund.") && event.data && typeof event.data === "object") {
       await RefundService.onWebhook(event.event, event.data ?? {});
     }
     return respond.ok(undefined, "Received");

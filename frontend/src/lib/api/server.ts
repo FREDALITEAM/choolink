@@ -2,6 +2,7 @@ import "server-only";
 import { cookies, headers as requestHeaders } from "next/headers";
 import { env } from "@/lib/env";
 import { ACCESS_COOKIE } from "@/lib/auth/cookies";
+import { clientIpHeaders } from "./client-ip";
 import { apiErrorFromBody, networkError } from "./errors";
 import type { ApiEnvelope, ApiResult } from "./types/common";
 
@@ -12,7 +13,7 @@ type ServerFetchOptions = {
   revalidate?: number | false;
   cache?: RequestCache;
   signal?: AbortSignal;
-  /** Pass the visitor's X-Forwarded-For on, so per-person rate limits in the API see the visitor, not this server. */
+  /** Send the visitor's signed IP, so per-person rate limits in the API see the visitor, not this server. */
   forwardClientIp?: boolean;
 };
 
@@ -28,8 +29,7 @@ export async function serverFetch<T>(
   }
 
   if (forwardClientIp) {
-    const xff = (await requestHeaders()).get("x-forwarded-for");
-    if (xff) headers.set("x-forwarded-for", xff);
+    for (const [name, value] of Object.entries(clientIpHeaders(await requestHeaders()))) headers.set(name, value);
   }
 
   const init: RequestInit & { next?: { revalidate?: number | false } } = { headers, signal };

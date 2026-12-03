@@ -113,6 +113,14 @@ export const AdminController = {
     return respond.updated(await AdminVendorService.setCommission(ctx.actor, ctx.id(), ratePercent, ctx.meta),
       ratePercent === null ? "The vendor now uses the platform commission rate" : `Commission set to ${ratePercent}% for this vendor's new orders`);
   },
+  /** Approve (the new account goes live with Paystack) or reject a vendor's pending payout account change. */
+  async decidePayoutChange(ctx: AuthedContext) {
+    const v = new Validator(await ctx.body());
+    const approve = v.boolean("approve", { required: true });
+    const note = v.string("note", { max: 300, nullable: true, format: "sentence", required: approve === false });
+    v.done();
+    return respond.ok(await VendorService.decidePendingPayout(ctx.actor.userId, ctx.id(), approve!, note ?? null, ctx.meta), approve ? "Payout change approved" : "Payout change rejected");
+  },
   /** Stop (blocked: true, with a reason) or allow again new-order SMS for one store. In-app and push alerts are not affected. */
   async setVendorOrderSms(ctx: AuthedContext) {
     const v = new Validator(await ctx.body());

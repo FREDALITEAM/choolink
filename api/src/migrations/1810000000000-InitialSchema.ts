@@ -3,7 +3,7 @@ import type { MigrationInterface, QueryRunner } from "typeorm";
 /**
  * ChooLink initial schema.
  *
- * Conventions (same as MaxExeat):
+ * Conventions:
  *  - uuid primary keys (gen_random_uuid), timestamptz everywhere, snake_case.
  *  - Closed value sets are varchar + CHECK constraints (easy to extend in a later migration, unlike native enums).
  *  - Money is ALWAYS integer pesewas (GHS x 100). Column names end in _pesewas.

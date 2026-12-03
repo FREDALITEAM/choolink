@@ -3,10 +3,10 @@
  * stores the same result. All formatters are idempotent: formatting an already formatted value changes nothing.
  *
  *   blockCaps   GH-ACCRA-01                          (block letters, for codes)
- *   personName  emmanuel kojo asare -> Emmanuel Kojo Asare   (first, last and other names, guardian names)
- *   title       head of department -> Head of Department      (job titles, destinations, role, fee and service names)
- *   label       house four -> House Four                       (class, house, programme, year group, address and town names)
- *   sentence    the student is sick -> The student is sick    (reasons, descriptions, notes, comments: first letter only)
+ *   personName  emmanuel kojo asare -> Emmanuel Kojo Asare   (customer, owner, recipient and delivery guy names)
+ *   title       jollof with chicken -> Jollof with Chicken    (store, meal, extra and category names)
+ *   label       east legon -> East Legon                       (towns, areas, delivery zones, address labels)
+ *   sentence    out of rice today -> Out of rice today         (reasons, descriptions, notes, messages: first letter only)
  *
  * Careful rules: a word that already has a capital in it is left alone when it is mixed ("McDonald", "iPhone") or, for titles and
  * labels, when it is all capitals ("ICT", "SHS", "GHS"). Person names written in ALL CAPITALS or all lower case are fixed
@@ -48,7 +48,7 @@ function titleWord(word: string, small: boolean): string {
   if (!isAllLower(core)) return word; // already has a capital (ICT, SHS, McDonald, iPhone): leave as typed
   if (/^(?:\p{L}\.)+\p{L}?$/u.test(core)) return lead + core.toLocaleUpperCase() + tail; // abbreviations such as p.o. -> P.O.
   if (small && SMALL_WORDS.has(core)) return word;
-  // Hyphens and slashes start a new part (Head-Teacher, Teaching/Learning); an apostrophe does not (Parent's).
+  // Hyphens and slashes start a new part (Kenkey-Fish, Rice/Beans); an apostrophe does not (Mama's).
   const parts = core.split(/([-/])/).map((p) => (p === "-" || p === "/" ? p : upperFirst(p)));
   return lead + parts.join("") + tail;
 }

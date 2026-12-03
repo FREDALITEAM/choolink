@@ -50,8 +50,9 @@ export const AccountController = {
     ctx.limit(RateRules.OTP_SEND_PHONE);
     const v = new Validator(await ctx.body());
     const phone = v.phone("phone", { required: true });
+    const currentPassword = v.string("currentPassword", { required: true, max: 200 });
     v.done();
-    return respond.ok(await AccountService.requestPhoneChange(ctx.actor, phone), "We sent a code to the new number.");
+    return respond.ok(await AccountService.requestPhoneChange(ctx.actor, phone!, currentPassword!), "We sent a code to the new number.");
   },
   async confirmPhoneChange(ctx: AuthedContext) {
     ctx.limit(RateRules.OTP_VERIFY);

@@ -28,10 +28,14 @@ async function purge() {
   // One-time codes inside sent SMS are useless after delivery: the text is blanked after a day, the row (who/when/status) stays.
   const otpSms = await db.query(`UPDATE sms_messages SET body = '[code removed]' WHERE kind = 'OTP' AND status IN ('SENT','FAILED','SKIPPED') AND created_at < now() - interval '1 day' AND body <> '[code removed]'`);
   const views = await db.query(`DELETE FROM meal_view_stats WHERE day < (now() AT TIME ZONE 'Africa/Accra')::date - 400`);
+  // Sign-ups never confirmed by SMS after 7 days are closed: their phone number and e-mail become free for their real owners.
+  const abandoned = await db.query(`UPDATE users SET deleted_at = now(), email = NULL, email_verified_at = NULL
+                                     WHERE status = 'PENDING_VERIFICATION' AND deleted_at IS NULL AND created_at < now() - interval '7 days'`);
+  const emailLinks = await db.query(`DELETE FROM email_verifications WHERE expires_at < now() - interval '7 days' OR (used_at IS NOT NULL AND used_at < now() - interval '7 days')`);
   const push = await purgePushData();
   const result = {
     tokensDeleted: count(tokens), sessionsDeleted: count(sessions), otpsDeleted: count(otps), notificationsDeleted: count(notes), otpSmsCleared: count(otpSms),
-    viewStatsDeleted: count(views), pushNotificationsDeleted: push.notifications, pushSubscriptionsDeleted: push.subscriptions,
+    viewStatsDeleted: count(views), abandonedSignupsClosed: count(abandoned), emailLinksDeleted: count(emailLinks), pushNotificationsDeleted: push.notifications, pushSubscriptionsDeleted: push.subscriptions,
   };
   await writeAuditLog({ category: AuditCategory.SYSTEM, action: AuditAction.CRON_PURGE, summary: "Purged expired tokens, sessions, codes and old notifications", newValues: result });
   return result;

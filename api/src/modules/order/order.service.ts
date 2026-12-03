@@ -183,8 +183,8 @@ export const OrderService = {
   },
 
   /**
-   * Customer changes what is in an order that nobody has paid for yet: add or remove meals, change quantities or extras (typical for a
-   * community request or a Pay for Me link). Priced again from the current menu; same vendor, same pickup/delivery and zone.
+   * Customer changes what is in an order that nobody has paid for yet: quantities or extras of the meals already in it, or removing one
+   * of them (typical for a community request or a Pay for Me link). New meals can never be added. Priced again from the current menu; same vendor, same pickup/delivery and zone.
    * Refused while someone may be paying (a reserved community request, or a payment page opened in the last 30 minutes), because the
    * amount must never change under a payer. Older unfinished payment pages are retired, so they can no longer be used.
    */
@@ -207,6 +207,13 @@ export const OrderService = {
           : "Someone may be paying for this meal right now. Try again in a few minutes.", 409, "payment_in_progress");
       }
 
+      // Editing changes the meals already in the order (quantity, extras, removing one); it never adds a different meal.
+      const current = new Set(rowsOf<{ meal_id: string }>(await m.query(`SELECT DISTINCT meal_id FROM order_items WHERE order_id = $1 AND meal_id IS NOT NULL`, [o.id])).map((r) => r.meal_id));
+      const added = items.filter((i) => !current.has(i.mealId));
+      if (added.length) {
+        throw appError(ErrorCodes.ORDER_INVALID_STATUS, "You can only change the meals already in this order (quantity or extras) or remove one. To order something else, place a new order.",
+          409, "order_edit_meal_not_in_order", added.map((i) => ({ field: "mealId", message: i.mealId })));
+      }
       const priced = addOwnStoreProblem(await priceCart(m, { items, fulfilment: o.fulfilment, deliveryZoneId: o.delivery_zone_id }), actor);
       if (priced.vendor.id !== o.vendor_id) {
         throw appError(ErrorCodes.MIXED_VENDOR_CART, `This order is from ${o.vendor_name}. You can only add meals from the same vendor.`, 400, "mixed_vendor_cart");

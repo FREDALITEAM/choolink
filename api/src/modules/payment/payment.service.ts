@@ -28,7 +28,8 @@ export interface PaymentRow {
   failure_reason: string | null; is_duplicate: boolean; needs_review: boolean; review_note: string | null; created_at: Date;
 }
 
-export interface Payer { kind: PayerKind; userId: string | null; name: string | null; email: string | null; phone: string | null }
+/** ip: the payer's address (from the signed BFF header), used to stop one visitor holding several community requests at once. */
+export interface Payer { kind: PayerKind; userId: string | null; name: string | null; email: string | null; phone: string | null; ip?: string | null }
 
 export const paymentsAvailable = () => env.paystackSecretKey.length > 0;
 const client = () => new PaystackClient({ secretKey: env.paystackSecretKey, baseUrl: env.paystackBaseUrl });
@@ -91,11 +92,17 @@ export const PaymentService = {
       if (order.status !== "AWAITING_PAYMENT") throw notPayable(order.payment_status === "PAID" ? "This order has already been paid." : `This order is ${order.status.toLowerCase().replace(/_/g, " ")} and can no longer be paid.`);
       if (order.payment_expires_at && new Date(order.payment_expires_at) <= new Date()) throw notPayable("The time to pay for this order has run out.");
 
+      // Reopen a payment page only for the SAME payer: the same account, or (guests) the same phone number. Never another guest's page,
+      // or the payment would be recorded under their name and phone. A community page is reused only while it still holds the request.
       const reusable = rowsOf<PaymentRow>(await m.query(
-        `SELECT * FROM payments WHERE order_id = $1 AND status = 'PENDING' AND payer_kind = $2 AND authorization_url IS NOT NULL
-            AND created_at > now() - interval '30 minutes' AND ($3::uuid IS NULL OR payer_user_id = $3::uuid) ORDER BY created_at DESC LIMIT 1`,
-        [orderId, payer.kind, payer.kind === "COMMUNITY" ? null : payer.userId]))[0];
-      if (reusable && payer.kind !== "COMMUNITY") return { existing: reusable };
+        `SELECT p.* FROM payments p WHERE p.order_id = $1 AND p.status = 'PENDING' AND p.payer_kind = $2 AND p.authorization_url IS NOT NULL
+            AND p.created_at > now() - interval '30 minutes'
+            AND (($3::uuid IS NOT NULL AND p.payer_user_id = $3::uuid)
+                 OR ($3::uuid IS NULL AND p.payer_user_id IS NULL AND $4::varchar IS NOT NULL AND p.payer_phone = $4::varchar))
+            AND ($2 <> 'COMMUNITY' OR EXISTS (SELECT 1 FROM community_requests cr WHERE cr.reserved_payment_id = p.id AND cr.reserved_until > now()))
+          ORDER BY p.created_at DESC LIMIT 1`,
+        [orderId, payer.kind, payer.userId, payer.phone]))[0];
+      if (reusable) return { existing: reusable };
 
       // Re-check availability against today's menu for the meals and extras in the snapshot (prices stay as snapshotted).
       const cart = await snapshotCart(m, order);
@@ -111,10 +118,10 @@ export const PaymentService = {
       const reference = generatePaymentReference();
       const p = rowsOf<PaymentRow>(await m.query(
         `INSERT INTO payments (reference, order_id, payer_kind, payer_user_id, payer_name, payer_email, payer_phone, payment_request_id, community_request_id,
-                               amount_pesewas, commission_pesewas, recovery_pesewas, transaction_charge_pesewas, vendor_share_pesewas, subaccount_code)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
+                               amount_pesewas, commission_pesewas, recovery_pesewas, transaction_charge_pesewas, vendor_share_pesewas, subaccount_code, payer_ip)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *`,
         [reference, orderId, payer.kind, payer.userId, payer.name, payerEmail(payer, reference), payer.phone, opts.paymentRequestId ?? null, opts.communityRequestId ?? null,
-         amount, commission, recovery, charge, amount - charge, vendor.paystack_subaccount_code]))[0];
+         amount, commission, recovery, charge, amount - charge, vendor.paystack_subaccount_code, payer.ip && payer.ip !== "unknown" ? payer.ip.slice(0, 64) : null]))[0];
       if (opts.inTx) await opts.inTx(m, p.id);
       await writeAuditLog({ actorUserId: payer.userId, vendorId: order.vendor_id, category: AuditCategory.PAYMENT, action: AuditAction.PAYMENT_STARTED, entityType: "payments", entityId: p.id,
         summary: `Payment started for order ${order.code} (${formatGhs(amount)})`, newValues: { reference, payerKind: payer.kind, amount, commission, recovery } }, m);

@@ -7,7 +7,7 @@ import type { RequestMeta } from "@/lib/auth/actor";
 /**
  * Refresh tokens look like `<sessionId>.<secret>`. Only sha256(secret) is stored. Embedding the session id lets us (a) locate the
  * session in O(1) and (b) detect REUSE: if the session exists but the secret does not match, a previously rotated token was replayed
- * (likely stolen), so the whole session is revoked. (Same scheme as MaxExeat.)
+ * (likely stolen), so the whole session is revoked.
  */
 export const buildRefreshToken = (sessionId: string, secret: string) => `${sessionId}.${secret}`;
 export function parseRefreshToken(token: unknown): { sessionId: string; secret: string } | null {

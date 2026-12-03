@@ -42,3 +42,9 @@ export async function fetchRefund(client: PaystackClient, id: number | string): 
   const res = await client.get<RefundData>(`/refund/${encodeURIComponent(String(id))}`);
   return res.data;
 }
+
+/** Refunds Paystack has for one transaction (id or reference): used to check whether an earlier send already went through. */
+export async function listRefundsForTransaction(client: PaystackClient, transaction: number | string): Promise<RefundData[]> {
+  const res = await client.get<RefundData[]>(`/refund?transaction=${encodeURIComponent(String(transaction))}&perPage=100`);
+  return Array.isArray(res.data) ? res.data : [];
+}

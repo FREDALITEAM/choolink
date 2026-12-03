@@ -9,7 +9,11 @@ import { saveImage, deleteStoredFile } from "@/lib/storage/imageUpload";
 import { AVATAR_COMPRESSION } from "@/lib/storage/createWithImages";
 import { dispatchAfterCommit } from "@/lib/notifications/notify";
 import { OtpService, invalidCode } from "@/modules/auth/otp.service";
-import { buildProfile } from "@/modules/auth/auth.service";
+import { buildProfile, maskPhone } from "@/modules/auth/auth.service";
+import { revokeAllSessions } from "@/modules/auth/session.service";
+import { verifyPassword } from "@/lib/security/crypto";
+import { queueSms } from "@/lib/notifications/smsOutbox";
+import { EmailService } from "@/lib/email/email.service";
 
 export interface AddressInput {
   label: string; town?: string | null; area: string; landmark?: string | null; directions?: string | null; mapUrl?: string | null;
@@ -64,9 +68,17 @@ export const AccountService = {
     deleteStoredFile(prev);
   },
 
-  /** Step 1 of changing the phone number: a code is sent to the NEW number. */
-  async requestPhoneChange(actor: Actor, newPhone: string) {
+  /**
+   * Step 1 of changing the phone number: the CURRENT password is required (a stolen session alone cannot move the account), then a code
+   * is sent to the NEW number.
+   */
+  async requestPhoneChange(actor: Actor, newPhone: string, currentPassword: string) {
     const db = await getDataSource();
+    const u = rowsOf<{ password_hash: string | null; phone: string | null }>(await db.query(`SELECT password_hash, phone FROM users WHERE id = $1`, [actor.userId]))[0];
+    if (!u?.password_hash || !(await verifyPassword(currentPassword, u.password_hash))) {
+      throw Errors.validation([{ field: "currentPassword", message: "Your current password is incorrect" }]);
+    }
+    if (u.phone === newPhone) throw Errors.validation([{ field: "phone", message: "This is already your phone number" }]);
     const taken = rowsOf<{ id: string }>(await db.query(`SELECT id FROM users WHERE phone = $1 AND deleted_at IS NULL`, [newPhone]));
     if (taken.length) throw appError(ErrorCodes.PHONE_TAKEN, "This phone number already belongs to an account.", 409, "phone_taken");
     const timing = await db.transaction((m) => OtpService.issue(m, actor.userId, "PHONE_CHANGE", newPhone));
@@ -74,17 +86,34 @@ export const AccountService = {
     return timing;
   },
 
-  /** Step 2: the code proves the person holds the new number. */
+  /**
+   * Step 2: the code proves the person holds the new number. Then the OLD number gets an SMS (so the owner learns of it even if this
+   * was not them), every other session is signed out, and a verified e-mail gets a notice.
+   */
   async confirmPhoneChange(actor: Actor, code: string, meta: RequestMeta) {
     const res = await OtpService.check(actor.userId, "PHONE_CHANGE", code);
     if (!res.ok) throw invalidCode(res.message);
     const db = await getDataSource();
-    await db.transaction(async (m) => {
+    const before = await db.transaction(async (m) => {
       const taken = rowsOf<{ id: string }>(await m.query(`SELECT id FROM users WHERE phone = $1 AND deleted_at IS NULL AND id <> $2`, [res.phone, actor.userId]));
       if (taken.length) throw appError(ErrorCodes.PHONE_TAKEN, "This phone number already belongs to an account.", 409, "phone_taken");
+      const old = rowsOf<{ phone: string | null; email: string | null; email_verified_at: Date | null; first_name: string }>(await m.query(
+        `SELECT phone, email, email_verified_at, first_name FROM users WHERE id = $1 FOR UPDATE`, [actor.userId]))[0];
       await m.query(`UPDATE users SET phone = $2, phone_verified_at = now() WHERE id = $1`, [actor.userId, res.phone]);
-      await writeAuditLog({ actorUserId: actor.userId, category: AuditCategory.SECURITY, action: AuditAction.PHONE_CHANGED, entityType: "users", entityId: actor.userId, meta }, m);
+      await revokeAllSessions(m, actor.userId, "PHONE_CHANGED", actor.sessionId);
+      if (old?.phone && old.phone !== res.phone) {
+        await queueSms(m, { to: old.phone, kind: "TRANSACTIONAL", eventType: "PHONE_CHANGED", userId: actor.userId,
+          body: `ChooLink: the phone number on your account was changed to ${maskPhone(res.phone)}. If this was not you, contact ChooLink support now.` });
+      }
+      await writeAuditLog({ actorUserId: actor.userId, category: AuditCategory.SECURITY, action: AuditAction.PHONE_CHANGED, entityType: "users", entityId: actor.userId,
+        oldValues: { phone: old?.phone ? maskPhone(old.phone) : null }, newValues: { phone: maskPhone(res.phone) }, meta }, m);
+      return old;
     });
+    dispatchAfterCommit();
+    if (before?.email && before.email_verified_at) {
+      void EmailService.sendNotice(before.email, { subject: "ChooLink: your phone number was changed", title: "Your phone number was changed",
+        intro: `Hi ${before.first_name}, the phone number on your ChooLink account was changed to ${maskPhone(res.phone)} and your other devices were signed out. If this was not you, contact ChooLink support immediately.` });
+    }
     return buildProfile({ ...actor, phone: res.phone });
   },
 

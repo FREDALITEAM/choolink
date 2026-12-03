@@ -20,6 +20,8 @@ export type MeDto = {
   phone: string | null;
   phoneVerified: boolean;
   email: string | null;
+  /** False when there is no e-mail, or it has not been confirmed with the link yet (then it cannot be used to sign in). */
+  emailVerified?: boolean;
   communityDisplayName: string | null;
   avatarUrl: string | null;
   avatarIsStoreLogo?: boolean;
@@ -44,3 +46,9 @@ export type RefreshedTokensDto = Omit<AuthTokensDto, "user">;
 
 // what /api/session/{login,verify,activate} return to the browser: the user and nothing else
 export type SessionDto = { user: MeDto };
+
+// mirrors AuthService.verifyEmail() (POST /auth/verify-email)
+export type EmailVerifiedDto = { verified: true; email: string };
+
+// mirrors AuthService.sendEmailVerification() (POST /auth/verify-email/resend)
+export type EmailLinkSentDto = { sent: boolean; email: string | null };

@@ -29,11 +29,14 @@ const FEED_SELECT = `SELECT cr.*, o.vendor_name, v.area AS vendor_area, v.town A
     (SELECT count(*)::int FROM order_items oi WHERE oi.order_id = o.id) AS item_count
   FROM community_requests cr JOIN orders o ON o.id = cr.order_id JOIN vendors v ON v.id = o.vendor_id`;
 
+/** The public page of a request: anyone with it can see the meal and pay for it (no account needed). */
+const communityShareUrl = (id: string) => `${env.frontendUrl}/community/${id}`;
+
 /** Public card. Only the display name the requester chose is shown: never their real name, phone or delivery address. */
 function feedDto(r: FeedRow, admin = false) {
   const reserved = !!r.reserved_until && new Date(r.reserved_until) > new Date();
   return {
-    id: r.id, displayName: r.display_name, story: r.story, status: r.status, mealSummary: r.meal_summary, imageUrl: resolveImageUrl(r.image_key), itemCount: r.item_count,
+    id: r.id, shareUrl: communityShareUrl(r.id), displayName: r.display_name, story: r.story, status: r.status, mealSummary: r.meal_summary, imageUrl: resolveImageUrl(r.image_key), itemCount: r.item_count,
     vendor: { name: r.vendor_name, area: r.vendor_area, town: r.vendor_town }, fulfilment: r.fulfilment,
     targetGhs: pesewasToGhs(r.target_pesewas), fundedGhs: pesewasToGhs(r.funded_pesewas), remainingGhs: pesewasToGhs(r.target_pesewas - r.funded_pesewas),
     fundingModel: r.funding_model, someoneIsPaying: reserved, expiresAt: r.expires_at, fundedAt: r.funded_at, createdAt: r.created_at,
@@ -76,7 +79,7 @@ export const CommunityService = {
     const r = rowsOf<{ id: string }>(await m.query(
       `INSERT INTO community_requests (order_id, requester_user_id, display_name, story, target_pesewas, expires_at) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
       [orderId, actor.userId, displayName, input.story ?? null, total, expiresAt]))[0];
-    return { id: r.id, displayName, expiresAt, status: "OPEN" };
+    return { id: r.id, shareUrl: communityShareUrl(r.id), displayName, expiresAt, status: "OPEN" };
   },
 
   async forOrder(orderId: string) {
@@ -102,16 +105,30 @@ export const CommunityService = {
   },
 
   /** A guest or a signed-in person pays for the whole meal. Contact details are kept only with explicit consent (for a thank-you). */
-  async contribute(id: string, input: { displayName: string | null; anonymous: boolean; email: string | null; phone: string | null; consent: boolean; message: string | null }, actor: Actor | null) {
+  async contribute(id: string, input: { displayName: string | null; anonymous: boolean; email: string | null; phone: string | null; consent: boolean; message: string | null; ip: string | null }, actor: Actor | null) {
     const db = await getDataSource();
     const r = rowsOf<CommunityRow>(await db.query(`SELECT * FROM community_requests WHERE id = $1`, [id]))[0];
     if (!r || r.moderation_status !== "VISIBLE") throw Errors.notFound("Community request");
     if (r.status !== "OPEN" || new Date(r.expires_at) <= new Date()) throw closed(r.status === "FUNDED" ? "Someone has already covered this meal. Thank you!" : undefined);
     if (actor?.userId === r.requester_user_id) throw Errors.invalidState("You cannot fund your own request");
     const minutes = await PlatformSettingService.value("community.reservation_minutes");
+    // One visitor (account or IP) may hold only ONE community request at a time while on the payment page; otherwise a single person
+    // could keep the whole feed "being paid for" without paying.
+    const ip = input.ip && input.ip !== "unknown" ? input.ip : null;
+    if (actor?.userId || ip) {
+      const other = rowsOf<{ id: string }>(await db.query(
+        `SELECT cr.id FROM community_requests cr JOIN payments p ON p.id = cr.reserved_payment_id
+          WHERE cr.reserved_until > now() AND p.status = 'PENDING' AND cr.id <> $1
+            AND (($2::uuid IS NOT NULL AND p.payer_user_id = $2::uuid) OR ($3::varchar IS NOT NULL AND p.payer_ip = $3::varchar)) LIMIT 1`,
+        [r.id, actor?.userId ?? null, ip]))[0];
+      if (other) {
+        throw appError(ErrorCodes.COMMUNITY_REQUEST_RESERVED, "You already have a payment open for another meal. Finish or close it first, or try again in a few minutes.",
+          429, "community_payment_open_elsewhere");
+      }
+    }
     return PaymentService.start(r.order_id, {
       kind: "COMMUNITY", userId: actor?.userId ?? null, name: input.anonymous ? null : (input.displayName ?? (actor ? actor.firstName : null)),
-      email: input.email ?? actor?.email ?? null, phone: input.phone ?? actor?.phone ?? null,
+      email: input.email ?? actor?.email ?? null, phone: input.phone ?? actor?.phone ?? null, ip,
     }, {
       communityRequestId: r.id,
       inTx: async (m, paymentId) => {
@@ -258,9 +275,13 @@ export const CommunityService = {
         [id, action === "restore" ? "DISMISSED" : "ACTIONED", actor.userId]);
       if (action === "remove" && r.status === "OPEN") {
         await m.query(`UPDATE community_requests SET status = 'CLOSED', closed_at = now() WHERE id = $1`, [id]);
-        await m.query(`UPDATE orders SET status = 'CANCELLED', cancelled_at = now(), cancelled_by = 'ADMIN', cancellation_reason = 'Community request removed by ChooLink', row_version = row_version + 1
-                        WHERE id = $1 AND status = 'AWAITING_PAYMENT'`, [r.order_id]);
-        await m.query(`INSERT INTO order_events (order_id, event, actor, actor_user_id, note) VALUES ($1,'CANCELLED','ADMIN',$2,'Community request removed')`, [r.order_id, actor.userId]);
+        // Only an unpaid order is cancelled (a payment arriving later is refunded automatically), and only then is it recorded as cancelled.
+        const cancelled = rowsOf<{ id: string }>(await m.query(
+          `UPDATE orders SET status = 'CANCELLED', cancelled_at = now(), cancelled_by = 'ADMIN', cancellation_reason = 'Community request removed by ChooLink', row_version = row_version + 1
+            WHERE id = $1 AND status = 'AWAITING_PAYMENT' RETURNING id`, [r.order_id]));
+        if (cancelled.length) {
+          await m.query(`INSERT INTO order_events (order_id, event, actor, actor_user_id, note) VALUES ($1,'CANCELLED','ADMIN',$2,'Community request removed')`, [r.order_id, actor.userId]);
+        }
       }
       await writeAuditLog({ actorUserId: actor.userId, category: AuditCategory.COMMUNITY, action: action === "restore" ? AuditAction.COMMUNITY_RESTORED : action === "hide" ? AuditAction.COMMUNITY_HIDDEN : AuditAction.COMMUNITY_REMOVED,
         entityType: "community_requests", entityId: id, summary: note, meta }, m);

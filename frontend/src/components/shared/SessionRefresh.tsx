@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { ACCESS_EXPIRY_COOKIE } from "@/lib/auth/session-cookies";
+import { clearUserData } from "@/lib/auth/user-data";
 
 const REFRESH_BEFORE_EXPIRY_MS = 60_000;
 const RETRY_DELAY_MS = 15_000;
@@ -77,6 +78,7 @@ export function SessionRefresh() {
           return;
         }
         if (response.status === 401) {
+          clearUserData();
           queryClient.clear();
           const { pathname, search } = window.location;
           if (pathname !== "/login") {

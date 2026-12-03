@@ -10,7 +10,6 @@ const CONTENT_TYPES: Record<string, string> = {
   ".png": "image/png",
   ".webp": "image/webp",
   ".gif": "image/gif",
-  ".pdf": "application/pdf",
 };
 
 /** Fail fast at startup instead of silently producing broken data later. */

@@ -18,7 +18,7 @@ export function buildOptions(): DataSourceOptions {
     type: "postgres",
     url,
     ssl: process.env.DB_SSL === "false" ? false : { rejectUnauthorized: true },
-    // ChooLink services talk to PostgreSQL with explicit SQL (as MaxExeat's billing and payment modules do), so no entity classes are
+    // ChooLink services talk to PostgreSQL with explicit SQL, so no entity classes are
     // registered. TypeORM still provides the pool, transactions, error types and the migration runner.
     entities: [],
     synchronize: false,

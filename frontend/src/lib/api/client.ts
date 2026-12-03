@@ -2,6 +2,8 @@ import { apiErrorFromBody, networkError } from "./errors";
 import { signalNetwork } from "./signals";
 import type { ApiEnvelope, ApiResult } from "./types/common";
 import { browserOffline } from "@/lib/hooks/useOnline";
+import { ACCESS_EXPIRY_COOKIE } from "@/lib/auth/session-cookies";
+import { clearUserData } from "@/lib/auth/user-data";
 
 export const CLIENT_HEADER = "X-CL-Client";
 export const BFF_BASE = "/api/bff";
@@ -34,9 +36,19 @@ export function buildQuery(query?: Record<string, QueryValue>): string {
   return text ? `?${text}` : "";
 }
 
-function redirectToLogin() {
+/** True while this browser holds a session (the readable access-expiry cookie lives as long as the refresh cookie). */
+function hasSessionCookie(): boolean {
+  return typeof document !== "undefined" && document.cookie.includes(`${ACCESS_EXPIRY_COOKIE}=`);
+}
+
+/**
+ * `sessionEnded`: someone was signed in and their session is over, so their data leaves this device. A visitor who
+ * reaches a signed-in step (a guest cart at checkout) keeps their cart.
+ */
+function redirectToLogin(sessionEnded: boolean) {
   if (typeof window === "undefined") return;
   const { pathname, search, origin } = window.location;
+  if (sessionEnded) clearUserData();
   if (pathname === "/login") return;
   // A full navigation on purpose: it drops every cached query of the ended session.
   window.location.assign(new URL(`/login?next=${encodeURIComponent(pathname + search)}`, origin));
@@ -61,6 +73,8 @@ async function request<T>(
   }
 
   const url = `${base}/${path.replace(/^\/+/, "")}${buildQuery(options.query)}`;
+  // Read before the call: the proxy clears the cookies in the same answer that says the session expired.
+  const hadSession = hasSessionCookie();
 
   let response: Response;
   try {
@@ -97,7 +111,7 @@ async function request<T>(
       options.redirectOnUnauthorized &&
       SIGNED_OUT_KEYS.has(error.key)
     ) {
-      redirectToLogin();
+      redirectToLogin(hadSession);
     }
     throw error;
   }

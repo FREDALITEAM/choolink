@@ -3,7 +3,9 @@ import type { RefreshedTokensDto } from "./types/auth";
 export type RefreshResult =
   | { ok: true; tokens: RefreshedTokensDto }
   /** `network`: the backend could not be reached, so the session may still be fine. */
-  | { ok: false; network: boolean; key?: string };
+  | { ok: false; network: boolean; key?: string }
+  /** The API answered 429: the session is fine, the visitor must wait (`retryAfter` in seconds, when sent). */
+  | { ok: false; network: false; rateLimited: true; retryAfter?: string };
 
 type Entry = { promise: Promise<RefreshResult>; settledAt?: number };
 
@@ -18,12 +20,16 @@ type Options = {
  * concurrent refreshes, and a successful result is kept briefly for requests sent before the browser receives cookies.
  */
 export function createRefresher(
-  refresh: (refreshToken: string) => Promise<RefreshResult>,
+  refresh: (refreshToken: string, extraHeaders: Record<string, string>) => Promise<RefreshResult>,
   { reuseMs = 30_000, now = Date.now }: Options = {},
 ) {
   const entries = new Map<string, Entry>();
 
-  return function refreshOnce(refreshToken: string): Promise<RefreshResult> {
+  /** `extraHeaders` (the signed visitor IP) go with the request that actually reaches the API. */
+  return function refreshOnce(
+    refreshToken: string,
+    extraHeaders: Record<string, string> = {},
+  ): Promise<RefreshResult> {
     const at = now();
     for (const [key, entry] of entries) {
       if (entry.settledAt !== undefined && at - entry.settledAt > reuseMs) entries.delete(key);
@@ -33,7 +39,7 @@ export function createRefresher(
     if (existing) return existing.promise;
 
     const entry: Entry = {
-      promise: refresh(refreshToken).then(
+      promise: refresh(refreshToken, extraHeaders).then(
         (result) => settle(result),
         () => settle({ ok: false, network: true }),
       ),

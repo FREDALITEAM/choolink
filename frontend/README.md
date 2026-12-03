@@ -97,8 +97,10 @@ HSTS. Delivery, pay and payment pages are `no-store` and `noindex`.
 1. Import the repository with `frontend` as the root directory; the framework preset is Next.js.
 2. Set `API_URL` (the API's public origin), `NEXT_PUBLIC_APP_URL` (the Vercel or custom domain), `NEXT_PUBLIC_APP_NAME`,
    and `NEXT_PUBLIC_IMAGE_ORIGIN` to the R2 public origin if the API uses R2. This is a build-time setting; redeploy after changing it.
-3. Set the API's `FRONTEND_URL` to the same `NEXT_PUBLIC_APP_URL`, and its `TRUSTED_PROXY_COUNT` to match the proxies in
-   front of it, so rate limits see the visitor's address (the BFF forwards `X-Forwarded-For`).
+3. Set the API's `FRONTEND_URL` to the same `NEXT_PUBLIC_APP_URL`. Set `BFF_CLIENT_IP_SECRET` (at least 32 characters) to
+   the same value here and on the API: every call from the BFF carries the visitor's IP, taken from Vercel's
+   `x-vercel-forwarded-for` (never a header the browser controls) and signed with HMAC-SHA256, so the API rate-limits
+   each visitor rather than this server. Without it, all visitors share one rate-limit budget.
 4. The frontend stores access and refresh tokens in separate `HttpOnly`, `SameSite=Lax` cookies; the refresh cookie
    lasts 30 days to match the API's `REFRESH_TOKEN_TTL_DAYS`. While a page is open, it refreshes the session about
    60 seconds before access-token expiry. Multiple frontend instances are supported: the API accepts a just-replaced

@@ -50,6 +50,19 @@ export const ERR_UNAUTHORIZED: ErrorSpec = {
   key: "unauthorized",
   message: "This request was not authorized.",
 };
+export const ERR_RATE_LIMITED: ErrorSpec = {
+  status: 429,
+  code: "CHL_E0019",
+  label: "RATE_LIMIT_EXCEEDED",
+  key: "rate_limited",
+  message: "Too many attempts. Please wait a moment and try again.",
+};
+
+/** The 429 to send when the API rate-limited a refresh, passing its Retry-After on. */
+export function rateLimitedResponse(retryAfter?: string) {
+  return errorResponse(ERR_RATE_LIMITED, retryAfter ? { "Retry-After": retryAfter } : undefined);
+}
+
 export const ERR_BAD_PATH: ErrorSpec = {
   status: 404,
   code: "CHL_E0007",

@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import { Button } from "@/components/ui/Button";
 import { ApiError, errorMessage } from "@/lib/api/errors";
-import { useCooldown } from "@/lib/hooks/useCooldown";
+import { formatWait, useCooldown } from "@/lib/hooks/useCooldown";
 import { toast } from "@/lib/toast";
 import { useResendCode } from "./hooks";
 import { readCooldown } from "./resend";
@@ -37,7 +37,7 @@ export function CodeResend({ phone, purpose, onError }: Props) {
     } catch (error) {
       if (
         error instanceof ApiError &&
-        error.key === "code_resend_too_soon" &&
+        (error.key === "code_resend_too_soon" || error.key === "code_limit_reached") &&
         error.retryAfterSeconds
       ) {
         start(error.retryAfterSeconds);
@@ -62,7 +62,7 @@ export function CodeResend({ phone, purpose, onError }: Props) {
         className="min-h-[18px] text-[13px] leading-[18px] font-medium text-ink-muted tabular-nums"
       >
         {remaining > 0
-          ? `You can ask again in ${remaining} ${remaining === 1 ? "second" : "seconds"}.`
+          ? `You can ask again in ${formatWait(remaining)}.`
           : ""}
       </p>
     </div>

@@ -33,7 +33,14 @@ import { ActionDialog, AdminPage, DetailList, FormProblem } from "../ui";
 import { RecordRepayment } from "./RecordRepayment";
 
 type Decision = "approve" | "request-changes" | "reject" | "suspend" | "reactivate";
-type DialogKind = Decision | "retry" | "commission" | "repayment" | "order-sms";
+type DialogKind =
+  | Decision
+  | "retry"
+  | "commission"
+  | "repayment"
+  | "order-sms"
+  | "payout-approve"
+  | "payout-reject";
 
 const DECISIONS: Record<
   Decision,
@@ -236,6 +243,7 @@ export function VendorReview({ id }: { id: string }) {
   const canCommission = manage && can(Permission.SETTINGS_MANAGE);
   const canRepay = can(Permission.PAYMENTS_MANAGE);
   const owner = v.members.find((m) => m.role === "OWNER");
+  const pending = v.payout.pendingChange ?? null;
 
   const details = (
     <div className="flex flex-col gap-5">
@@ -428,6 +436,31 @@ export function VendorReview({ id }: { id: string }) {
           ]}
         />
         {v.payout.error ? <FormAlert>Paystack: {v.payout.error}</FormAlert> : null}
+        {pending ? (
+          <div className="flex flex-col gap-3 rounded-xl border border-gold bg-gold-100 p-4" role="status">
+            <h3 className="text-[16px] leading-6 font-bold text-navy">New account waiting for your check</h3>
+            <DetailList
+              rows={[
+                ["Method", pending.method === "MOBILE_MONEY" ? "Mobile Money" : "Bank"],
+                ["Provider", pending.bankName],
+                ["Account", `•••• ${pending.accountLast4}`],
+                ["Account name", pending.accountName],
+                ["Asked", formatDate(pending.requestedAt)],
+              ]}
+            />
+            <p className="text-[14px] text-ink-muted">
+              Payouts keep going to the current account above until this is approved.
+            </p>
+            {manage ? (
+              <div className="flex flex-wrap gap-2">
+                <Button onClick={() => setDialog("payout-approve")}>Approve</Button>
+                <Button variant="outline" onClick={() => setDialog("payout-reject")}>
+                  Reject
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
         <div className="flex flex-wrap gap-2">
           {canRetry ? (
             <Button variant="outline" onClick={() => setDialog("retry")}>
@@ -556,6 +589,40 @@ export function VendorReview({ id }: { id: string }) {
             method: "post",
             path: `admin/vendors/${v.id}/payout/retry`,
             fallback: "Payout setup tried again.",
+          })
+        }
+      />
+      <ActionDialog
+        open={dialog === "payout-approve"}
+        onOpenChange={(open) => setDialog(open ? "payout-approve" : null)}
+        title="Approve the new payout account?"
+        description={`Call the owner to confirm before approving${owner?.phone ? ` (${formatPhone(owner.phone)})` : ""}. Once approved, all future payouts go to the account ending ${pending?.accountLast4 ?? ""}.`}
+        confirmLabel="Approve new account"
+        pendingLabel="Approving…"
+        note={{ label: "Note (optional)", min: 0, max: 300, placeholder: "e.g. Confirmed by phone with the owner" }}
+        onConfirm={(note) =>
+          write.mutateAsync({
+            method: "post",
+            path: `admin/vendors/${v.id}/payout-change`,
+            body: { approve: true, note },
+            fallback: "Payout change approved.",
+          })
+        }
+      />
+      <ActionDialog
+        open={dialog === "payout-reject"}
+        onOpenChange={(open) => setDialog(open ? "payout-reject" : null)}
+        title="Reject the new payout account?"
+        description="Payouts keep going to the current account. The owner is told, with your note."
+        confirmLabel="Reject change"
+        destructive
+        note={{ label: "Reason (required)", min: 3, max: 300, placeholder: "Why it was not approved" }}
+        onConfirm={(note) =>
+          write.mutateAsync({
+            method: "post",
+            path: `admin/vendors/${v.id}/payout-change`,
+            body: { approve: false, note },
+            fallback: "Payout change rejected.",
           })
         }
       />

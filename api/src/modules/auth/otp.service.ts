@@ -1,3 +1,4 @@
+import { rowsOf } from "@/lib/money/money";
 import type { EntityManager } from "typeorm";
 import { getDataSource } from "@/database/data-source";
 import { env } from "@/config/env";
@@ -21,6 +22,10 @@ const MESSAGES: Record<OtpPurpose, (code: string, minutes: number) => string> = 
  * SMS one-time codes. Only a hash is stored; each code has a short life and a capped number of attempts; a new code replaces the
  * previous one; codes cannot be requested more often than OTP_RESEND_SECONDS.
  */
+/** SMS codes per phone number (all purposes together). */
+const OTP_PER_PHONE_HOUR = 5;
+const OTP_PER_PHONE_DAY = 10;
+
 export const OtpService = {
   /** Issues a code and queues the SMS inside the caller's transaction. Returns timing hints for the app. */
   async issue(m: EntityManager, userId: string, purpose: OtpPurpose, phone: string) {
@@ -31,6 +36,16 @@ export const OtpService = {
       if (wait > 0) {
         throw appError(ErrorCodes.CODE_RESEND_TOO_SOON, `Please wait ${Math.ceil(wait)} seconds before asking for another code.`, 429, "code_resend_too_soon", undefined, { "Retry-After": String(Math.ceil(wait)) });
       }
+    }
+    // Hard caps per phone number, in the database (survive restarts, shared by every server): SMS cost and code guessing stay bounded.
+    const sent = rowsOf<{ hour: number; day: number }>(await m.query(
+      `SELECT count(*) FILTER (WHERE created_at > now() - interval '1 hour')::int AS hour, count(*)::int AS day
+         FROM user_otps WHERE phone = $1 AND created_at > now() - interval '24 hours'`, [phone]))[0];
+    if (sent.hour >= OTP_PER_PHONE_HOUR || sent.day >= OTP_PER_PHONE_DAY) {
+      const retry = sent.day >= OTP_PER_PHONE_DAY ? 6 * 3600 : 30 * 60;
+      throw appError(ErrorCodes.CODE_RESEND_TOO_SOON, sent.day >= OTP_PER_PHONE_DAY
+        ? "Too many codes were sent to this number today. Please try again later or contact ChooLink support."
+        : "Too many codes were sent to this number. Please wait a while before asking again.", 429, "code_limit_reached", undefined, { "Retry-After": String(retry) });
     }
     await m.query(`UPDATE user_otps SET consumed_at = now() WHERE user_id = $1 AND purpose = $2 AND consumed_at IS NULL`, [userId, purpose]);
     const code = generateOtp();

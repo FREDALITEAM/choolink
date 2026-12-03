@@ -35,7 +35,7 @@ const imageOrigin = process.env.NEXT_PUBLIC_IMAGE_ORIGIN
 
 /** Paths whose pages and data are private or money-related: never cached. */
 const PRIVATE =
-  /^\/(pay|payment|payments|delivery|orders|account|vendor|admin|checkout|cart|notifications|thank-yous|login|register|verify|forgot|reset)(\/|$)/;
+  /^\/(pay|payment|payments|delivery|orders|account|vendor|admin|checkout|cart|notifications|thank-yous|login|register|verify|verify-email|forgot|reset)(\/|$)/;
 const marketplaceCache = (cacheName: string) =>
   new StaleWhileRevalidate({
     cacheName,

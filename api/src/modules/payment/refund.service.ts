@@ -7,7 +7,7 @@ import { writeAuditLog } from "@/lib/audit/writeAuditLog";
 import { AuditAction, AuditCategory } from "@/lib/audit/auditActions";
 import { buildPaginationMeta } from "@/lib/http/pagination";
 import { formatGhs, pesewasToGhs, proportional, rowsOf } from "@/lib/money/money";
-import { PaystackApiError, PaystackClient, createRefund, fetchRefund } from "@/lib/paystack";
+import { PaystackApiError, PaystackClient, createRefund, fetchRefund, listRefundsForTransaction } from "@/lib/paystack";
 import { adminIdsWith, dispatchAfterCommit, notify } from "@/lib/notifications/notify";
 import { NotificationType } from "@/lib/notifications/types";
 import { EmailService } from "@/lib/email/email.service";
@@ -25,7 +25,7 @@ interface RefundRow {
   id: string; order_id: string; payment_id: string; amount_pesewas: number; reason: string; initiated_by: Initiator; initiated_by_user_id: string | null;
   status: RefundStatus; paystack_refund_id: string | null; attempts: number; last_error: string | null;
   due_by: Date | null; approved_by_user_id: string | null; approved_at: Date | null; alerts_sent_at: Date | null; last_reminded_at: Date | null;
-  completed_at: Date | null; created_at: Date;
+  send_started_at: Date | null; completed_at: Date | null; created_at: Date;
 }
 interface PayRef {
   id: string; reference: string; status: string; amount_pesewas: number; commission_pesewas: number; recovery_pesewas: number;
@@ -205,24 +205,55 @@ export const RefundService = {
     return this.get(r.id);
   },
 
-  /** Sends a REQUESTED refund to Paystack. Safe to call repeatedly and concurrently (the row is claimed first). */
+  /**
+   * Sends a REQUESTED refund to Paystack, at most once. Safe to call repeatedly and concurrently (the row is claimed first).
+   * send_started_at is written BEFORE calling Paystack. If a later attempt finds it set without a Paystack refund id (the process died,
+   * or saving the answer failed, after Paystack may already have accepted it), it first asks Paystack for this transaction's refunds
+   * and adopts ours (merchant_note carries our id) instead of sending again. If Paystack cannot be asked, it waits; it never re-sends blind.
+   */
   async process(refundId: string): Promise<void> {
     if (!env.paystackSecretKey) return;
     const db = await getDataSource();
-    const claimed = rowsOf<RefundRow & { reference: string }>(await db.query(
+    const claimed = rowsOf<RefundRow & { reference: string; paystack_transaction_id: string | null }>(await db.query(
       `UPDATE refunds r SET attempts = attempts + 1, next_attempt_at = now() + interval '10 minutes'
          FROM payments p WHERE r.id = $1 AND p.id = r.payment_id AND r.status = 'REQUESTED' AND r.next_attempt_at <= now()
-       RETURNING r.*, p.reference`, [refundId]))[0];
+       RETURNING r.*, p.reference, p.paystack_transaction_id`, [refundId]))[0];
     if (!claimed) return;
+    const note = `ChooLink refund ${claimed.id}`;
+
+    if (claimed.send_started_at && !claimed.paystack_refund_id) {
+      let existing: { id: number; status: string } | null = null;
+      try {
+        const list = await listRefundsForTransaction(client(), claimed.paystack_transaction_id ?? claimed.reference);
+        const ours = list.find((x) => typeof x.merchant_note === "string" && x.merchant_note.includes(claimed.id));
+        existing = ours ? { id: ours.id, status: String(ours.status) } : null;
+      } catch (e) {
+        const msg = `Could not check Paystack for an earlier attempt: ${e instanceof Error ? e.message : "error"}`.slice(0, 300);
+        if (claimed.attempts >= BACKOFF_MINUTES.length) await this.markNeedsAttention(claimed.id, `${msg}. Check the Paystack dashboard before retrying.`);
+        else await db.query(`UPDATE refunds SET last_error = $2, next_attempt_at = now() + make_interval(mins => $3) WHERE id = $1`, [claimed.id, msg, BACKOFF_MINUTES[claimed.attempts - 1]]);
+        return;
+      }
+      if (existing) {
+        await db.query(`UPDATE refunds SET status = 'PROCESSING', paystack_refund_id = $2, last_error = NULL, next_attempt_at = now() + interval '30 minutes' WHERE id = $1`, [claimed.id, existing.id]);
+        if (existing.status === "processed") await this.complete(claimed.id);
+        else if (existing.status === "failed") await this.markNeedsAttention(claimed.id, "Paystack reported the refund as failed");
+        return;
+      }
+    }
+
     try {
+      await db.query(`UPDATE refunds SET send_started_at = now() WHERE id = $1`, [claimed.id]);
       const res = await createRefund(client(), { transaction: claimed.reference, amount: claimed.amount_pesewas, currency: "GHS",
-        customer_note: claimed.reason.slice(0, 100), merchant_note: `ChooLink refund ${claimed.id}` });
+        customer_note: claimed.reason.slice(0, 100), merchant_note: note });
       await db.query(`UPDATE refunds SET status = 'PROCESSING', paystack_refund_id = $2, last_error = NULL, next_attempt_at = now() + interval '30 minutes' WHERE id = $1`, [claimed.id, res.id]);
       if (res.status === "processed") await this.complete(claimed.id);
       await writeAuditLog({ category: AuditCategory.PAYMENT, action: AuditAction.REFUND_RETRIED, entityType: "refunds", entityId: claimed.id, summary: `Refund sent to Paystack (attempt ${claimed.attempts})` });
     } catch (err) {
       const msg = (err instanceof Error ? err.message : "Refund failed").slice(0, 300);
-      const permanent = err instanceof PaystackApiError && err.statusCode !== null && err.statusCode >= 400 && err.statusCode < 500 && err.statusCode !== 429;
+      // A clear 4xx answer means Paystack did NOT create the refund: the next attempt may send again without checking first.
+      const rejected = err instanceof PaystackApiError && err.statusCode !== null && err.statusCode >= 400 && err.statusCode < 500;
+      if (rejected) await db.query(`UPDATE refunds SET send_started_at = NULL WHERE id = $1`, [claimed.id]);
+      const permanent = rejected && (err as PaystackApiError).statusCode !== 429;
       const giveUp = permanent || claimed.attempts >= BACKOFF_MINUTES.length;
       if (giveUp) await this.markNeedsAttention(claimed.id, msg);
       else await db.query(`UPDATE refunds SET last_error = $2, next_attempt_at = now() + make_interval(mins => $3) WHERE id = $1`, [claimed.id, msg, BACKOFF_MINUTES[claimed.attempts - 1]]);

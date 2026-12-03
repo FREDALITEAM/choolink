@@ -6,18 +6,22 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import type { z } from "zod";
 import { AccessDenied } from "@/components/shared/AccessDenied";
 import { StatusBadge } from "@/components/shared/StatusBadge";
+import { Button } from "@/components/ui/Button";
+import { FormField } from "@/components/ui/FormField";
 import { NetworkButton } from "@/components/ui/NetworkButton";
+import { PasswordInput } from "@/components/ui/PasswordInput";
 import { Card } from "@/components/ui/Card";
 import { VendorPageHeader } from "@/components/vendor/VendorPageHeader";
 import { ErrorState } from "@/components/ui/ErrorState";
 import { FormAlert } from "@/components/ui/FormAlert";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { errorMessage } from "@/lib/api/errors";
+import { ApiError, errorMessage } from "@/lib/api/errors";
 import { applyApiErrors } from "@/lib/api/forms";
 import type { PrivateVendorDto } from "@/lib/api/types/vendor";
 import { toast } from "@/lib/toast";
 import { useVendor } from "../VendorContext";
-import { useMyVendor, useSetPayout } from "../hooks";
+import { formatDateTime } from "@/lib/format/dates";
+import { useMyVendor, useSetPayout, useWithdrawPayoutChange } from "../hooks";
 import {
   PayoutFields,
   emptyPayout,
@@ -81,10 +85,42 @@ function Current({ vendor }: { vendor: PrivateVendorDto }) {
   );
 }
 
+/** A new account waits for ChooLink's check (the team calls the owner); until then nothing changes for payouts. */
+function PendingChange({ vendor }: { vendor: PrivateVendorDto }) {
+  const { active } = useVendor();
+  const withdraw = useWithdrawPayoutChange(active.id);
+  const pending = vendor.payout.pendingChange;
+  if (!pending) return null;
+  return (
+    <Card className="flex flex-col gap-3 border-gold bg-gold-100 p-4 md:p-5" role="status">
+      <h2 className="text-[18px] leading-6 font-bold text-navy">Change waiting for ChooLink</h2>
+      <p className="text-[15px] leading-[22px] text-ink">
+        New account ending {pending.accountLast4} is waiting for ChooLink&apos;s check. Payouts still go
+        to your current account.
+      </p>
+      <p className="text-[13px] text-ink-muted">
+        {pending.bankName} · {pending.accountName} · asked {formatDateTime(pending.requestedAt)}
+      </p>
+      <Button
+        variant="outline"
+        className="w-fit"
+        loading={withdraw.isPending}
+        loadingLabel="Withdrawing…"
+        onClick={() => void withdraw.mutateAsync(undefined).catch((error) => toast.error(error))}
+      >
+        Withdraw change
+      </Button>
+    </Card>
+  );
+}
+
 function UpdateForm({ vendor }: { vendor: PrivateVendorDto }) {
   const { active } = useVendor();
   const save = useSetPayout(active.id);
   const [formError, setFormError] = useState<string | null>(null);
+  const [password, setPassword] = useState("");
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const isChange = vendor.payout.status !== "NOT_SET";
   const {
     register,
     handleSubmit,
@@ -102,18 +138,29 @@ function UpdateForm({ vendor }: { vendor: PrivateVendorDto }) {
 
   async function onSubmit(data: z.output<typeof payoutSchema>) {
     setFormError(null);
+    setPasswordError(null);
+    if (!password) {
+      setPasswordError("Enter your password to confirm it is you.");
+      return;
+    }
     try {
-      const saved = await save.mutateAsync(toPayoutInput(data, providers));
+      const saved = await save.mutateAsync({ ...toPayoutInput(data, providers), currentPassword: password });
       reset({ ...emptyPayout, method: data.method });
+      setPassword("");
       toast.success(
-        saved.payout.status === "ACTIVE"
-          ? "Payout account saved and active."
-          : saved.payout.status === "FAILED"
-            ? "Saved, but Paystack refused the account. See the reason above."
-            : "Payout account saved.",
+        saved.payout.pendingChange
+          ? "New payout account submitted. ChooLink will check it before payouts go there."
+          : saved.payout.status === "ACTIVE"
+            ? "Payout account saved and active."
+            : saved.payout.status === "FAILED"
+              ? "Saved, but Paystack refused the account. See the reason above."
+              : "Payout account saved.",
       );
     } catch (error) {
-      if (!applyApiErrors(error, setError, FIELDS)) setFormError(errorMessage(error));
+      const passwordField =
+        error instanceof ApiError && error.details.find((d) => d.field === "currentPassword");
+      if (passwordField) setPasswordError(passwordField.message);
+      else if (!applyApiErrors(error, setError, FIELDS)) setFormError(errorMessage(error));
     }
   }
 
@@ -121,8 +168,14 @@ function UpdateForm({ vendor }: { vendor: PrivateVendorDto }) {
     <Card className="p-4 md:p-5">
       <form noValidate onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-4">
         <h2 className="text-[18px] leading-6 font-bold text-navy">
-          {vendor.payout.status === "NOT_SET" ? "Add your payout account" : "Change payout account"}
+          {isChange ? "Change payout account" : "Add your payout account"}
         </h2>
+        {isChange ? (
+          <p className="text-[15px] leading-[22px] text-ink-muted">
+            To protect your money, a new account is checked by ChooLink (we may call you) before
+            payouts go there. Until then they keep going to your current account.
+          </p>
+        ) : null}
         {formError ? <FormAlert>{formError}</FormAlert> : null}
         <PayoutFields
           values={values}
@@ -141,6 +194,21 @@ function UpdateForm({ vendor }: { vendor: PrivateVendorDto }) {
           accountNumberInput={register("accountNumber")}
           accountNameInput={register("accountName")}
         />
+        <FormField
+          label="Your password"
+          help="We ask for it because this decides where your money goes."
+          error={passwordError ?? undefined}
+        >
+          {(control) => (
+            <PasswordInput
+              {...control}
+              autoComplete="current-password"
+              maxLength={200}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          )}
+        </FormField>
         <NetworkButton
           type="submit"
           className="w-fit"
@@ -184,6 +252,7 @@ export function PayoutSettings() {
       ) : (
         <>
           <Current vendor={query.data} />
+          <PendingChange vendor={query.data} />
           <UpdateForm vendor={query.data} />
         </>
       )}

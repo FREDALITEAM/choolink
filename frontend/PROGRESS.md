@@ -406,3 +406,18 @@ Built against the updated `api/` (`docs/API.md`, `order.controller.ts`, `order.s
 - `/auth/me` supplies `avatarUrl` from the vendor's logo and `avatarIsStoreLogo: true` for owners. The account page hides personal-photo upload for those owners and links to storefront settings; customers and staff retain their personal-photo controls.
 - Logo upload/removal invalidates `/auth/me` so the shared account avatar refreshes. The API's `vendor_uses_logo` response has friendly frontend wording.
 - **Checked against the local backend:** the owner profile returned the store-logo flag and URL, and `POST /account/avatar` returned 409 `vendor_uses_logo`. A customer profile did not carry the owner flag; avatar upload succeeded and the temporary photo was removed.
+
+## Backend update: security review (2026-12-03)
+
+- **Visitor IP:** every BFF, session and server-side call to the API (refresh included) carries `x-choolink-client-ip`, `-ts` and `-sig` (HMAC-SHA256 with `BFF_CLIENT_IP_SECRET`). The IP comes only from Vercel's `x-vercel-forwarded-for` / `x-real-ip` (outside production: `x-forwarded-for`, for local testing). `lib/api/client-ip.ts`, unit-tested. The browser's `x-forwarded-for` is no longer passed on. A 429 on refresh answers 429 "Too many attempts…" with `Retry-After` instead of "temporarily unavailable".
+- **Phone change** asks for the current password; after confirming, the screen says other devices were signed out and the old number was told.
+- **E-mail confirmation:** `/verify-email` (public, no-store, noindex; token removed from the address bar after use), banner with "Resend link" on the account page, hint on the sign-in page.
+- **SMS code limits:** `code_limit_reached` shows the API's message; resend and phone-change countdowns show minutes for long waits.
+- **Payout:** password required; pending change banner with "Withdraw change"; admin vendor page shows the pending account with Approve (call-the-owner hint) and Reject (note required).
+- **Staff invitations:** owner screen lists members and pending invites (Cancel); `/account/invitations` with Accept/Decline, linked from the account menu (count badge) and account page.
+- **Sign-out / session end** clears the cart, buy-now order, vendor application draft, delivery links and per-order flags (`lib/auth/user-data.ts`). A visitor who reaches a signed-in step keeps their cart.
+- **Polling** (vendor orders, order detail, store status): `lib/hooks/polling.ts` pauses while hidden, refetches at once on return, focus or reconnect, backs off to 30–60 s after repeated failures and at least a minute after a 429. New-order pushes still refetch the board at once, joining any poll in flight.
+- `/pay/*` sends `Cache-Control: no-store`, `X-Robots-Tag: noindex` and `Referrer-Policy: no-referrer`.
+- Dependencies: `serwist` / `@serwist/turbopack` 9.6.0, `esbuild` 0.28.2, `npm audit fix`: 0 vulnerabilities.
+- Removed `experimental.agentFeedback` (a development-only switch that made `next dev` add a "report Next.js feedback" block to AGENTS.md).
+- **Not yet checked against the local backend** (lint, type-check, unit tests and production build pass).

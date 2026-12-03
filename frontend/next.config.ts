@@ -73,10 +73,6 @@ const nextConfig: NextConfig = {
         ]
       : [],
   },
-  /* config options here */
-  experimental: {
-    agentFeedback: true,
-  },
   cacheComponents: true,
   partialPrefetching: true,
   reactCompiler: true,
@@ -101,17 +97,18 @@ const nextConfig: NextConfig = {
           { key: "X-Robots-Tag", value: "noindex" },
         ],
       })),
-      // The delivery link is a bearer token in the URL: never cache the page, never index it.
       // The service worker must be checked for updates on every visit.
       { source: "/serwist/:path*", headers: [{ key: "Cache-Control", value: "no-cache" }] },
-      {
-        source: "/delivery/:path*",
+      // Delivery and Pay for Me links carry a bearer token in the URL, and the e-mail confirmation link one in the query:
+      // never cache these pages, never index them, never leak the address as a referrer.
+      ...["/delivery/:path*", "/pay/:path*", "/verify-email"].map((source) => ({
+        source,
         headers: [
           { key: "Cache-Control", value: "no-store" },
           { key: "X-Robots-Tag", value: "noindex, nofollow" },
           { key: "Referrer-Policy", value: "no-referrer" },
         ],
-      },
+      })),
     ];
   },
   turbopack: {

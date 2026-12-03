@@ -83,7 +83,16 @@ describe("apiErrorFromBody", () => {
       "42",
     );
     expect(error.retryAfterSeconds).toBe(42);
-    expect(error.message).toBe("x");
+    expect(error.message).toBe("Too many attempts. Try again in 42 seconds.");
+  });
+
+  it("keeps the API's own words for specific 429s", () => {
+    const error = apiErrorFromBody(429, {
+      code: "CHL_E0209",
+      key: "code_limit_reached",
+      message: "Too many codes were sent to this number.",
+    });
+    expect(error.message).toBe("Too many codes were sent to this number.");
   });
 });
 
@@ -91,7 +100,7 @@ describe("tooManyAttemptsMessage", () => {
   it("reads naturally", () => {
     expect(tooManyAttemptsMessage(1)).toBe("Too many attempts. Try again in 1 second.");
     expect(tooManyAttemptsMessage(300)).toBe("Too many attempts. Try again in 5 minutes.");
-    expect(tooManyAttemptsMessage(undefined)).toBe("Too many attempts. Please try again shortly.");
+    expect(tooManyAttemptsMessage(undefined)).toBe("Too many attempts. Please wait a moment and try again.");
   });
 });
 

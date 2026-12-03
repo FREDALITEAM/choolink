@@ -170,11 +170,17 @@ export const VendorController = {
 
   /** Any signed-in user: applicants need the list before they are a vendor. */
   async payoutBanks(ctx: AuthedContext) { void ctx; return respond.ok(await VendorService.payoutBanks()); },
+  /** Body: the payout fields + currentPassword. Changing a live account creates a change for ChooLink to review. */
   async setPayout(ctx: VendorContext) {
     const v = new Validator(await ctx.body());
+    const currentPassword = v.string("currentPassword", { required: true, max: 200 });
     const input = readPayout(v);
     v.done();
-    return respond.updated(await VendorService.setPayout(ctx.actor, input, ctx.meta), "Payout details saved");
+    const res = await VendorService.setPayout(ctx.actor, input, currentPassword!, ctx.meta);
+    return respond.updated(res, res.payout.pendingChange ? "New payout account submitted. ChooLink will check it before payouts go there." : "Payout details saved");
+  },
+  async cancelPendingPayout(ctx: VendorContext) {
+    return respond.ok(await VendorService.cancelPendingPayout(ctx.actor, ctx.meta), "Payout change withdrawn");
   },
 
   async listStaff(ctx: VendorContext) { return respond.ok(await VendorService.listStaff(ctx.actor)); },
@@ -183,8 +189,13 @@ export const VendorController = {
     const v = new Validator(await ctx.body());
     const phone = v.phone("phone", { required: true });
     v.done();
-    return respond.created(await VendorService.addStaff(ctx.actor, phone, ctx.meta), "Staff member added");
+    return respond.ok(await VendorService.addStaff(ctx.actor, phone, ctx.meta), "Invitation sent. They join once they accept.");
   },
+  async cancelStaffInvite(ctx: VendorContext) { return respond.ok(await VendorService.cancelInvite(ctx.actor, ctx.id()), "Invitation cancelled"); },
+  /** For the invited person (any signed-in user). */
+  async myStaffInvites(ctx: AuthedContext) { return respond.ok(await VendorService.myInvites(ctx.actor)); },
+  async acceptStaffInvite(ctx: AuthedContext) { return respond.ok(await VendorService.answerInvite(ctx.actor, ctx.id(), true, ctx.meta), "You joined the store"); },
+  async declineStaffInvite(ctx: AuthedContext) { return respond.ok(await VendorService.answerInvite(ctx.actor, ctx.id(), false, ctx.meta), "Invitation declined"); },
   async removeStaff(ctx: VendorContext) {
     await VendorService.removeStaff(ctx.actor, ctx.id(), ctx.meta);
     return respond.ok(undefined, "Staff member removed");

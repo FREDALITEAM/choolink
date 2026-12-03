@@ -16,7 +16,7 @@ export function appError(
 const snake = (s: string) => s.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_");
 
 /**
- * Short factory helpers used by services/controllers:  `throw Errors.notFound("Student")`.
+ * Short factory helpers used by services/controllers:  `throw Errors.notFound("Order")`.
  * Every helper returns an error, so call sites read `throw Errors.x(...)` and TypeScript
  * knows control flow ends there.
  */

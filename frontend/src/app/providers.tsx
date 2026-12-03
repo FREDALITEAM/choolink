@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, focusManager } from "@tanstack/react-query";
 import { ApiError } from "@/lib/api/errors";
 import { Toaster } from "@/components/ui/Toaster";
 import { SessionRefresh } from "@/components/shared/SessionRefresh";
@@ -18,6 +18,20 @@ function makeQueryClient() {
         },
       },
     },
+  });
+}
+
+// TanStack only watches `visibilitychange`. Window focus counts too (a desktop vendor switching back from another app),
+// so polled screens refetch at once in both cases.
+if (typeof window !== "undefined") {
+  focusManager.setEventListener((handleFocus) => {
+    const onChange = () => handleFocus();
+    window.addEventListener("visibilitychange", onChange, false);
+    window.addEventListener("focus", onChange, false);
+    return () => {
+      window.removeEventListener("visibilitychange", onChange);
+      window.removeEventListener("focus", onChange);
+    };
   });
 }
 

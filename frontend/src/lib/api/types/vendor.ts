@@ -65,6 +65,8 @@ export type PrivateVendorDto = PublicVendorDto & {
     status: PayoutStatus;
     error: string | null;
     ready: boolean;
+    /** A new account waiting for ChooLink's check; payouts keep going to the account above until it is approved. */
+    pendingChange?: PendingPayoutChange | null;
   };
   refundPolicy: VendorRefundPolicyState;
   refundPolicyAcceptedVersion: number | null;
@@ -105,6 +107,22 @@ export type StaffDto = {
   phone: string | null;
   role: VendorRole;
   addedAt: string;
+};
+
+// mirrors VendorService.listStaff(): invitations show only a masked phone until the person accepts
+export type StaffInviteDto = { id: string; phone: string; invitedAt: string; expiresAt: string };
+
+// mirrors VendorService.listStaff() (GET /vendor/staff, and the answer of POST /vendor/staff and DELETE …/invites/{id})
+export type StaffListDto = { members: StaffDto[]; invites: StaffInviteDto[] };
+
+// mirrors VendorService.myInvites() (GET /account/staff-invites)
+export type MyStaffInviteDto = {
+  id: string;
+  vendorName: string;
+  vendorSlug: string;
+  invitedBy: string | null;
+  invitedAt: string;
+  expiresAt: string;
 };
 
 // mirrors vendorOrderDto() in order.shared.ts (GET /vendor/orders and /vendor/orders/{id}; the list has no timeline)
@@ -220,4 +238,13 @@ export type ZoneInput = {
   feeGhs: string;
   minOrderGhs: string;
   isActive?: boolean;
+};
+
+// mirrors payout.pendingChange in privateVendorDto() (vendor.service.ts)
+export type PendingPayoutChange = {
+  method: PayoutMethod;
+  bankName: string;
+  accountLast4: string;
+  accountName: string;
+  requestedAt: string;
 };

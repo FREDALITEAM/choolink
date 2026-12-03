@@ -48,6 +48,10 @@ export const AuditAction = {
   VENDOR_SUSPENDED: "vendor.suspend",
   VENDOR_REACTIVATED: "vendor.reactivate",
   VENDOR_PAYOUT_CHANGED: "vendor.payout_change",
+  VENDOR_PAYOUT_CHANGE_REQUESTED: "vendor.payout_change_requested",
+  VENDOR_PAYOUT_CHANGE_DECIDED: "vendor.payout_change_decided",
+  VENDOR_STAFF_INVITED: "vendor.staff_invited",
+  VENDOR_STAFF_INVITE_ANSWERED: "vendor.staff_invite_answered",
   VENDOR_PAYOUT_ACTIVATED: "vendor.payout_activate",
   VENDOR_COMMISSION_CHANGED: "vendor.commission_change",
   VENDOR_AVAILABILITY_CHANGED: "vendor.availability_change",
@@ -65,6 +69,7 @@ export const AuditAction = {
   PROMOTION_SAVED: "promotion.save",
   // orders
   ORDER_CREATED: "order.create",
+  EMAIL_VERIFIED: "auth.email_verified",
   ORDER_ITEMS_CHANGED: "order.items_change",
   ORDER_ACCEPTED: "order.accept",
   ORDER_REJECTED: "order.reject",

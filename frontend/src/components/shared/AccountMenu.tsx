@@ -3,11 +3,12 @@
 import Link from "next/link";
 import type { Route } from "next";
 import { usePathname, useRouter } from "next/navigation";
-import { Home, LogOut, Package, ShieldCheck, Store, User } from "lucide-react";
+import { Home, LogOut, MailOpen, Package, ShieldCheck, Store, User } from "lucide-react";
 import { Avatar } from "@/components/ui/Avatar";
 import { Button } from "@/components/ui/Button";
 import { DropdownMenu, type MenuItem } from "@/components/ui/DropdownMenu";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { useMyStaffInvites } from "@/features/account/hooks";
 import { useLogout, useMe } from "@/features/auth/hooks";
 import { formatPhone } from "@/lib/format/phone";
 
@@ -19,6 +20,7 @@ export function AccountMenu() {
   const pathname = usePathname();
   const me = useMe();
   const logout = useLogout();
+  const invites = useMyStaffInvites(Boolean(me.data));
 
   if (me.isPending) return <Skeleton className="size-11 rounded-full" />;
   const user = me.data;
@@ -52,6 +54,15 @@ export function AccountMenu() {
     { label: "Account", icon: <User {...icon} />, href: "/account" as Route },
     { label: "Orders I placed", icon: <Package {...icon} />, href: "/orders" as Route },
   ];
+  const inviteCount = invites.data?.length ?? 0;
+  if (inviteCount > 0) {
+    items.push({
+      label: "Staff invitations",
+      icon: <MailOpen {...icon} />,
+      href: "/account/invitations" as Route,
+      badge: inviteCount,
+    });
+  }
   if (user.vendors.length > 0) {
     items.push(
       inVendorWorkspace

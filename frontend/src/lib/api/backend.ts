@@ -8,6 +8,7 @@ import {
   clearSessionCookies,
   setSessionCookies,
 } from "@/lib/auth/cookies";
+import { clientIpHeaders } from "./client-ip";
 import { createRefresher, type RefreshResult } from "./refresh";
 import {
   ERR_SESSION_EXPIRED,
@@ -15,6 +16,7 @@ import {
   ERR_UNAUTHORIZED,
   ERR_UNREACHABLE,
   errorResponse,
+  rateLimitedResponse,
 } from "./http";
 import type { ApiEnvelope } from "./types/common";
 import type { RefreshedTokensDto } from "./types/auth";
@@ -25,7 +27,6 @@ const FORWARDED_REQUEST_HEADERS = [
   "accept",
   "x-vendor-id",
   "user-agent",
-  "x-forwarded-for",
 ];
 const FORWARDED_RESPONSE_HEADERS = [
   "content-type",
@@ -38,12 +39,15 @@ export function backendUrl(path: string): string {
   return `${env().API_URL}/api/v1/${path}`;
 }
 
-async function refreshWithBackend(refreshToken: string): Promise<RefreshResult> {
+async function refreshWithBackend(
+  refreshToken: string,
+  extraHeaders: Record<string, string>,
+): Promise<RefreshResult> {
   let response: Response;
   try {
     response = await fetch(backendUrl("auth/refresh"), {
       method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      headers: { "Content-Type": "application/json", Accept: "application/json", ...extraHeaders },
       body: JSON.stringify({ refreshToken }),
       cache: "no-store",
     });
@@ -53,7 +57,10 @@ async function refreshWithBackend(refreshToken: string): Promise<RefreshResult> 
   const body = (await response.json().catch(() => null)) as
     ApiEnvelope<RefreshedTokensDto> | { key?: string } | null;
   if (response.ok && body && "data" in body && body.data) return { ok: true, tokens: body.data };
-  if (response.status === 408 || response.status === 425 || response.status === 429 || response.status >= 500) {
+  if (response.status === 429) {
+    return { ok: false, network: false, rateLimited: true, retryAfter: response.headers.get("Retry-After") ?? undefined };
+  }
+  if (response.status === 408 || response.status === 425 || response.status >= 500) {
     return { ok: false, network: true };
   }
   return { ok: false, network: false, key: body && "key" in body ? body.key : undefined };
@@ -63,8 +70,19 @@ async function refreshWithBackend(refreshToken: string): Promise<RefreshResult> 
 const globalForRefresh = globalThis as typeof globalThis & {
   __chooRefresh?: ReturnType<typeof createRefresher>;
 };
-export const refreshSession = (refreshToken: string) =>
-  (globalForRefresh.__chooRefresh ??= createRefresher(refreshWithBackend))(refreshToken);
+/** Refreshes the session; `req` provides the visitor's signed IP so the API rate-limits that visitor, not this server. */
+export const refreshSession = (refreshToken: string, req: NextRequest) =>
+  (globalForRefresh.__chooRefresh ??= createRefresher(refreshWithBackend))(
+    refreshToken,
+    clientIpHeaders(req.headers),
+  );
+
+/** The response for a refresh that did not succeed: 429 (wait), 502 (unreachable) or 401 with the cookies cleared. */
+export function refreshFailure(result: Exclude<RefreshResult, { ok: true }>): Outcome {
+  if ("rateLimited" in result) return { response: rateLimitedResponse(result.retryAfter) };
+  if (result.network) return { response: errorResponse(ERR_UNREACHABLE) };
+  return { response: errorResponse(ERR_SESSION_EXPIRED), clear: true };
+}
 
 export function forwardedHeaders(req: NextRequest): Headers {
   const headers = new Headers();
@@ -72,6 +90,7 @@ export function forwardedHeaders(req: NextRequest): Headers {
     const value = req.headers.get(name);
     if (value) headers.set(name, value);
   }
+  for (const [name, value] of Object.entries(clientIpHeaders(req.headers))) headers.set(name, value);
   const vendor = req.cookies.get(VENDOR_COOKIE)?.value;
   if (vendor && !headers.has("x-vendor-id")) headers.set("x-vendor-id", vendor);
   headers.set("x-request-id", req.headers.get("x-request-id") ?? crypto.randomUUID());
@@ -120,15 +139,10 @@ export async function callBackend(req: NextRequest, spec: Spec): Promise<Outcome
   const buffered = hasBody && replayable ? await req.arrayBuffer() : null;
 
   if (!accessToken && refreshToken) {
-    const result = await refreshSession(refreshToken);
-    if (result.ok) {
-      tokens = result.tokens;
-      accessToken = result.tokens.accessToken;
-    } else if (result.network) {
-      return { response: errorResponse(ERR_UNREACHABLE) };
-    } else {
-      return { response: errorResponse(ERR_SESSION_EXPIRED), clear: true };
-    }
+    const result = await refreshSession(refreshToken, req);
+    if (!result.ok) return refreshFailure(result);
+    tokens = result.tokens;
+    accessToken = result.tokens.accessToken;
   }
 
   const send = (token: string | undefined) => {
@@ -159,20 +173,15 @@ export async function callBackend(req: NextRequest, spec: Spec): Promise<Outcome
     if (!refreshToken) {
       return { response: errorResponse(ERR_SESSION_EXPIRED), clear: true };
     }
-    const result = await refreshSession(refreshToken);
-    if (result.ok) {
-      tokens = result.tokens;
-      if (replayable) {
-        try {
-          upstream = await send(result.tokens.accessToken);
-        } catch {
-          return { response: errorResponse(ERR_UNREACHABLE), tokens };
-        }
+    const result = await refreshSession(refreshToken, req);
+    if (!result.ok) return refreshFailure(result);
+    tokens = result.tokens;
+    if (replayable) {
+      try {
+        upstream = await send(result.tokens.accessToken);
+      } catch {
+        return { response: errorResponse(ERR_UNREACHABLE), tokens };
       }
-    } else if (result.network) {
-      return { response: errorResponse(ERR_UNREACHABLE) };
-    } else {
-      return { response: errorResponse(ERR_SESSION_EXPIRED), clear: true };
     }
   }
 

@@ -5,7 +5,7 @@ export { PaystackClient } from "./client";
 export { initializeTransaction, verifyTransaction, verifyTransactionMatches } from "./transactions";
 export { verifyWebhookSignature, parseAndVerifyWebhook } from "./webhook";
 export { toSubunit, fromSubunit } from "./currency";
-export { createSubaccount, updateSubaccount, listBanks, createRefund, fetchRefund } from "./subaccounts";
+export { createSubaccount, updateSubaccount, listBanks, createRefund, fetchRefund, listRefundsForTransaction } from "./subaccounts";
 export type {
   PaystackClientOptions, PaystackResponse, InitializeTransactionInput, InitializeTransactionData,
   VerifyTransactionData, PaystackTransactionStatus, PaystackWebhookEvent, PaystackChannel,

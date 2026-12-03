@@ -9,6 +9,8 @@ const PROTECTED_PREFIXES = [
   "/vendor",
   "/admin",
 ];
+// Public pages under a protected prefix. Everything outside PROTECTED_PREFIXES (e.g. /verify-email, opened from an e-mail
+// while signed out, and /pay/…) is public already and never reaches the check below.
 const PUBLIC_EXCEPTIONS = ["/admin/activate"];
 
 const matches = (pathname: string, prefix: string) =>

@@ -3,8 +3,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, sessionApi } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/errors";
-import type { MeDto, SessionDto } from "@/lib/api/types/auth";
+import type { EmailLinkSentDto, EmailVerifiedDto, MeDto, SessionDto } from "@/lib/api/types/auth";
 import type { CodeSentDto } from "@/lib/api/types/config";
+import { clearUserData } from "@/lib/auth/user-data";
 import { parseGhanaPhone } from "@/lib/format/phone";
 import { toast } from "@/lib/toast";
 import { authKeys } from "./keys";
@@ -152,6 +153,7 @@ export function useLogout() {
   const mutation = useMutation({
     mutationFn: () => sessionApi.post<void>("logout"),
     onSuccess: () => {
+      clearUserData();
       queryClient.clear();
       queryClient.setQueryData(authKeys.me(), null);
       toast.success("You're signed out.");
@@ -159,4 +161,38 @@ export function useLogout() {
     onError: (error) => toast.error(error),
   });
   return { mutate: mutation.mutate, isPending: mutation.isPending };
+}
+
+/** Confirms an e-mail address with the token from the link (works signed out). */
+export function useVerifyEmail() {
+  const queryClient = useQueryClient();
+  const mutation = useMutation({
+    mutationFn: async (token: string) =>
+      (await api.post<EmailVerifiedDto>("auth/verify-email", { body: { token } })).data,
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: authKeys.me() }),
+  });
+  return {
+    mutate: mutation.mutate,
+    isPending: mutation.isPending,
+    isSuccess: mutation.isSuccess,
+    error: mutation.error,
+    data: mutation.data,
+  };
+}
+
+/** Signed in: sends the confirmation link again. A 429 (`code_resend_too_soon`) carries the API's own wording. */
+export function useResendEmailLink() {
+  const queryClient = useQueryClient();
+  const mutation = useMutation({
+    mutationFn: async () => await api.post<EmailLinkSentDto>("auth/verify-email/resend"),
+    onSuccess: ({ data, message }) => {
+      if (data.sent) toast.success(message || "We sent you a new link.");
+      else {
+        toast.info(message);
+        void queryClient.invalidateQueries({ queryKey: authKeys.me() });
+      }
+    },
+    onError: (error) => toast.error(error),
+  });
+  return { mutate: mutation.mutate, isPending: mutation.isPending, isSuccess: mutation.isSuccess };
 }
