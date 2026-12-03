@@ -15,6 +15,7 @@ import {
   Plus,
   ShoppingBag,
   Sparkles,
+  UtensilsCrossed,
   Store,
   Users,
 } from "lucide-react";
@@ -44,6 +45,50 @@ type Props = {
 };
 
 const MAX_EXTRA_QUANTITY = 10;
+
+/** Long descriptions are cut to a few lines with "Read more"; short ones show in full. */
+const LONG_DESCRIPTION = 180;
+
+/** The vendor's own words about the meal, shown as a card so it is read before the options. */
+function AboutMeal({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const long = text.length > LONG_DESCRIPTION || text.split("\n").length > 4;
+  return (
+    <section
+      aria-labelledby="about-meal"
+      className="relative overflow-hidden rounded-2xl border border-gold/40 bg-gold-100/70 py-3.5 pr-4 pl-5"
+    >
+      <span aria-hidden className="absolute inset-y-3 left-0 w-1 rounded-r-full bg-gold" />
+      <h2
+        id="about-meal"
+        className="mb-1.5 flex items-center gap-1.5 text-[12px] leading-4 font-bold tracking-[0.1em] text-gold-600 uppercase"
+      >
+        <UtensilsCrossed size={14} strokeWidth={2} aria-hidden />
+        About this meal
+      </h2>
+      <p
+        id="about-meal-text"
+        className={cn(
+          "text-[16px] leading-6 font-medium whitespace-pre-line text-navy",
+          long && !open && "line-clamp-4",
+        )}
+      >
+        {text}
+      </p>
+      {long ? (
+        <button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          aria-expanded={open}
+          aria-controls="about-meal-text"
+          className="mt-1.5 inline-flex h-8 items-center rounded-full text-[13px] font-bold text-navy underline decoration-gold decoration-2 underline-offset-4 hover:decoration-navy focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"
+        >
+          {open ? "Show less" : "Read more"}
+        </button>
+      ) : null}
+    </section>
+  );
+}
 
 /** A small round − / + pair used inside an extra card (the meal's own quantity uses the full QuantityStepper). */
 function MiniStepper({
@@ -289,7 +334,9 @@ export function MealDetail({ meal, onAdded, priorityImage, showName = true }: Pr
           />
         </div>
 
-        <ul className="flex flex-wrap gap-2" aria-label="About this meal">
+        {meal.description ? <AboutMeal text={meal.description} /> : null}
+
+        <ul className="flex flex-wrap gap-2" aria-label="Ordering details">
           <li
             className={cn(
               chip,
@@ -329,10 +376,6 @@ export function MealDetail({ meal, onAdded, priorityImage, showName = true }: Pr
             </li>
           ) : null}
         </ul>
-
-        {meal.description ? (
-          <p className="text-[15px] leading-[23px] text-ink">{meal.description}</p>
-        ) : null}
       </div>
 
       {meal.extras.length > 0 ? (
