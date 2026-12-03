@@ -373,11 +373,7 @@ export default async function HomePage() {
             subtitle="Meals from vendors ready to take orders."
             seeAllHref={"/explore?availableOnly=true" as Route}
           />
-          <MealGrid
-            meals={availableNow.slice(0, 8)}
-            priorityCount={2}
-            cardClassName="rounded-2xl border border-line bg-white p-2 pb-3 shadow-card transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:shadow-raised"
-          />
+          <MealGrid meals={availableNow.slice(0, 8)} priorityCount={2} />
         </section>
       ) : null}
 
@@ -439,11 +435,7 @@ export default async function HomePage() {
       {trending.items.length > 0 ? (
         <section aria-labelledby="trending" className="flex flex-col gap-5">
           <SectionHeader id="trending" title={trending.label} />
-          <MealRow
-            meals={trending.items}
-            label={`${trending.label}: meals`}
-            cardClassName="rounded-2xl border border-line bg-white p-2 pb-3 shadow-card transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:shadow-raised"
-          />
+          <MealRow meals={trending.items} label={`${trending.label}: meals`} />
         </section>
       ) : null}
 
@@ -510,11 +502,7 @@ export default async function HomePage() {
           className="flex flex-col gap-5 rounded-2xl border border-line bg-white p-4 shadow-card sm:p-5 md:gap-6 md:p-6"
         >
           <SectionHeader id="popular" title={popular.label} />
-          <MealRow
-            meals={popular.items}
-            label={`${popular.label}: meals`}
-            cardClassName="rounded-2xl border border-line bg-white p-2 pb-3 shadow-card transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:shadow-raised"
-          />
+          <MealRow meals={popular.items} label={`${popular.label}: meals`} />
         </section>
       ) : null}
 
@@ -524,11 +512,7 @@ export default async function HomePage() {
           className="flex flex-col gap-5 rounded-2xl border border-gold/30 bg-gold-100/60 p-4 sm:p-5 md:gap-6 md:p-6"
         >
           <SectionHeader id="featured" title={featured.label} />
-          <MealRow
-            meals={featured.items}
-            label={`${featured.label}: meals`}
-            cardClassName="rounded-2xl border border-line bg-white p-2 pb-3 shadow-card transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:shadow-raised"
-          />
+          <MealRow meals={featured.items} label={`${featured.label}: meals`} />
         </section>
       ) : null}
 

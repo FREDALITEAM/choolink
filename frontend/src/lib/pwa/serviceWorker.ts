@@ -13,45 +13,20 @@ export const swEnabled = () =>
   "serviceWorker" in navigator &&
   (process.env.NODE_ENV === "production" || process.env.NEXT_PUBLIC_SW_DEV === "1");
 
-type State = { waiting: boolean };
-let state: State = { waiting: false };
 let serwist: Serwist | null = null;
-let userAskedToUpdate = false;
-const listeners = new Set<() => void>();
-const emit = (next: State) => {
-  state = next;
-  for (const l of listeners) l();
-};
 
-export const subscribeSw = (listener: () => void) => {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-};
-export const getSwState = () => state;
-const SERVER_STATE: State = { waiting: false };
-export const getServerSwState = () => SERVER_STATE;
-
-/** Registers the worker once. A new version waits; the page offers "Refresh" instead of reloading by itself. */
+/**
+ * Registers the worker once. New versions install and take over silently (the worker skips waiting); the page is never
+ * reloaded for an update, so nothing typed or in progress is lost. The next full page load runs the new version.
+ */
 export function registerServiceWorker() {
   if (serwist || !swEnabled()) return;
   serwist = new Serwist(SW_URL, { scope: "/", type: "classic" });
-  serwist.addEventListener("waiting", () => emit({ waiting: true }));
-  serwist.addEventListener("controlling", () => {
-    // Only reload when the person pressed Refresh; a first install or another tab's update never reloads this page.
-    if (userAskedToUpdate) window.location.reload();
-  });
   void serwist.register();
   // Look for a new version when the app comes back to the foreground.
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") void serwist?.update();
   });
-}
-
-export function applyUpdate() {
-  userAskedToUpdate = true;
-  serwist?.messageSkipWaiting();
 }
 
 /** The active registration, or null when there is no worker (development, unsupported browser). */

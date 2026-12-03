@@ -12,7 +12,7 @@ export function PhotoCarousel({ images, name, priority }: Props) {
 
   if (images.length === 0) {
     return (
-      <div className="relative aspect-[4/3] overflow-hidden rounded-xl bg-navy-50">
+      <div className="relative aspect-[16/10] overflow-hidden rounded-xl bg-navy-50">
         <FoodImage src={null} alt={`${name}: no photo yet`} sizes="100vw" />
       </div>
     );
@@ -31,7 +31,7 @@ export function PhotoCarousel({ images, name, priority }: Props) {
         className="flex snap-x snap-mandatory [scrollbar-width:none] overflow-x-auto rounded-xl focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none [&::-webkit-scrollbar]:hidden"
       >
         {images.map((image, i) => (
-          <div key={image.id} className="relative aspect-[4/3] w-full shrink-0 snap-center">
+          <div key={image.id} className="relative aspect-[16/10] w-full shrink-0 snap-center">
             <FoodImage
               src={image.url ?? image.cardUrl}
               alt={images.length > 1 ? `${name}, photo ${i + 1} of ${images.length}` : name}

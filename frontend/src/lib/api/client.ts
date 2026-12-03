@@ -1,7 +1,7 @@
 import { apiErrorFromBody, networkError } from "./errors";
 import { signalNetwork } from "./signals";
 import type { ApiEnvelope, ApiResult } from "./types/common";
-import { browserOffline } from "@/lib/hooks/useOnline";
+import { STALL_MS, browserOffline, recordResponseTime, recordStall } from "@/lib/hooks/useOnline";
 import { ACCESS_EXPIRY_COOKIE } from "@/lib/auth/session-cookies";
 import { clearUserData } from "@/lib/auth/user-data";
 
@@ -76,6 +76,10 @@ async function request<T>(
   // Read before the call: the proxy clears the cookies in the same answer that says the session expired.
   const hadSession = hasSessionCookie();
 
+  // How long ChooLink takes to answer feeds the slow-connection notice; a call still waiting after STALL_MS counts at once.
+  const startedAt = performance.now();
+  const timed = !(body instanceof FormData); // an upload is slow because of its size, not the network
+  const stall = timed ? setTimeout(recordStall, STALL_MS) : undefined;
   let response: Response;
   try {
     response = await fetch(url, {
@@ -89,9 +93,12 @@ async function request<T>(
     if (error instanceof DOMException && error.name === "AbortError") throw error;
     signalNetwork(false);
     throw networkError(!browserOffline());
+  } finally {
+    clearTimeout(stall);
   }
 
   signalNetwork(true);
+  if (timed) recordResponseTime(performance.now() - startedAt);
   const text = await response.text();
   let parsed: unknown;
   try {

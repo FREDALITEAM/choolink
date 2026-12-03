@@ -4,11 +4,22 @@ import type { Route } from "next";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Bike, Clock, HandCoins, Plus, ShoppingBag, Store, Users } from "lucide-react";
+import Image from "next/image";
+import {
+  Bike,
+  Check,
+  ChevronRight,
+  Clock,
+  HandCoins,
+  Minus,
+  Plus,
+  ShoppingBag,
+  Sparkles,
+  Store,
+  Users,
+} from "lucide-react";
 import { Price } from "@/components/shared/Price";
-import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { Checkbox } from "@/components/ui/Checkbox";
 import { QuantityStepper } from "@/components/ui/QuantityStepper";
 import { OWN_STORE_MESSAGE, useAddToCart, useIsOwnStore } from "@/features/cart/hooks";
 import { MAX_LINE_QUANTITY, useBuyNowStore, type CartExtra } from "@/features/cart/store";
@@ -34,48 +45,142 @@ type Props = {
 
 const MAX_EXTRA_QUANTITY = 10;
 
-function ExtraRow({
+/** A small round − / + pair used inside an extra card (the meal's own quantity uses the full QuantityStepper). */
+function MiniStepper({
+  value,
+  max,
+  name,
+  onChange,
+}: {
+  value: number;
+  max: number;
+  name: string;
+  onChange: (q: number) => void;
+}) {
+  const button =
+    "grid size-9 place-items-center rounded-full transition-colors focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none disabled:opacity-40";
+  return (
+    <div role="group" aria-label={`How many ${name}`} className="flex items-center gap-1">
+      <button
+        type="button"
+        className={cn(button, "bg-white text-navy ring-1 ring-line hover:bg-navy-50")}
+        aria-label={value === 1 ? `Remove ${name}` : `One less ${name}`}
+        onClick={() => onChange(value - 1)}
+      >
+        <Minus size={16} strokeWidth={2.25} aria-hidden />
+      </button>
+      <span
+        aria-live="polite"
+        className="w-6 text-center text-[15px] font-bold text-navy tabular-nums"
+      >
+        {value}
+      </span>
+      <button
+        type="button"
+        className={cn(button, "bg-navy text-white hover:bg-navy-700")}
+        aria-label={`One more ${name}`}
+        disabled={value >= max}
+        onClick={() => onChange(value + 1)}
+      >
+        <Plus size={16} strokeWidth={2.25} aria-hidden />
+      </button>
+    </div>
+  );
+}
+
+/**
+ * One extra as a tappable card. Single extras toggle with a check; extras that can be taken several times start with
+ * "Add" and become a − n + counter. Unavailable ones stay visible (so people know they exist) but cannot be chosen.
+ */
+function ExtraOption({
   extra,
   value,
+  disabled,
   onChange,
 }: {
   extra: ExtraDto;
   value: number;
+  disabled: boolean;
   onChange: (q: number) => void;
 }) {
   const max = Math.min(extra.maxQuantity, MAX_EXTRA_QUANTITY);
+  const selected = value > 0;
   const price = `+${formatGhs(extra.priceGhs)}`;
+  const shell = cn(
+    "flex min-h-16 w-full items-center gap-3 rounded-xl border-2 px-3.5 py-2.5 text-left transition-colors",
+    selected ? "border-navy bg-navy-50" : "border-line bg-white",
+  );
 
   if (!extra.isAvailable) {
     return (
-      <li className="flex min-h-11 items-center justify-between gap-3 py-1 text-ink-muted">
-        <span className="text-[15px]">{extra.name}</span>
-        <Badge tone="neutral">Unavailable</Badge>
+      <li className={cn(shell, "border-dashed bg-canvas")}>
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate text-[15px] leading-5 font-semibold text-ink-muted line-through decoration-ink-muted/40">
+            {extra.name}
+          </span>
+          <span className="text-[12px] leading-4 text-ink-muted">Not available right now</span>
+        </span>
       </li>
     );
   }
+
+  const label = (
+    <span className="flex min-w-0 flex-1 flex-col">
+      <span className="truncate text-[15px] leading-5 font-semibold text-navy">{extra.name}</span>
+      <span className="text-[13px] leading-[18px] font-semibold text-ink-muted tabular-nums">
+        {price}
+        {max > 1 ? <span className="font-medium"> each · up to {max}</span> : null}
+      </span>
+    </span>
+  );
+
   if (max <= 1) {
     return (
       <li>
-        <Checkbox
-          checked={value > 0}
-          onCheckedChange={(checked) => onChange(checked ? 1 : 0)}
-          description={price}
+        <button
+          type="button"
+          role="checkbox"
+          aria-checked={selected}
+          disabled={disabled}
+          onClick={() => onChange(selected ? 0 : 1)}
+          className={cn(
+            shell,
+            "focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none disabled:opacity-60",
+            !selected && "hover:border-navy/40",
+          )}
         >
-          {extra.name}
-        </Checkbox>
+          {label}
+          <span
+            aria-hidden
+            className={cn(
+              "grid size-7 shrink-0 place-items-center rounded-full border-2 transition-colors",
+              selected ? "border-navy bg-navy text-white" : "border-line bg-white",
+            )}
+          >
+            {selected ? <Check size={15} strokeWidth={3} /> : null}
+          </span>
+        </button>
       </li>
     );
   }
+
   return (
-    <li className="flex items-center justify-between gap-3 py-1">
-      <span className="flex flex-col">
-        <span className="text-[15px] leading-[22px] text-ink">{extra.name}</span>
-        <span className="text-[13px] leading-[18px] font-medium text-ink-muted">
-          {price} each · up to {max}
-        </span>
-      </span>
-      <QuantityStepper value={value} min={0} max={max} onChange={onChange} label={extra.name} />
+    <li className={shell}>
+      {label}
+      {selected ? (
+        <MiniStepper value={value} max={max} name={extra.name} onChange={onChange} />
+      ) : (
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => onChange(1)}
+          aria-label={`Add ${extra.name}`}
+          className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full bg-white px-3.5 text-[13px] font-bold text-navy ring-1 ring-line transition-colors hover:bg-navy hover:text-white focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none disabled:opacity-60"
+        >
+          <Plus size={15} strokeWidth={2.25} aria-hidden />
+          Add
+        </button>
+      )}
     </li>
   );
 }
@@ -98,7 +203,10 @@ export function MealDetail({ meal, onAdded, priorityImage, showName = true }: Pr
   const selected: CartExtra[] = meal.extras
     .filter((e) => e.isAvailable && (chosen[e.id] ?? 0) > 0)
     .map((e) => ({ extraId: e.id, name: e.name, priceGhs: e.priceGhs, quantity: chosen[e.id] }));
-  const unit = addGhs(meal.priceGhs, ...selected.map((e) => mulGhs(e.priceGhs, e.quantity)));
+  const extrasEach = addGhs("0.00", ...selected.map((e) => mulGhs(e.priceGhs, e.quantity)));
+  const unit = addGhs(meal.priceGhs, extrasEach);
+  const extrasCount = selected.reduce((n, e) => n + e.quantity, 0);
+  const prep = meal.prepMinutes ?? meal.vendor.avgPrepMinutes;
   const total = mulGhs(unit, quantity);
 
   const vendor = {
@@ -127,70 +235,137 @@ export function MealDetail({ meal, onAdded, priorityImage, showName = true }: Pr
     router.push(`/checkout?buy=now&mode=${mode}` as Route);
   }
 
+  const chip =
+    "inline-flex h-8 items-center gap-1.5 rounded-full border border-line bg-white px-3 text-[13px] font-semibold text-ink";
+
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-5">
       <PhotoCarousel images={meal.images} name={meal.name} priority={priorityImage} />
 
-      <div className="flex flex-col gap-1">
+      <div className="flex flex-col gap-3">
         {showName ? (
-          <h1 className="text-[22px] leading-7 font-bold text-navy">{meal.name}</h1>
+          <h1 className="text-[24px] leading-[30px] font-extrabold tracking-[-0.01em] text-navy">
+            {meal.name}
+          </h1>
         ) : null}
-        <p className="text-[15px] leading-[22px]">
+        <div className="flex items-start justify-between gap-3">
           <Link
             href={vendorHref(meal.vendor.slug)}
-            className="font-semibold text-navy hover:underline"
+            className="group flex min-w-0 items-center gap-2.5 rounded-lg focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"
           >
-            {meal.vendor.name}
+            <span className="relative grid size-10 shrink-0 place-items-center overflow-hidden rounded-full bg-navy-50 text-navy ring-1 ring-line">
+              {meal.vendor.logoUrl ? (
+                <Image
+                  src={meal.vendor.logoUrl}
+                  alt=""
+                  fill
+                  unoptimized
+                  sizes="40px"
+                  className="object-cover"
+                />
+              ) : (
+                <Store size={18} strokeWidth={1.75} aria-hidden />
+              )}
+            </span>
+            <span className="flex min-w-0 flex-col">
+              <span className="flex items-center gap-0.5 truncate text-[15px] leading-5 font-bold text-navy group-hover:underline">
+                {meal.vendor.name}
+                <ChevronRight
+                  size={16}
+                  strokeWidth={2}
+                  aria-hidden
+                  className="shrink-0 text-ink-muted"
+                />
+              </span>
+              <span className="truncate text-[13px] leading-[18px] text-ink-muted">
+                {meal.vendor.location.area}, {meal.vendor.location.town}
+              </span>
+            </span>
           </Link>
-          <span className="text-ink-muted">
-            {" "}
-            · {meal.vendor.location.area}, {meal.vendor.location.town}
-          </span>
-        </p>
-        <Price value={meal.priceGhs} size="detail" className="mt-1" />
-      </div>
+          <Price
+            value={meal.priceGhs}
+            size="feature"
+            className="shrink-0 pt-1 [&>span:last-child]:text-[22px]"
+          />
+        </div>
 
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px] leading-[18px] font-medium text-ink-muted">
-        {reason ? (
-          <Badge tone={meal.isAvailable ? "neutral" : "danger"}>{reason}</Badge>
-        ) : (
-          <Badge tone="success">Open now</Badge>
-        )}
-        {(meal.prepMinutes ?? meal.vendor.avgPrepMinutes) ? (
-          <span className="inline-flex items-center gap-1">
-            <Clock size={16} strokeWidth={1.75} aria-hidden />
-            About {meal.prepMinutes ?? meal.vendor.avgPrepMinutes} min
-          </span>
-        ) : null}
-        {meal.vendor.pickupEnabled ? (
-          <span className="inline-flex items-center gap-1">
-            <Store size={16} strokeWidth={1.75} aria-hidden />
-            Pickup
-          </span>
-        ) : null}
-        {meal.vendor.deliveryEnabled ? (
-          <span className="inline-flex items-center gap-1">
-            <Bike size={16} strokeWidth={1.75} aria-hidden />
-            Delivery
-          </span>
+        <ul className="flex flex-wrap gap-2" aria-label="About this meal">
+          <li
+            className={cn(
+              chip,
+              reason
+                ? meal.isAvailable
+                  ? "border-transparent bg-navy-100 text-navy"
+                  : "border-transparent bg-danger-50 text-danger"
+                : "border-transparent bg-success-50 text-success",
+            )}
+          >
+            <span
+              aria-hidden
+              className={cn(
+                "size-2 rounded-full",
+                reason ? (meal.isAvailable ? "bg-navy" : "bg-danger") : "bg-success",
+              )}
+            />
+            {reason ?? "Open now"}
+          </li>
+          {prep ? (
+            <li className={chip}>
+              <Clock size={15} strokeWidth={1.75} aria-hidden className="text-navy" />
+              About {prep} min
+            </li>
+          ) : null}
+          {meal.vendor.pickupEnabled || meal.vendor.deliveryEnabled ? (
+            <li className={chip}>
+              {meal.vendor.pickupEnabled ? (
+                <Store size={15} strokeWidth={1.75} aria-hidden className="text-navy" />
+              ) : null}
+              {meal.vendor.deliveryEnabled ? (
+                <Bike size={15} strokeWidth={1.75} aria-hidden className="text-navy" />
+              ) : null}
+              {[meal.vendor.pickupEnabled && "Pickup", meal.vendor.deliveryEnabled && "Delivery"]
+                .filter(Boolean)
+                .join(" · ")}
+            </li>
+          ) : null}
+        </ul>
+
+        {meal.description ? (
+          <p className="text-[15px] leading-[23px] text-ink">{meal.description}</p>
         ) : null}
       </div>
-
-      {meal.description ? (
-        <p className="text-[15px] leading-[22px] text-ink">{meal.description}</p>
-      ) : null}
 
       {meal.extras.length > 0 ? (
-        <section aria-labelledby="extras-heading" className="flex flex-col gap-1">
-          <h2 id="extras-heading" className="text-[18px] leading-6 font-bold text-navy">
-            Extras
-          </h2>
-          <ul className="flex flex-col">
+        <section aria-labelledby="extras-heading" className="flex flex-col gap-3">
+          <div className="flex items-end justify-between gap-3">
+            <div className="flex flex-col gap-0.5">
+              <h2
+                id="extras-heading"
+                className="flex items-center gap-1.5 text-[18px] leading-6 font-bold text-navy"
+              >
+                <Sparkles size={18} strokeWidth={1.75} aria-hidden className="text-gold-600" />
+                Make it yours
+              </h2>
+              <p className="text-[13px] leading-[18px] text-ink-muted">
+                Optional extras. Add as many as you like.
+              </p>
+            </div>
+            {extrasCount > 0 ? (
+              <span
+                aria-live="polite"
+                className="shrink-0 rounded-full bg-gold-100 px-2.5 py-1 text-[12px] leading-4 font-bold text-navy tabular-nums"
+              >
+                {extrasCount} added · +{formatGhs(extrasEach)}
+              </span>
+            ) : null}
+          </div>
+          <ul className="flex flex-col gap-2">
             {meal.extras.map((extra) => (
-              <ExtraRow
+              <ExtraOption
                 key={extra.id}
                 extra={extra}
                 value={chosen[extra.id] ?? 0}
+                disabled={blocked}
                 onChange={(q) => setChosen((c) => ({ ...c, [extra.id]: q }))}
               />
             ))}
@@ -200,11 +375,21 @@ export function MealDetail({ meal, onAdded, priorityImage, showName = true }: Pr
 
       <div
         className={cn(
-          "flex flex-col gap-3 pt-3 pb-3",
-          showName ? "" : "sticky bottom-0 -mx-5 border-t border-line bg-white px-5",
+          "flex flex-col gap-2.5 pt-3 pb-3",
+          showName
+            ? "border-t border-line"
+            : "sticky bottom-0 -mx-5 border-t border-line bg-white/95 px-5 shadow-[0_-8px_24px_rgba(16,45,89,0.08)] backdrop-blur-sm",
         )}
       >
-        <div className="flex items-center gap-3">
+        {extrasCount > 0 ? (
+          <p className="flex justify-between text-[12px] leading-4 font-medium text-ink-muted tabular-nums">
+            <span>
+              Meal {formatGhs(meal.priceGhs)} + extras {formatGhs(extrasEach)}
+            </span>
+            <span>{formatGhs(unit)} each</span>
+          </p>
+        ) : null}
+        <div className="flex items-center gap-2.5">
           <QuantityStepper
             value={quantity}
             min={1}
@@ -213,51 +398,58 @@ export function MealDetail({ meal, onAdded, priorityImage, showName = true }: Pr
             label={meal.name}
             disabled={blocked}
           />
-          <p className="flex-1 text-[13px] leading-[18px] font-medium text-ink-muted tabular-nums">
-            {formatGhs(unit)} each
-          </p>
-          {/* for collecting several meals first; the buttons below buy this one now */}
+          <Button
+            size="lg"
+            className="min-w-0 flex-1"
+            disabled={blocked}
+            onClick={() => buy("SELF")}
+          >
+            <span className="truncate">
+              {ownStore
+                ? "I'll pay"
+                : blocked
+                  ? (reason ?? "Not available")
+                  : `I'll pay · ${formatGhs(total)}`}
+            </span>
+          </Button>
+        </div>
+        <div className={cn("grid gap-2", communityEnabled ? "grid-cols-3" : "grid-cols-2")}>
+          {/* for collecting several meals first; the buttons around it buy this one now */}
           <Button
             variant="outline"
-            size="md"
+            size="sm"
             disabled={blocked}
             onClick={add}
             aria-label={`Add to cart · ${formatGhs(total)}`}
-            className="px-3"
+            className="h-11 gap-1.5 px-2 text-[13px]"
           >
-            <ShoppingBag size={18} strokeWidth={1.75} aria-hidden />
-            <Plus size={14} strokeWidth={2.25} aria-hidden className="-ml-1.5" />
+            <ShoppingBag size={17} strokeWidth={1.75} aria-hidden />
+            Add to cart
           </Button>
-        </div>
-        <Button size="lg" fullWidth disabled={blocked} onClick={() => buy("SELF")}>
-          {ownStore
-            ? "I'll pay"
-            : blocked
-              ? (reason ?? "Not available")
-              : `I'll pay · ${formatGhs(total)}`}
-        </Button>
-        <Button
-          size="lg"
-          variant="outline"
-          fullWidth
-          disabled={blocked}
-          onClick={() => buy("PAY_FOR_ME")}
-        >
-          <HandCoins size={20} strokeWidth={1.75} aria-hidden />
-          Pay for Me
-        </Button>
-        {communityEnabled ? (
           <Button
-            size="lg"
             variant="outline"
-            fullWidth
+            size="sm"
             disabled={blocked}
-            onClick={() => buy("COMMUNITY")}
+            onClick={() => buy("PAY_FOR_ME")}
+            className="h-11 gap-1.5 px-2 text-[13px]"
           >
-            <Users size={20} strokeWidth={1.75} aria-hidden />
-            Ask the community
+            <HandCoins size={17} strokeWidth={1.75} aria-hidden />
+            Pay for Me
           </Button>
-        ) : null}
+          {communityEnabled ? (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={blocked}
+              onClick={() => buy("COMMUNITY")}
+              aria-label="Ask the community"
+              className="h-11 gap-1.5 px-2 text-[13px]"
+            >
+              <Users size={17} strokeWidth={1.75} aria-hidden />
+              Community
+            </Button>
+          ) : null}
+        </div>
         {ownStore ? (
           <p className="text-center text-[13px] leading-[18px] font-medium text-ink-muted">
             {OWN_STORE_MESSAGE}

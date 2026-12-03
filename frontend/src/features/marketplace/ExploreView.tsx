@@ -433,15 +433,7 @@ export function ExploreView({ title, fixedCategory }: Props) {
                 ) : null}
               </div>
               <h2 className="sr-only">Meals</h2>
-              <MealGrid
-                meals={items}
-                priorityCount={4}
-                cardClassName={
-                  fixedCategory
-                    ? "rounded-2xl border border-line bg-white p-2 pb-3 shadow-card transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:shadow-raised"
-                    : undefined
-                }
-              />
+              <MealGrid meals={items} priorityCount={4} />
               <div ref={sentinel} aria-hidden className="h-px" />
               {meals.hasNextPage ? (
                 <div className="flex justify-center pt-1">

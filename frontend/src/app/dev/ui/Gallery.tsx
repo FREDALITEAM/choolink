@@ -51,7 +51,7 @@ import { HandoverCode } from "@/components/shared/HandoverCode";
 import { HorizontalScroller } from "@/components/shared/HorizontalScroller";
 import { ImageUploader } from "@/components/shared/ImageUploader";
 import { MaintenanceBanner } from "@/components/shared/MaintenanceBanner";
-import { OfflineBanner } from "@/components/shared/OfflineBanner";
+import { ConnectionBanner } from "@/components/shared/ConnectionBanner";
 import { OrderTimeline } from "@/components/shared/OrderTimeline";
 import { Price } from "@/components/shared/Price";
 import { SectionHeader } from "@/components/shared/SectionHeader";
@@ -245,7 +245,7 @@ export function Gallery() {
 
   return (
     <div className={cn("min-h-dvh", surface === "white" ? "bg-white" : "bg-canvas")}>
-      <OfflineBanner />
+      <ConnectionBanner />
       <MaintenanceBanner message="Payments may be slow tonight while Paystack upgrades. Orders are safe." />
       <main className="mx-auto flex max-w-[1200px] flex-col gap-12 px-4 py-6 md:px-6 lg:px-8">
         <header className="flex flex-wrap items-center justify-between gap-4">

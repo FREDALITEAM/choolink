@@ -13,7 +13,7 @@ type GridProps = {
 /** A responsive grid of meal cards with quick add. Server-rendered; only the "+" buttons hydrate. */
 export function MealGrid({ meals, className, cardClassName, priorityCount = 0 }: GridProps) {
   return (
-    <ul className={cn("grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4", className)}>
+    <ul className={cn("grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 lg:grid-cols-4", className)}>
       {meals.map((meal, index) => (
         <li key={meal.id}>
           <FoodCard
@@ -45,7 +45,7 @@ export function MealRow({
           key={meal.id}
           meal={meal}
           quickAdd
-          className={cn("w-40 shrink-0 md:w-52", cardClassName)}
+          className={cn("w-44 shrink-0 sm:w-52 md:w-60", cardClassName)}
         />
       ))}
     </HorizontalScroller>

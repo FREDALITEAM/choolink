@@ -61,10 +61,12 @@ const runtimeCaching: RuntimeCaching[] = [
       plugins: [
         {
           cacheWillUpdate: async () => null,
-          handlerDidError: async () => (await caches.match("/offline.html")) ?? new Response(
-            "<!doctype html><title>Offline</title><h1>You are offline</h1><p>Reconnect and try again.</p>",
-            { headers: { "Content-Type": "text/html; charset=utf-8" } },
-          ),
+          handlerDidError: async () =>
+            (await caches.match("/offline.html")) ??
+            new Response(
+              "<!doctype html><title>Offline</title><h1>You are offline</h1><p>Reconnect and try again.</p>",
+              { headers: { "Content-Type": "text/html; charset=utf-8" } },
+            ),
         },
       ],
     }),
@@ -77,10 +79,12 @@ const runtimeCaching: RuntimeCaching[] = [
       plugins: [
         new ExpirationPlugin({ maxEntries: 30, maxAgeSeconds: DAY }),
         {
-          handlerDidError: async () =>           (await caches.match("/offline.html")) ?? new Response(
-            "<!doctype html><title>Offline</title><h1>You are offline</h1><p>Reconnect and try again.</p>",
-            { headers: { "Content-Type": "text/html; charset=utf-8" } },
-          ),
+          handlerDidError: async () =>
+            (await caches.match("/offline.html")) ??
+            new Response(
+              "<!doctype html><title>Offline</title><h1>You are offline</h1><p>Reconnect and try again.</p>",
+              { headers: { "Content-Type": "text/html; charset=utf-8" } },
+            ),
         },
       ],
     }),
@@ -94,7 +98,8 @@ const runtimeCaching: RuntimeCaching[] = [
   ...(imageOrigin
     ? [
         {
-          matcher: ({ request, url }) => request.destination === "image" && url.origin === imageOrigin,
+          matcher: ({ request, url }) =>
+            request.destination === "image" && url.origin === imageOrigin,
           handler: new CacheFirst({
             cacheName: `choolink-image-cdn-${CACHE_VERSION}`,
             plugins: [
@@ -124,30 +129,30 @@ const runtimeCaching: RuntimeCaching[] = [
 
 const serwist = new Serwist({
   precacheEntries: self.__SW_MANIFEST,
-  // The new worker waits for the safe in-app refresh prompt before taking over.
-  skipWaiting: false,
+  // A new version takes over by itself, without asking: an open page keeps running until its next full load, which then
+  // gets the new version. Nothing is reloaded under the person's feet.
+  skipWaiting: true,
   clientsClaim: true,
   navigationPreload: true,
   runtimeCaching,
 });
 
-self.addEventListener("message", (event) => {
-  if (event.data?.type === "SKIP_WAITING") void self.skipWaiting();
-});
-
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches.keys().then((names) =>
-      Promise.all(
-        names
-          .filter(
-            (name) =>
-              /^choolink-(navigation|private-navigation|static|uploads|images|image-cdn)-/.test(name) &&
-              !name.endsWith(`-${CACHE_VERSION}`),
-          )
-          .map((name) => caches.delete(name)),
+    caches
+      .keys()
+      .then((names) =>
+        Promise.all(
+          names
+            .filter(
+              (name) =>
+                /^choolink-(navigation|private-navigation|static|uploads|images|image-cdn)-/.test(
+                  name,
+                ) && !name.endsWith(`-${CACHE_VERSION}`),
+            )
+            .map((name) => caches.delete(name)),
+        ),
       ),
-    ),
   );
 });
 
@@ -175,8 +180,7 @@ self.addEventListener("push", (event) => {
   const orderId = typeof data.orderId === "string" ? data.orderId : null;
   const orderCode = typeof data.orderCode === "string" ? data.orderCode : null;
   const isOrderAlert =
-    typeof data.orderId === "string" &&
-    (data.sound === "new-order" || data.reminder === true);
+    typeof data.orderId === "string" && (data.sound === "new-order" || data.reminder === true);
   const url =
     isOrderAlert && orderId
       ? `/vendor/orders/${encodeURIComponent(orderId)}`

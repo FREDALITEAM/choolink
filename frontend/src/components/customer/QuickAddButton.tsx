@@ -44,7 +44,7 @@ export function QuickAddButton({
       type="button"
       onClick={add}
       aria-label={`Add ${meal.name} to your order`}
-      className="absolute right-2 bottom-2 z-10 flex size-11 items-center justify-center rounded-full bg-gold text-navy shadow-card transition-colors hover:bg-gold-600 focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-2 focus-visible:outline-none"
+      className="relative z-10 flex size-11 shrink-0 items-center justify-center rounded-full bg-gold text-navy shadow-card transition-[background-color,transform] hover:bg-gold-600 focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-2 focus-visible:outline-none active:scale-95"
     >
       <Plus size={22} strokeWidth={2} aria-hidden />
     </button>
