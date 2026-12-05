@@ -56,7 +56,7 @@ async function money(vendorId: string | null, r: Range) {
   const gross = num(orders.gross), commission = num(orders.commission);
   return {
     paidOrders: num(orders.paid_orders), gross, commission, delivery: num(orders.delivery), refunds,
-    commissionReversed: L.COMMISSION_REVERSED ?? 0, providerFees: L.PROVIDER_FEE ?? 0, customerPayments: L.CUSTOMER_PAYMENT ?? 0,
+    commissionReversed: L.COMMISSION_REVERSED ?? 0, serviceFees: L.SERVICE_FEE ?? 0, serviceFeesReversed: L.SERVICE_FEE_REVERSED ?? 0, providerFees: L.PROVIDER_FEE ?? 0, customerPayments: L.CUSTOMER_PAYMENT ?? 0,
     allRefunds: L.REFUND ?? 0, settledToVendor: L.VENDOR_SHARE ?? 0, recoveryDeducted: L.RECOVERY_DEDUCTED ?? 0,
   };
 }
@@ -162,7 +162,7 @@ export const AnalyticsService = {
     const lowAvailability = (await db.query(
       `SELECT v.id, v.name, count(*) FILTER (WHERE NOT m.is_available)::int AS sold_out, count(*)::int AS meals FROM vendors v JOIN meals m ON m.vendor_id = v.id AND NOT m.is_archived
         WHERE v.status = 'VERIFIED' GROUP BY v.id HAVING count(*) FILTER (WHERE NOT m.is_available) * 2 >= count(*) ORDER BY sold_out DESC LIMIT 10`)) as Record<string, unknown>[];
-    const platformRevenue = mny.commission - mny.commissionReversed - mny.providerFees;
+    const platformRevenue = mny.commission - mny.commissionReversed + mny.serviceFees - mny.serviceFeesReversed - mny.providerFees;
     return {
       period: { from: r.from, to: r.to, label: r.label },
       people: { customers: people.customers, newCustomers: people.new_customers, vendors: people.vendors, sellingVendors: people.selling_vendors, vendorsWithOrders: people.vendors_with_orders, pendingApplications: people.pending_applications },
@@ -170,9 +170,10 @@ export const AnalyticsService = {
       money: {
         customerPaymentsGhs: pesewasToGhs(mny.customerPayments), grossTransactionValueGhs: pesewasToGhs(mny.gross), refundsGhs: pesewasToGhs(mny.refunds),
         duplicatePaymentsRefundedGhs: pesewasToGhs(mny.allRefunds - mny.refunds),
-        commissionGhs: pesewasToGhs(mny.commission), commissionReversedGhs: pesewasToGhs(mny.commissionReversed), paystackFeesGhs: pesewasToGhs(mny.providerFees),
+        commissionGhs: pesewasToGhs(mny.commission), commissionReversedGhs: pesewasToGhs(mny.commissionReversed),
+        serviceFeesCollectedGhs: pesewasToGhs(mny.serviceFees), serviceFeesRefundedGhs: pesewasToGhs(mny.serviceFeesReversed), paystackFeesGhs: pesewasToGhs(mny.providerFees),
         platformRevenueGhs: pesewasToGhs(platformRevenue), settledToVendorsGhs: pesewasToGhs(mny.settledToVendor), owedByVendorsGhs: pesewasToGhs(Math.max(0, outstanding)),
-        notes: "Gross transaction value is NOT ChooLink's income. Platform revenue = commission − commission given back on refunds − Paystack fees.",
+        notes: "Gross transaction value is NOT ChooLink's income. Platform revenue = commission − commission given back on refunds + Paystack fees paid by customers (service fees) − service fees given back on refunds − Paystack fees.",
       },
       daily,
       topVendors: vendors.map((v) => ({ vendorId: v.vendor_id, vendorName: v.vendor_name, paidOrders: v.paid_orders, completedOrders: v.completed, grossSalesGhs: ghs(v.gross), commissionGhs: ghs(v.commission) })),
@@ -210,11 +211,14 @@ export const AnalyticsService = {
       `SELECT v.name, v.slug,
               COALESCE(sum(l.amount_pesewas) FILTER (WHERE l.entry_type = 'PLATFORM_COMMISSION' AND NOT p.is_duplicate), 0) AS commission,
               COALESCE(sum(l.amount_pesewas) FILTER (WHERE l.entry_type = 'COMMISSION_REVERSED'), 0) AS reversed,
+              COALESCE(sum(l.amount_pesewas) FILTER (WHERE l.entry_type = 'SERVICE_FEE' AND NOT p.is_duplicate), 0) AS service_fees,
+              COALESCE(sum(l.amount_pesewas) FILTER (WHERE l.entry_type = 'SERVICE_FEE_REVERSED' AND NOT p.is_duplicate), 0) AS service_fees_reversed,
               COALESCE(sum(l.amount_pesewas) FILTER (WHERE l.entry_type = 'PROVIDER_FEE'), 0) AS fees,
               COALESCE(sum(l.amount_pesewas) FILTER (WHERE l.entry_type = 'VENDOR_SHARE' AND NOT p.is_duplicate), 0) AS settled
          FROM ledger_entries l JOIN vendors v ON v.id = l.vendor_id JOIN payments p ON p.id = l.payment_id
         WHERE l.created_at >= $1 AND l.created_at < $2 GROUP BY v.id ORDER BY 3 DESC`, [r.from, r.to])) as Record<string, unknown>[];
-    return toCsv(["Vendor", "Slug", "Commission (GHS)", "Commission reversed (GHS)", "Paystack fees (GHS)", "Net platform revenue (GHS)", "Settled to vendor (GHS)"],
-      rows.map((x) => [x.name, x.slug, ghs(x.commission), ghs(x.reversed), ghs(x.fees), pesewasToGhs(num(x.commission) - num(x.reversed) - num(x.fees)), ghs(x.settled)]));
+    return toCsv(["Vendor", "Slug", "Commission (GHS)", "Commission reversed (GHS)", "Service fees paid by customers (GHS)", "Service fees refunded (GHS)", "Paystack fees (GHS)", "Net platform revenue (GHS)", "Settled to vendor (GHS)"],
+      rows.map((x) => [x.name, x.slug, ghs(x.commission), ghs(x.reversed), ghs(x.service_fees), ghs(x.service_fees_reversed), ghs(x.fees),
+        pesewasToGhs(num(x.commission) - num(x.reversed) + num(x.service_fees) - num(x.service_fees_reversed) - num(x.fees)), ghs(x.settled)]));
   },
 };

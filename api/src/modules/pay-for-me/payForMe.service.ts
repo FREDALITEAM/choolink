@@ -11,6 +11,7 @@ import { resolveImageUrl } from "@/lib/storage/imageUrl";
 import { storeState } from "@/utils/helpers/storeHours";
 import { loadHours } from "@/modules/vendor/vendor.service";
 import { PaymentService } from "@/modules/payment/payment.service";
+import { orderFeeSummary } from "@/modules/payment/serviceFee";
 
 interface RequestRow {
   id: string; order_id: string; requester_user_id: string; token_enc: string; status: "OPEN" | "PAID" | "EXPIRED" | "CANCELLED"; requester_display_name: string;
@@ -75,6 +76,8 @@ export const PayForMeService = {
         code: r.code, fulfilment: r.fulfilment, deliveryArea: r.fulfilment === "DELIVERY" ? (r.delivery_area ?? r.delivery_zone_name) : null,
         items: items.map((i) => ({ mealName: i.meal_name, imageUrl: resolveImageUrl(i.image_key), unitPriceGhs: pesewasToGhs(i.unit_price_pesewas), quantity: i.quantity, lineTotalGhs: pesewasToGhs(i.line_total_pesewas), extras: i.extras })),
         itemsSubtotalGhs: pesewasToGhs(r.items_subtotal_pesewas), deliveryFeeGhs: pesewasToGhs(r.delivery_fee_pesewas), totalGhs: pesewasToGhs(r.total_pesewas),
+        // What the payer is charged in total: the order total plus the service fee when the customer-pays-the-Paystack-fee setting is on.
+        ...(await orderFeeSummary(db, { id: r.order_id, total_pesewas: r.total_pesewas, status: r.o_status })),
       },
       vendor: { name: r.vendor_name, logoUrl: resolveImageUrl(r.v_logo), area: r.v_area, town: r.v_town, isOpen: state.isOpen },
       paidAt: r.paid_at,

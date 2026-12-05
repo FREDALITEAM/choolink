@@ -14,6 +14,7 @@ import { Permission } from "@/lib/auth/permissions";
 import { generatePaymentReference } from "@/utils/helpers/codes";
 import { PlatformSettingService } from "@/modules/platform-setting/platform-setting.service";
 import { assertOrderable, priceCart } from "@/modules/order/pricing";
+import { computeServiceFee } from "./serviceFee";
 import { addEvent, loadOrder, transition, type OrderRow } from "@/modules/order/order.shared";
 import { RefundService } from "./refund.service";
 import { VendorService } from "@/modules/vendor/vendor.service";
@@ -23,7 +24,9 @@ export type PayerKind = "CUSTOMER" | "PAY_FOR_ME" | "COMMUNITY";
 export interface PaymentRow {
   id: string; reference: string; order_id: string; status: "PENDING" | "PAID" | "FAILED" | "ABANDONED"; payer_kind: PayerKind; payer_user_id: string | null;
   payer_name: string | null; payer_email: string; payer_phone: string | null; payment_request_id: string | null; community_request_id: string | null;
-  amount_pesewas: number; commission_pesewas: number; recovery_pesewas: number; transaction_charge_pesewas: number; vendor_share_pesewas: number; subaccount_code: string;
+  /** amount_pesewas is what Paystack charges the payer: the order total plus service_fee_pesewas (0 when ChooLink pays the Paystack fee). */
+  amount_pesewas: number; service_fee_pesewas: number; service_fee_bps: number;
+  commission_pesewas: number; recovery_pesewas: number; transaction_charge_pesewas: number; vendor_share_pesewas: number; subaccount_code: string;
   authorization_url: string | null; paystack_transaction_id: string | null; channel: string | null; fees_pesewas: number | null; paid_at: Date | null;
   failure_reason: string | null; is_duplicate: boolean; needs_review: boolean; review_note: string | null; created_at: Date;
 }
@@ -37,10 +40,14 @@ export function assertPaymentsAvailable() {
   if (!paymentsAvailable()) throw appError(ErrorCodes.PAYMENTS_UNAVAILABLE, "Online payment is not switched on yet. Please try again later.", 503, "payments_unavailable");
 }
 
-/** Payment as shown to the payer / customer. Split details stay internal. */
+/**
+ * Payment as shown to the payer / customer. Split details stay internal.
+ * amountGhs is what the payer is (or was) charged in total; orderAmountGhs + serviceFeeGhs add up to it.
+ */
 export function paymentDto(p: PaymentRow) {
   return {
-    reference: p.reference, status: p.status, amountGhs: pesewasToGhs(p.amount_pesewas), channel: p.channel, paidAt: p.paid_at, createdAt: p.created_at,
+    reference: p.reference, status: p.status, amountGhs: pesewasToGhs(p.amount_pesewas), orderAmountGhs: pesewasToGhs(p.amount_pesewas - p.service_fee_pesewas),
+    serviceFeeGhs: pesewasToGhs(p.service_fee_pesewas), channel: p.channel, paidAt: p.paid_at, createdAt: p.created_at,
     authorizationUrl: p.status === "PENDING" ? p.authorization_url : null, failureReason: p.failure_reason, refundedAsDuplicate: p.is_duplicate,
   };
 }
@@ -49,7 +56,7 @@ export function adminPaymentDto(p: PaymentRow & { order_code?: string; vendor_na
   return {
     ...paymentDto(p), id: p.id, orderId: p.order_id, orderCode: p.order_code ?? null, vendorName: p.vendor_name ?? null, payerKind: p.payer_kind,
     payerName: p.payer_name, payerPhone: p.payer_phone, payerEmail: p.payer_email,
-    commissionGhs: pesewasToGhs(p.commission_pesewas), recoveryGhs: pesewasToGhs(p.recovery_pesewas), vendorShareGhs: pesewasToGhs(p.vendor_share_pesewas),
+    commissionGhs: pesewasToGhs(p.commission_pesewas), serviceFeePercent: p.service_fee_bps > 0 ? p.service_fee_bps / 100 : null, recoveryGhs: pesewasToGhs(p.recovery_pesewas), vendorShareGhs: pesewasToGhs(p.vendor_share_pesewas),
     feesGhs: p.fees_pesewas === null ? null : pesewasToGhs(p.fees_pesewas), subaccountCode: p.subaccount_code, isDuplicate: p.is_duplicate,
     needsReview: p.needs_review, reviewNote: p.review_note,
   };
@@ -81,7 +88,10 @@ export const PaymentService = {
    *  - The order must still be waiting for payment and not past its payment deadline.
    *  - Availability is checked AGAIN now (store open, meals and extras available): a request shared an hour ago may no longer be payable.
    *  - A payment page opened in the last 30 minutes for the same order and payer kind is reused, so a double tap never creates two.
-   *  - The split is fixed here: transaction_charge (ChooLink) = commission + recovery; the vendor's subaccount gets the rest.
+   *  - The split is fixed here: transaction_charge (ChooLink) = commission + recovery + service fee; the vendor's subaccount gets the rest.
+   *  - When the setting payments.paystack_fee_payer is CUSTOMER, the payer is charged the order total plus a service fee (a percentage of
+   *    the order total). The fee goes to ChooLink in full, so the vendor's share is the same as when ChooLink pays. It is read inside this
+   *    transaction (never from the cache) and stored on the payment, so what is verified later is exactly what the payer was shown.
    * `inTx` lets community contributions create their contribution row in the same transaction.
    */
   async start(orderId: string, payer: Payer, opts: { paymentRequestId?: string; communityRequestId?: string; inTx?: (m: EntityManager, paymentId: string) => Promise<void> } = {}) {
@@ -111,20 +121,24 @@ export const PaymentService = {
 
       const vendor = rowsOf<{ paystack_subaccount_code: string | null; payout_status: string }>(await m.query(`SELECT paystack_subaccount_code, payout_status FROM vendors WHERE id = $1 FOR UPDATE`, [order.vendor_id]))[0];
       if (!vendor.paystack_subaccount_code || vendor.payout_status !== "ACTIVE") throw notPayable(`${order.vendor_name} cannot receive payments right now.`);
-      const amount = order.total_pesewas;
+      const orderAmount = order.total_pesewas;
       const commission = order.commission_pesewas;
-      const recovery = Math.min(await outstandingRecovery(m, order.vendor_id), amount - commission);
-      const charge = commission + recovery;
+      const fee = await computeServiceFee(orderAmount, m);
+      const amount = orderAmount + fee.feePesewas; // what Paystack will charge the payer
+      const recovery = Math.min(await outstandingRecovery(m, order.vendor_id), orderAmount - commission);
+      const charge = commission + recovery + fee.feePesewas;
       const reference = generatePaymentReference();
       const p = rowsOf<PaymentRow>(await m.query(
         `INSERT INTO payments (reference, order_id, payer_kind, payer_user_id, payer_name, payer_email, payer_phone, payment_request_id, community_request_id,
-                               amount_pesewas, commission_pesewas, recovery_pesewas, transaction_charge_pesewas, vendor_share_pesewas, subaccount_code, payer_ip)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *`,
+                               amount_pesewas, commission_pesewas, recovery_pesewas, transaction_charge_pesewas, vendor_share_pesewas, subaccount_code, payer_ip,
+                               service_fee_pesewas, service_fee_bps)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING *`,
         [reference, orderId, payer.kind, payer.userId, payer.name, payerEmail(payer, reference), payer.phone, opts.paymentRequestId ?? null, opts.communityRequestId ?? null,
-         amount, commission, recovery, charge, amount - charge, vendor.paystack_subaccount_code, payer.ip && payer.ip !== "unknown" ? payer.ip.slice(0, 64) : null]))[0];
+         amount, commission, recovery, charge, amount - charge, vendor.paystack_subaccount_code, payer.ip && payer.ip !== "unknown" ? payer.ip.slice(0, 64) : null,
+         fee.feePesewas, fee.rateBps]))[0];
       if (opts.inTx) await opts.inTx(m, p.id);
       await writeAuditLog({ actorUserId: payer.userId, vendorId: order.vendor_id, category: AuditCategory.PAYMENT, action: AuditAction.PAYMENT_STARTED, entityType: "payments", entityId: p.id,
-        summary: `Payment started for order ${order.code} (${formatGhs(amount)})`, newValues: { reference, payerKind: payer.kind, amount, commission, recovery } }, m);
+        summary: `Payment started for order ${order.code} (${formatGhs(amount)})`, newValues: { reference, payerKind: payer.kind, amount, orderAmount, serviceFee: fee.feePesewas, serviceFeeBps: fee.rateBps, commission, recovery } }, m);
       return { created: p, order };
     });
     if ("existing" in created && created.existing) return paymentDto(created.existing);
@@ -276,7 +290,8 @@ async function applyPaid(m: EntityManager, reference: string, t: { id: number; c
   const order = await loadOrder(m, p.order_id, true);
   const alreadyPaid = rowsOf(await m.query(`SELECT 1 FROM payments WHERE order_id = $1 AND status = 'PAID' AND NOT is_duplicate`, [order.id])).length > 0;
   // A payment page opened before the customer changed the order carries the old price: it must never pay for the new order.
-  const superseded = !alreadyPaid && order.status === "AWAITING_PAYMENT" && p.amount_pesewas !== order.total_pesewas;
+  // (the service fee is not part of the order price: compare what the payer paid for the order itself)
+  const superseded = !alreadyPaid && order.status === "AWAITING_PAYMENT" && p.amount_pesewas - p.service_fee_pesewas !== order.total_pesewas;
   const duplicate = alreadyPaid || order.status !== "AWAITING_PAYMENT" || superseded;
 
   await m.query(
@@ -288,6 +303,7 @@ async function applyPaid(m: EntityManager, reference: string, t: { id: number; c
   // What Paystack actually did with the money, whatever happens next.
   await ledger(m, "CUSTOMER_PAYMENT", order.vendor_id, order.id, p.id, p.amount_pesewas);
   await ledger(m, "PLATFORM_COMMISSION", order.vendor_id, order.id, p.id, p.commission_pesewas);
+  await ledger(m, "SERVICE_FEE", order.vendor_id, order.id, p.id, p.service_fee_pesewas, "Paystack fee paid by the customer on top of the order total");
   await ledger(m, "RECOVERY_DEDUCTED", order.vendor_id, order.id, p.id, p.recovery_pesewas, "Taken back from this payment for an earlier refund");
   if (p.recovery_pesewas > 0) await VendorDebtService.onReduced(m, order.vendor_id, `${formatGhs(p.recovery_pesewas)} taken from payment for ${order.code}`);
   await ledger(m, "VENDOR_SHARE", order.vendor_id, order.id, p.id, p.vendor_share_pesewas);

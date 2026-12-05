@@ -28,7 +28,8 @@ interface RefundRow {
   send_started_at: Date | null; completed_at: Date | null; created_at: Date;
 }
 interface PayRef {
-  id: string; reference: string; status: string; amount_pesewas: number; commission_pesewas: number; recovery_pesewas: number;
+  /** amount_pesewas is what the payer was charged (order total + service fee). */
+  id: string; reference: string; status: string; amount_pesewas: number; service_fee_pesewas: number; commission_pesewas: number; recovery_pesewas: number;
   payer_user_id: string | null; payer_phone: string | null; payer_email?: string | null; payer_name?: string | null; payer_kind: string; is_duplicate: boolean;
 }
 /** What create() hands back: the row plus the promise made to the payer, so callers can repeat it in their own messages. */
@@ -79,6 +80,8 @@ const sendAll = async (to: string[], p: Parameters<typeof EmailService.sendNotic
  * Money: Paystack takes refunds out of ChooLink's balance, while the vendor's share was settled to the vendor. So for a refund of R out
  * of a payment of T the ledger records REFUND R, COMMISSION_REVERSED (ChooLink's part) and VENDOR_RECOVERY_DUE (the vendor's part, plus
  * any earlier debt this payment had paid off). What the vendor owes is taken back automatically from its next payments.
+ * When the customer paid the Paystack fee, T includes that service fee and the payer gets it back too (SERVICE_FEE_REVERSED, ChooLink's
+ * part): the vendor never owes any of it. Paystack does not return its own fee on a refund, so ChooLink bears it, as it does when it pays the fee.
  */
 export const RefundService = {
   /**
@@ -269,14 +272,21 @@ export const RefundService = {
       const p = rowsOf<PayRef & { order_id: string }>(await m.query(`SELECT * FROM payments WHERE id = $1`, [r.payment_id]))[0];
       const o = rowsOf<{ id: string; code: string; vendor_id: string; customer_user_id: string; status: string }>(await m.query(`SELECT id, code, vendor_id, customer_user_id, status FROM orders WHERE id = $1 FOR UPDATE`, [r.order_id]))[0];
       await m.query(`UPDATE refunds SET status = 'COMPLETED', completed_at = now(), last_error = NULL WHERE id = $1`, [r.id]);
-      const commissionPart = proportional(p.commission_pesewas, r.amount_pesewas, p.amount_pesewas);
-      const recoveryPart = proportional(p.recovery_pesewas, r.amount_pesewas, p.amount_pesewas);
-      const vendorPart = r.amount_pesewas - commissionPart - recoveryPart;
+      // A refund hands back what the payer was charged. If the customer paid the Paystack fee, part of it is that service fee, which was
+      // ChooLink's alone (never the vendor's): it is given back by ChooLink and never becomes money the vendor owes. The rest is the order
+      // itself and is split between commission, recovery and the vendor exactly as before. Without a service fee this is the old maths.
+      const goodsTotal = p.amount_pesewas - p.service_fee_pesewas;
+      const feePart = proportional(p.service_fee_pesewas, r.amount_pesewas, p.amount_pesewas);
+      const goodsPart = r.amount_pesewas - feePart;
+      const commissionPart = proportional(p.commission_pesewas, goodsPart, goodsTotal);
+      const recoveryPart = proportional(p.recovery_pesewas, goodsPart, goodsTotal);
+      const vendorPart = Math.max(0, goodsPart - commissionPart - recoveryPart);
       const entry = (type: string, amount: number, note?: string) => amount > 0 || type === "REFUND"
         ? m.query(`INSERT INTO ledger_entries (entry_type, vendor_id, order_id, payment_id, refund_id, amount_pesewas, note) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`,
           [type, o.vendor_id, o.id, p.id, r.id, amount, note ?? null]) : Promise.resolve();
       await entry("REFUND", r.amount_pesewas);
       await entry("COMMISSION_REVERSED", commissionPart);
+      await entry("SERVICE_FEE_REVERSED", feePart, "Paystack fee paid by the customer, given back with the refund");
       await entry("VENDOR_RECOVERY_DUE", vendorPart + recoveryPart, "Vendor share of a refund, already settled to the vendor; taken back from future payments");
       // The vendor is told what will be taken from their next payments; a store owing too much (or for too long) stops taking orders.
       await VendorDebtService.onRefundCharged(m, { vendorId: o.vendor_id, orderCode: o.code, refundId: r.id, charged: vendorPart + recoveryPart });

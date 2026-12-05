@@ -15,6 +15,7 @@ import { NotificationType } from "@/lib/notifications/types";
 import { Permission } from "@/lib/auth/permissions";
 import { PlatformSettingService } from "@/modules/platform-setting/platform-setting.service";
 import { PaymentService } from "@/modules/payment/payment.service";
+import { orderFeeSummary } from "@/modules/payment/serviceFee";
 
 interface CommunityRow {
   id: string; order_id: string; requester_user_id: string; display_name: string; story: string | null; status: string; moderation_status: string; funding_model: string;
@@ -101,7 +102,9 @@ export const CommunityService = {
     const db = await getDataSource();
     const r = rowsOf<FeedRow>(await db.query(`${FEED_SELECT} WHERE cr.id = $1 AND cr.moderation_status = 'VISIBLE'`, [id]))[0];
     if (!r) throw Errors.notFound("Community request");
-    return feedDto(r);
+    // The person who funds it is charged the service fee on top of the meal when the customer-pays-the-Paystack-fee setting is on.
+    const fee = await orderFeeSummary(db, { id: r.order_id, total_pesewas: r.target_pesewas, status: r.status === "OPEN" ? "AWAITING_PAYMENT" : r.status });
+    return { ...feedDto(r), ...fee };
   },
 
   /** A guest or a signed-in person pays for the whole meal. Contact details are kept only with explicit consent (for a thank-you). */

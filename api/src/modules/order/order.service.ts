@@ -19,6 +19,7 @@ import { RefundService, type CreatedRefund } from "@/modules/payment/refund.serv
 import { workingDaysLabel } from "@/lib/time/workingDays";
 import { PayForMeService } from "@/modules/pay-for-me/payForMe.service";
 import { CommunityService } from "@/modules/community/community.service";
+import { computeServiceFee } from "@/modules/payment/serviceFee";
 import { addOwnStoreProblem, assertOrderable, priceCart, quoteDto, type CartInput, type PricedCart } from "./pricing";
 import { ACTIVE_PAID_STATUSES, FINAL_STATUSES, addEvent, loadOrder, orderDetail, orderList, transition, type OrderRow, type OrderStatus } from "./order.shared";
 
@@ -115,7 +116,9 @@ const CHECKOUT_ACTIVE_MINUTES = 30;
 export const OrderService = {
   async quote(cart: CartInput, actor?: Actor) {
     const db = await getDataSource();
-    return quoteDto(addOwnStoreProblem(await db.transaction((m) => priceCart(m, cart)), actor));
+    // Priced and the fee worked out in one transaction, so both come from the same settings (never the cache).
+    const { priced, fee } = await db.transaction(async (m) => { const priced = await priceCart(m, cart); return { priced, fee: await computeServiceFee(priced.total, m) }; });
+    return quoteDto(addOwnStoreProblem(priced, actor), fee);
   },
 
   /**
@@ -571,7 +574,7 @@ export const OrderService = {
   async getForAdmin(orderId: string) {
     const db = await getDataSource();
     const o = await loadOrder(db, orderId);
-    const payments = (await db.query(`SELECT reference, status, payer_kind, payer_name, amount_pesewas, is_duplicate, needs_review, paid_at, created_at FROM payments WHERE order_id = $1 ORDER BY created_at`, [o.id])) as Record<string, unknown>[];
+    const payments = (await db.query(`SELECT reference, status, payer_kind, payer_name, amount_pesewas, service_fee_pesewas, service_fee_bps, is_duplicate, needs_review, paid_at, created_at FROM payments WHERE order_id = $1 ORDER BY created_at`, [o.id])) as Record<string, unknown>[];
     return { ...(await orderDetail(db, o, "admin")), payments, refunds: await RefundService.forOrder(o.id) };
   },
 

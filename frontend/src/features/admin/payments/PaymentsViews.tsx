@@ -92,7 +92,12 @@ export function PaymentsList() {
       header: "Status",
       cell: (p) => <StatusBadge kind="payment" status={p.status} />,
     },
-    { key: "amount", header: "Amount", cell: (p) => formatGhs(p.amountGhs), align: "right" },
+    {
+      key: "amount",
+      header: "Amount",
+      cell: (p) => formatGhs(p.orderAmountGhs ?? p.amountGhs),
+      align: "right",
+    },
     {
       key: "split",
       header: "Commission / vendor",
@@ -183,7 +188,11 @@ export function PaymentsList() {
         open={review !== null}
         onOpenChange={(open) => !open && setReview(null)}
         title="Mark this payment as reviewed"
-        description={review ? `${review.reference} · ${formatGhs(review.amountGhs)}` : undefined}
+        description={
+          review
+            ? `${review.reference} · ${formatGhs(review.orderAmountGhs ?? review.amountGhs)}`
+            : undefined
+        }
         confirmLabel="Mark reviewed"
         note={{ label: "What you checked", min: 5, max: 300 }}
         onConfirm={(note) =>

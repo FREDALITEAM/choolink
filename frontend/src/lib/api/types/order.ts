@@ -196,6 +196,7 @@ export type PaymentStatusDto = {
   reference: string;
   status: "PENDING" | "PAID" | "FAILED" | "ABANDONED";
   amountGhs: string;
+  orderAmountGhs?: string;
   paidAt: string | null;
   payerKind: "CUSTOMER" | "PAY_FOR_ME" | "COMMUNITY";
   refundedAsDuplicate: boolean;

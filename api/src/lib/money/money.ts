@@ -30,6 +30,15 @@ export const percentToBps = (percent: number): number => Math.round(percent * 10
 /** 1000 basis points → 10 (%). */
 export const bpsToPercent = (bps: number | null): number | null => (bps === null ? null : bps / 100);
 
+/**
+ * The fee passed on to the payer when "customer pays the Paystack fee" is on: `rateBps` (basis points, 195 = 1.95%) of `amountPesewas`,
+ * rounded half up to the pesewa (Paystack cannot charge fractions of a pesewa). Integer maths only. 0 for a zero rate or amount.
+ */
+export function serviceFeeFor(amountPesewas: number, rateBps: number): number {
+  if (!Number.isInteger(amountPesewas) || !Number.isInteger(rateBps) || amountPesewas <= 0 || rateBps <= 0) return 0;
+  return Math.floor((amountPesewas * rateBps + 5_000) / 10_000);
+}
+
 export function commissionFor(itemsSubtotal: number, rateBps: number, minPesewas: number): number {
   if (itemsSubtotal <= 0) return 0;
   const raw = Math.round((itemsSubtotal * rateBps) / 10_000);

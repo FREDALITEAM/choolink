@@ -2,6 +2,7 @@ import type { EntityManager } from "typeorm";
 import { appError } from "@/lib/errors/errors";
 import { ErrorCodes } from "@/lib/errors/errorCodes";
 import { commissionFor, ghsToPesewas, percentToBps, pesewasToGhs } from "@/lib/money/money";
+import { serviceFeeDto, type ServiceFee } from "@/modules/payment/serviceFee";
 import { storeState } from "@/utils/helpers/storeHours";
 import { PlatformSettingService } from "@/modules/platform-setting/platform-setting.service";
 import { commissionRateFor, loadHours, type VendorRow } from "@/modules/vendor/vendor.service";
@@ -116,13 +117,16 @@ export function assertOrderable(p: { problems: Problem[] }) {
   throw appError(def, first.message, 409, first.code.toLowerCase(), p.problems.map((x) => ({ field: x.extraId ?? x.mealId ?? "order", message: x.message })));
 }
 
-/** Quote shown to the customer before checkout (no prices from the app are trusted). Commission is internal and never shown. */
-export function quoteDto(p: PricedCart) {
+/**
+ * Quote shown to the customer before checkout (no prices from the app are trusted). Commission is internal and never shown.
+ * totalGhs is the order total; when the customer pays the Paystack fee, serviceFeeGhs is added on top and payableTotalGhs is what they will be charged.
+ */
+export function quoteDto(p: PricedCart, fee: ServiceFee) {
   return {
     vendor: { id: p.vendor.id, name: p.vendor.name, slug: p.vendor.slug },
     lines: p.lines.map((l) => ({ mealId: l.mealId, mealName: l.mealName, unitPriceGhs: pesewasToGhs(l.unitPrice), extrasUnitGhs: pesewasToGhs(l.extrasUnit),
       quantity: l.quantity, lineTotalGhs: pesewasToGhs(l.lineTotal), extras: l.extras.map((e) => ({ extraId: e.extraId, name: e.name, unitPriceGhs: pesewasToGhs(e.unitPrice), quantity: e.quantity })) })),
-    itemsSubtotalGhs: pesewasToGhs(p.itemsSubtotal), deliveryFeeGhs: pesewasToGhs(p.deliveryFee), totalGhs: pesewasToGhs(p.total),
+    itemsSubtotalGhs: pesewasToGhs(p.itemsSubtotal), deliveryFeeGhs: pesewasToGhs(p.deliveryFee), totalGhs: pesewasToGhs(p.total), ...serviceFeeDto(p.total, fee),
     deliveryZone: p.zone, canOrder: p.problems.length === 0, problems: p.problems,
   };
 }

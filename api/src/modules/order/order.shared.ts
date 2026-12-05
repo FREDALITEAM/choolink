@@ -5,6 +5,7 @@ import { ErrorCodes } from "@/lib/errors/errorCodes";
 import { pesewasToGhs, rowsOf } from "@/lib/money/money";
 import { resolveImageUrl } from "@/lib/storage/imageUrl";
 import { PlatformSettingService } from "@/modules/platform-setting/platform-setting.service";
+import { orderFeeSummary } from "@/modules/payment/serviceFee";
 
 export type OrderStatus = "AWAITING_PAYMENT" | "AWAITING_ACCEPTANCE" | "ACCEPTED" | "PREPARING" | "READY" | "OUT_FOR_DELIVERY" | "DELIVERY_ATTEMPTED" | "COMPLETED" | "REJECTED" | "CANCELLED" | "EXPIRED";
 export type EventActor = "CUSTOMER" | "VENDOR" | "ADMIN" | "SYSTEM" | "PAYER" | "RIDER";
@@ -135,10 +136,11 @@ export function vendorOrderDto(o: OrderRow, lines: ReturnType<typeof lineDto>[],
 export async function orderDetail(m: Runner, o: OrderRow, view: "customer" | "vendor" | "admin") {
   const [lines, events] = await Promise.all([loadLines(m, [o.id]), m.query(`SELECT event, actor, note, created_at FROM order_events WHERE order_id = $1 ORDER BY created_at`, [o.id]) as Promise<EventRow[]>]);
   const l = lines.get(o.id) ?? [];
-  if (view === "customer") return customerOrderDto(o, l, events);
+  // The customer and the platform see the service fee (when the customer pays the Paystack fee) and the total charged; vendors never do.
+  if (view === "customer") return { ...customerOrderDto(o, l, events), ...(await orderFeeSummary(m, o)) };
   const v = vendorOrderDto(o, l, events, await PlatformSettingService.value("orders.handover_max_attempts"));
   if (view === "vendor") return v;
-  return { ...v, customerUserId: o.customer_user_id, commissionRatePercent: o.commission_rate_bps / 100, handoverAttempts: o.handover_attempts, handoverMethod: o.handover_method };
+  return { ...v, ...(await orderFeeSummary(m, o)), customerUserId: o.customer_user_id, commissionRatePercent: o.commission_rate_bps / 100, handoverAttempts: o.handover_attempts, handoverMethod: o.handover_method };
 }
 
 export async function orderList(m: Runner, orders: OrderRow[], view: "customer" | "vendor") {

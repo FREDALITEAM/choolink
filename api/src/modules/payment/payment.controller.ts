@@ -49,7 +49,8 @@ export const PaymentController = {
     const done = refunds.length > 0 && !open;
     const by = open?.dueBy ? ` by ${formatDay(new Date(open.dueBy))}` : "";
     return respond.ok({
-      reference: p.reference, status: p.status, amountGhs: pesewasToGhs(p.amount_pesewas), paidAt: p.paid_at, payerKind: p.payer_kind,
+      reference: p.reference, status: p.status, amountGhs: pesewasToGhs(p.amount_pesewas), orderAmountGhs: pesewasToGhs(p.amount_pesewas - p.service_fee_pesewas),
+      serviceFeeGhs: pesewasToGhs(p.service_fee_pesewas), paidAt: p.paid_at, payerKind: p.payer_kind,
       refundedAsDuplicate: p.is_duplicate, orderCode: o?.code ?? null, vendorName: o?.vendor_name ?? null, orderStatus: o?.status ?? null, refunds,
       message: p.status === "PAID"
         ? open ? `${p.is_duplicate ? "This meal had already been paid for. " : "This order did not go ahead. "}The ChooLink team will refund your money to the account you paid with${by}.`

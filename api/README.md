@@ -152,6 +152,13 @@ AWAITING_PAYMENT ──paid──► AWAITING_ACCEPTANCE ──accept──► A
 ## 6. Payments, split and refunds
 
 - Every charge is a Paystack **split payment**: `subaccount` = the vendor's subaccount, `transaction_charge` = ChooLink's commission (+ any recovery, below), `bearer: "account"` (ChooLink's main account pays the Paystack fee out of its share). The vendor's share settles to the vendor directly from Paystack.
+- **Who pays the Paystack fee** (platform settings, changed by administrators):
+  - `payments.paystack_fee_payer` = `PLATFORM` (default): the payer is charged exactly the order total (GH₵10.00 stays GH₵10.00) and ChooLink bears Paystack's fee.
+  - `payments.paystack_fee_payer` = `CUSTOMER`: the payer is charged the order total **plus** `payments.customer_fee_percent` of it (default 1.95, any value from 0 to 20, up to 2 decimals), rounded half up to the pesewa: GH₵10.00 at 1.95% is charged GH₵10.20. The percentage is ChooLink's own; it is not tied to what Paystack takes.
+  - The fee is calculated on the **order total** (food + delivery) and is ChooLink's alone: it is added to `transaction_charge`, so the vendor's share (and the order total, commission and vendor earnings) are identical in both modes.
+  - It is worked out inside the payment-start transaction from the settings in force at that moment and stored on the payment (`service_fee_pesewas`, `service_fee_bps`); `payments.amount_pesewas` is what Paystack charges (total + fee), and that is what verify-on-return, the webhook and the reconcile job check. A payment page already open keeps the amount it was opened with when the setting changes.
+  - Shown to the payer as `serviceFeeGhs`, `serviceFeePercent` (null when there is no fee) and `payableTotalGhs`: in `POST /orders/quote`, the order detail (customer and admin), the Pay for Me page (`order`), the community request detail, and the payment objects (`amountGhs` = charged in total, `orderAmountGhs`, `serviceFeeGhs`). Vendors never see it.
+  - Refunds give back everything the payer was charged, service fee included. The fee part is ChooLink's (`SERVICE_FEE_REVERSED`); the vendor never owes any of it. Paystack does not return its own fee on a refund, so ChooLink bears it, as when it pays the fee itself.
 - **Commission** = `commission.rate_percent` (typed as a percentage: 10 = 10%) of the **food subtotal**, at least `commission.min_ghs` (in cedis), never more than the subtotal. **Delivery fees go to the vendor in full.** A vendor-specific rate (also a percentage) can be set by an administrator; it applies to new orders only.
 - Payment is confirmed by the webhook (`charge.success`, signature verified) **and** by verify-on-return (`GET /payments/{reference}`); both are idempotent. A reconcile job re-checks pending payments. Amount, currency and subaccount are verified before an order is marked paid.
 - **One paid payment per order** (database unique index). A second successful charge is recorded as a duplicate and refunded automatically.
@@ -160,7 +167,7 @@ AWAITING_PAYMENT ──paid──► AWAITING_ACCEPTANCE ──accept──► A
   - On creation, **admins with PAYMENTS_MANAGE** (super admins included) get an in-app "needs attention" alert, a push (high urgency) and an e-mail with a link to `/admin/refunds/{id}`. The **payer** (registered or guest) gets in-app + push, an SMS to the phone they paid with and an e-mail (when not a guest address) saying why, how much, and that the ChooLink team will refund it within `refunds.working_days` working days (Mon–Fri, default 3); the date is stored as `due_by`. A customer who paid for their own order gets this inside the "order rejected/cancelled" message, so they are not told twice.
   - The `refunds` job sends any e-mails missed after a restart, and once a day reminds admins (in-app, push, e-mail) of open refunds due within a day or already late. Failed refunds alert admins at once by e-mail too.
   - `GET /admin/refunds/summary` gives the badge counts (to approve, failed, late, due soon); `GET /admin/refunds?open=true` / `?overdue=true` the queues.
-- **Ledger** (`ledger_entries`, append-only, enforced by a trigger) records customer payment, commission, vendor share, Paystack fee, refund, commission reversed, recovery due/deducted/settled. Analytics read from it.
+- **Ledger** (`ledger_entries`, append-only, enforced by a trigger) records customer payment, commission, service fee paid by the customer / given back, vendor share, Paystack fee, refund, commission reversed, recovery due/deducted/settled. Analytics read from it.
 - **Recovery:** when an order whose vendor share was already settled is refunded, the vendor's part of that refund becomes *recovery due*. It is deducted from the vendor's next payments (added to `transaction_charge`, capped at the vendor's share) or recorded by an admin when the vendor pays it back (`POST /admin/vendors/{id}/recovery-payments`). `GET /admin/vendor-balances` lists what is owed.
 
 ## 7. Notifications (always on)
@@ -200,7 +207,7 @@ All figures come from orders, payments and the ledger – nothing is estimated.
 | Refunds | money returned to payers in the period (completed refunds, excluding duplicate-payment refunds) |
 | Net earnings (vendor) | gross sales − commission − refunds + commission given back on refunds |
 | Settled to vendor | what Paystack paid the vendor for payments in the period (after recovery deductions) |
-| Platform revenue | commission − commission reversed − Paystack fees (ChooLink's real income, not transaction value) |
+| Platform revenue | commission − commission reversed + service fees paid by customers − service fees given back on refunds − Paystack fees (ChooLink's real income, not transaction value) |
 | Best-selling / popular | needs at least 3 completed orders for the meal; "Trending" needs `marketplace.trending_min_orders` paid orders in 48 h, otherwise the section shows meals picked by ChooLink |
 
 Periods: `?period=today|week|month|last30` (default `month`), or `?period=custom&from=…&to=…` (ISO, at most 366 days). CSV exports: vendor orders, all orders, commission by vendor.
@@ -213,6 +220,8 @@ Changed by administrators with `PUT /admin/settings/{key}` (validated, audited, 
 |---|---|---|
 | `commission.rate_percent` | 10 | commission on the food subtotal, as a percentage (10 = 10%, 7.5 allowed) |
 | `commission.min_ghs` | 0 | minimum commission per order, in cedis |
+| `payments.paystack_fee_payer` | PLATFORM | who pays the Paystack fee: `PLATFORM` (payer pays exactly the order total) or `CUSTOMER` (service fee added) |
+| `payments.customer_fee_percent` | 1.95 | used only when the customer pays: percentage of the order total added to the charge (0–20, up to 2 decimals) |
 | `orders.acceptance_minutes` | 10 | time a vendor has to accept |
 | `orders.unpaid_expiry_minutes` | 30 | time to pay a SELF order |
 | `orders.handover_max_attempts` | 3 | wrong 2-digit collection codes (pickup) before it locks |
@@ -237,7 +246,7 @@ Changed by administrators with `PUT /admin/settings/{key}` (validated, audited, 
 
 These are implemented with sensible defaults and are easy to change (most are platform settings):
 
-1. Commission 10% on food only, delivery fee to the vendor, Paystack fee borne by ChooLink.
+1. Commission 10% on food only, delivery fee to the vendor, Paystack fee borne by ChooLink (switchable: `payments.paystack_fee_payer` = `CUSTOMER` charges payers a service fee on top; the fee is a percentage of the order total with no gross-up, so to recover Paystack's full cost on the larger charge set it slightly above Paystack's rate, e.g. 1.99).
 2. 10-minute acceptance window then automatic rejection + refund.
 3. Pay for Me links valid 60 minutes; community requests 24 hours, **single payer** (no partial crowdfunding).
 4. Guests can pay Pay for Me / community requests without an account.

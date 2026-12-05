@@ -170,7 +170,7 @@ export function PaymentResultView({ reference }: Props) {
         >
           <p className="text-[15px] leading-[22px] text-ink">
             Order <strong className="tabular-nums">{data.orderCode}</strong> from {data.vendorName}{" "}
-            · {formatGhs(data.amountGhs)} paid.
+            · {formatGhs(data.orderAmountGhs ?? data.amountGhs)} paid.
           </p>
           <p className="text-[15px] leading-[22px] text-ink-muted">
             {data.vendorName} now has a few minutes to accept it. We&apos;ll keep you posted.
@@ -195,7 +195,7 @@ export function PaymentResultView({ reference }: Props) {
         }
       >
         <p className="text-[15px] leading-[22px] text-ink">
-          You paid {formatGhs(data.amountGhs)} for order{" "}
+          You paid {formatGhs(data.orderAmountGhs ?? data.amountGhs)} for order{" "}
           <strong className="tabular-nums">{data.orderCode}</strong> from {data.vendorName}. The
           vendor now prepares it, and you made someone&apos;s day.
         </p>

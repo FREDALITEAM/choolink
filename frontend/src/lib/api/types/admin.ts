@@ -109,6 +109,7 @@ export type AdminPaymentDto = {
   reference: string;
   status: "PENDING" | "PAID" | "FAILED" | "ABANDONED";
   amountGhs: string;
+  orderAmountGhs?: string;
   channel: string | null;
   paidAt: string | null;
   createdAt: string;
@@ -159,6 +160,7 @@ export type AdminRefundDetailDto = AdminRefundDto & {
   payment: {
     reference: string;
     amountGhs: string;
+    orderAmountGhs?: string;
     channel: string | null;
     paidAt: string | null;
     payer: {
@@ -297,8 +299,10 @@ export type SettingDto = {
   default: number | boolean | string | null;
   isDefault: boolean;
   /** "percent": 10 = 10%; "ghs": an amount in cedis. Both allow up to 2 decimals. */
-  type: "int" | "percent" | "ghs" | "bool" | "text";
+  type: "int" | "percent" | "ghs" | "bool" | "text" | "choice";
   description: string;
+  label?: string | null;
+  options?: { value: string; label: string }[];
   min?: number;
   max?: number;
 };

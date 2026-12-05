@@ -130,7 +130,10 @@ export function RefundDetail({ id }: { id: string }) {
             ["Payment mode", refund.paymentMode],
             ["Due by", `${formatDate(refund.dueBy)}${refund.overdue ? " · Late" : ""}`],
             ["Created", formatDateTime(refund.createdAt)],
-            ["Payment amount", formatGhs(refund.payment.amountGhs)],
+            [
+              "Payment amount",
+              formatGhs(refund.payment.orderAmountGhs ?? refund.payment.amountGhs),
+            ],
             ["Payment reference", refund.payment.reference],
             ["Payment channel", refund.payment.channel],
             ["Paid at", refund.payment.paidAt ? formatDateTime(refund.payment.paidAt) : null],

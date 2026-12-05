@@ -8,17 +8,18 @@ import { ErrorState } from "@/components/ui/ErrorState";
 import { FormField } from "@/components/ui/FormField";
 import { Input } from "@/components/ui/Input";
 import { MoneyInput, PercentInput } from "@/components/ui/MoneyInput";
+import { RadioCardGroup } from "@/components/ui/RadioCardGroup";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Switch } from "@/components/ui/Switch";
 import { errorMessage } from "@/lib/api/errors";
 import { useUnsavedChanges } from "@/lib/hooks/useUnsavedChanges";
 import type { PushHealthDto, SettingDto } from "@/lib/api/types/admin";
-import { formatGhs } from "@/lib/format/money";
+import { formatGhs, pesewasToGhs } from "@/lib/format/money";
 import { useAdminGet, useAdminWrite } from "../data";
 import { ActionDialog, AdminPage } from "../ui";
 
-const GROUPS: { prefix: string; title: string }[] = [
-  { prefix: "commission.", title: "Commission" },
+const GROUPS: { prefix: string; title: string; extraPrefixes?: string[] }[] = [
+  { prefix: "commission.", extraPrefixes: ["payments."], title: "Commission & payments" },
   { prefix: "orders.", title: "Orders" },
   { prefix: "pay_for_me.", title: "Pay for Me" },
   { prefix: "community.", title: "Community" },
@@ -31,22 +32,38 @@ const GROUPS: { prefix: string; title: string }[] = [
 ];
 
 /** Settings that change what people pay, so saving them asks for confirmation. */
-const confirmsChange = (s: SettingDto) => s.type === "percent" || s.type === "ghs";
+const confirmsChange = (s: SettingDto) =>
+  s.type === "percent" || s.type === "ghs" || s.key === "payments.paystack_fee_payer";
 
 const label = (key: string) => {
   const name = (key.split(".")[1] ?? key).replace(/_(percent|ghs)$/, "");
   return name.charAt(0).toUpperCase() + name.slice(1).replace(/_/g, " ");
 };
 
+const settingLabel = (setting: SettingDto) => setting.label ?? label(setting.key);
+
 /** How a value reads in a sentence: "7.5%", "GH₵1.50", or as typed. */
 function shown(setting: SettingDto, value: string): string {
   if (value === "") return "empty";
   if (setting.type === "percent") return `${value}%`;
   if (setting.type === "ghs") return formatGhs(Number(value).toFixed(2));
+  if (setting.type === "choice") {
+    return setting.options?.find((option) => option.value === value)?.label ?? value;
+  }
   return value;
 }
 
-function SettingRow({ setting }: { setting: SettingDto }) {
+function SettingRow({
+  setting,
+  disabled = false,
+  disabledNote,
+  onDraftChange,
+}: {
+  setting: SettingDto;
+  disabled?: boolean;
+  disabledNote?: string;
+  onDraftChange?: (value: string) => void;
+}) {
   const write = useAdminWrite();
   const initial = setting.value === null ? "" : String(setting.value);
   const [savedText, setSavedText] = useState(initial);
@@ -60,6 +77,7 @@ function SettingRow({ setting }: { setting: SettingDto }) {
   const change = (value: string) => {
     setText(value);
     setError(null);
+    onDraftChange?.(value);
   };
 
   async function save(value: unknown) {
@@ -103,12 +121,19 @@ function SettingRow({ setting }: { setting: SettingDto }) {
         };
       return { ok: true, value: n };
     }
+    if (setting.type === "choice") {
+      if (!setting.options?.some((option) => option.value === text.trim())) {
+        return { ok: false, message: "Choose a valid option." };
+      }
+      return { ok: true, value: text.trim() };
+    }
     return { ok: true, value: text.trim() === "" ? null : text.trim() };
   }
 
+  const settingName = settingLabel(setting);
   const header = (
     <div className="flex flex-wrap items-center gap-2">
-      <span className="font-semibold text-navy">{label(setting.key)}</span>
+      <span className="font-semibold text-navy">{settingName}</span>
       {setting.isDefault ? <Badge tone="neutral">Default</Badge> : null}
       <code className="text-[12px] text-ink-muted">{setting.key}</code>
     </div>
@@ -132,7 +157,7 @@ function SettingRow({ setting }: { setting: SettingDto }) {
           <Switch
             checked={Boolean(setting.value)}
             disabled={pending}
-            aria-label={label(setting.key)}
+            aria-label={settingName}
             aria-describedby={`${id}-help`}
             onCheckedChange={(on) => void save(on).catch(() => undefined)}
           />
@@ -148,7 +173,9 @@ function SettingRow({ setting }: { setting: SettingDto }) {
     ? `${shown(setting, String(setting.min))} to ${shown(setting, String(setting.max))} · default ${shown(setting, String(setting.default))}`
     : setting.type === "int"
       ? `${setting.key === "refunds.working_days" ? "1 to 14" : `${setting.min} to ${setting.max}`} · default ${String(setting.default)}`
-      : setting.default === null
+      : setting.type === "choice"
+        ? `Default ${shown(setting, String(setting.default))}`
+        : setting.default === null
         ? "Empty by default"
         : `Default ${String(setting.default)}`;
 
@@ -156,19 +183,38 @@ function SettingRow({ setting }: { setting: SettingDto }) {
     <li className="flex flex-col gap-2 py-4">
       {header}
       <FormField
-        label={label(setting.key)}
+        label={settingName}
         help={`${setting.description} (${hint})`}
         error={error ?? undefined}
         className="[&>label]:sr-only"
       >
         {(c) => (
           <div className="flex flex-wrap items-center gap-3">
-            {unit ? (
+            {setting.type === "choice" ? (
+              <RadioCardGroup
+                label={settingName}
+                value={text}
+                onValueChange={change}
+                options={setting.options ?? []}
+                columns={2}
+                className="w-full"
+              />
+            ) : unit ? (
               <div className="w-36">
                 {setting.type === "percent" ? (
-                  <PercentInput {...c} value={text} onChange={(e) => change(e.target.value)} />
+                  <PercentInput
+                    {...c}
+                    disabled={disabled}
+                    value={text}
+                    onChange={(e) => change(e.target.value)}
+                  />
                 ) : (
-                  <MoneyInput {...c} value={text} onChange={(e) => change(e.target.value)} />
+                  <MoneyInput
+                    {...c}
+                    disabled={disabled}
+                    value={text}
+                    onChange={(e) => change(e.target.value)}
+                  />
                 )}
               </div>
             ) : (
@@ -176,13 +222,14 @@ function SettingRow({ setting }: { setting: SettingDto }) {
                 {...c}
                 inputMode={setting.type === "int" ? "numeric" : undefined}
                 className={setting.type === "int" ? "w-36" : "w-full max-w-md"}
+                disabled={disabled}
                 value={text}
                 onChange={(e) => change(e.target.value)}
               />
             )}
             <NetworkButton
               variant="outline"
-              disabled={!dirtyText}
+              disabled={disabled || !dirtyText}
               loading={pending && !confirming}
               loadingLabel="Saving…"
               onClick={() => {
@@ -200,11 +247,18 @@ function SettingRow({ setting }: { setting: SettingDto }) {
           </div>
         )}
       </FormField>
+      {disabledNote ? (
+        <p className="text-[13px] leading-[18px] text-ink-muted">{disabledNote}</p>
+      ) : null}
       <ActionDialog
         open={confirming}
         onOpenChange={setConfirming}
-        title={`Change ${label(setting.key).toLowerCase()}?`}
-        description={`From ${shown(setting, initial)} to ${shown(setting, text.trim())}. This applies to new orders only; orders already placed keep their rate.`}
+        title={`Change ${settingName.toLowerCase()}?`}
+        description={
+          setting.key === "payments.paystack_fee_payer"
+            ? "This changes what customers are charged on new payments. Payments already open are not affected."
+            : `From ${shown(setting, initial)} to ${shown(setting, text.trim())}. This applies to new orders only; orders already placed keep their rate.`
+        }
         confirmLabel="Save change"
         onConfirm={() => {
           const p = parsed();
@@ -213,6 +267,87 @@ function SettingRow({ setting }: { setting: SettingDto }) {
       />
       {guard}
     </li>
+  );
+}
+
+function SettingGroup({
+  group,
+  items,
+}: {
+  group: (typeof GROUPS)[number];
+  items: SettingDto[];
+}) {
+  const payerSetting = items.find((setting) => setting.key === "payments.paystack_fee_payer");
+  const feeSetting = items.find((setting) => setting.key === "payments.customer_fee_percent");
+
+  return (
+    <Card className="flex flex-col px-4 md:px-5">
+      <h2 className="pt-4 text-[18px] leading-6 font-bold text-navy">{group.title}</h2>
+      <ul className="flex flex-col divide-y divide-line">
+        {items.map((setting) =>
+          setting.key === "payments.paystack_fee_payer" && feeSetting ? (
+            <PaystackFeeSettings
+              key={`${setting.key}:${String(setting.value)}:${String(feeSetting.value)}`}
+              payerSetting={setting}
+              feeSetting={feeSetting}
+            />
+          ) : setting.key === "payments.customer_fee_percent" && payerSetting ? null : (
+            <SettingRow
+              key={`${setting.key}:${String(setting.value)}`}
+              setting={setting}
+            />
+          ),
+        )}
+      </ul>
+    </Card>
+  );
+}
+
+function PaystackFeeSettings({
+  payerSetting,
+  feeSetting,
+}: {
+  payerSetting: SettingDto;
+  feeSetting: SettingDto;
+}) {
+  const [payerDraft, setPayerDraft] = useState(
+    String(payerSetting.value ?? payerSetting.default ?? "PLATFORM"),
+  );
+  const [percentDraft, setPercentDraft] = useState(
+    String(feeSetting.value ?? feeSetting.default ?? ""),
+  );
+  const examplePercent = Number(percentDraft.trim());
+  const validExamplePercent =
+    /^\d+(\.\d{1,2})?$/.test(percentDraft.trim()) &&
+    examplePercent >= (feeSetting.min ?? 0) &&
+    examplePercent <= (feeSetting.max ?? 20);
+  const feePesewas = validExamplePercent
+    ? Math.floor((1000 * Math.round(examplePercent * 100) + 5000) / 10000)
+    : null;
+  const chargeExample =
+    payerDraft === "CUSTOMER" && feePesewas === null
+      ? "Enter a valid percentage to preview the charge."
+      : payerDraft === "CUSTOMER"
+        ? `A GH₵10.00 order is charged ${formatGhs(pesewasToGhs(1000 + (feePesewas ?? 0)))} on Paystack's checkout`
+        : "A GH₵10.00 order is charged GH₵10.00";
+
+  return (
+    <>
+      <SettingRow setting={payerSetting} onDraftChange={setPayerDraft} />
+      <SettingRow
+        setting={feeSetting}
+        disabled={payerDraft !== "CUSTOMER"}
+        disabledNote={
+          payerDraft !== "CUSTOMER"
+            ? "Used only when the customer pays the Paystack fee"
+            : undefined
+        }
+        onDraftChange={setPercentDraft}
+      />
+      <li className="border-t border-line py-3 text-[14px] leading-5 text-ink-muted" aria-live="polite">
+        {chargeExample}
+      </li>
+    </>
   );
 }
 
@@ -279,18 +414,13 @@ export function SettingsView() {
         />
       ) : (
         GROUPS.map((g) => {
-          const items = query.data.filter((s) => s.key.startsWith(g.prefix));
-          if (!items.length) return null;
-          return (
-            <Card key={g.prefix} className="flex flex-col px-4 md:px-5">
-              <h2 className="pt-4 text-[18px] leading-6 font-bold text-navy">{g.title}</h2>
-              <ul className="flex flex-col divide-y divide-line">
-                {items.map((s) => (
-                  <SettingRow key={`${s.key}:${String(s.value)}`} setting={s} />
-                ))}
-              </ul>
-            </Card>
+          const items = query.data.filter(
+            (s) =>
+              s.key.startsWith(g.prefix) ||
+              g.extraPrefixes?.some((prefix) => s.key.startsWith(prefix)),
           );
+          if (!items.length) return null;
+          return <SettingGroup key={g.prefix} group={g} items={items} />;
         })
       )}
       <section aria-labelledby="health" className="flex flex-col gap-3">

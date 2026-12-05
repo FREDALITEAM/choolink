@@ -10,16 +10,22 @@ import type { Actor, RequestMeta } from "@/lib/auth/actor";
  * only after someone changes it. Values are validated here and audited. Orders keep the values that applied when they were placed
  * (commission rate is copied onto each order), so changing a setting never rewrites history.
  */
-type Def =
+type Def = { label?: string } & (
   | { kind: "int"; default: number; min: number; max: number; description: string; public?: boolean }
   /** A number with up to 2 decimals, typed as people say it: a percentage (10 = 10%) or an amount in cedis (2.50 = GH₵2.50). */
   | { kind: "percent" | "ghs"; default: number; min: number; max: number; description: string; public?: boolean }
   | { kind: "bool"; default: boolean; description: string; public?: boolean }
-  | { kind: "text"; default: string | null; max: number; description: string; public?: boolean; email?: boolean; phone?: boolean };
+  /** One of a fixed list of values (stored as the `value`; `label` is what administrators see). */
+  | { kind: "choice"; default: string; options: readonly { value: string; label: string }[]; description: string; public?: boolean }
+  | { kind: "text"; default: string | null; max: number; description: string; public?: boolean; email?: boolean; phone?: boolean }
+);
 
 export const SETTINGS = {
   "commission.rate_percent": { kind: "percent", default: 10, min: 0, max: 50, description: "ChooLink commission on the food subtotal, as a percentage (10 = 10%, 7.5 = 7.5%). Delivery fees go to the vendor in full. A vendor can have its own rate; changes apply to new orders only." },
   "commission.min_ghs": { kind: "ghs", default: 0, min: 0, max: 1000, description: "Smallest commission per order, in cedis (e.g. 1.50). Never more than the food subtotal. Use it to cover the Paystack fee on very small orders." },
+  "payments.paystack_fee_payer": { kind: "choice", label: "Who pays the Paystack fee", default: "PLATFORM", options: [{ value: "PLATFORM", label: "Platform" }, { value: "CUSTOMER", label: "Customer" }],
+    description: "Platform: payers pay exactly the order total and ChooLink bears Paystack's fee. Customer: a service fee (the percentage below, calculated on the order total) is added to what the payer is charged. The fee always goes to ChooLink, never to the vendor, and vendors are paid the same either way. Applies to payments started after the change; payments already open keep the amount they were opened with." },
+  "payments.customer_fee_percent": { kind: "percent", label: "Customer fee (%)", default: 1.95, min: 0, max: 20, description: "Used only when the customer pays the Paystack fee: the percentage of the order total (food + delivery) added to what the payer is charged, e.g. 1.95 turns GH₵10.00 into GH₵10.20 (rounded to the pesewa). Set it to whatever you want customers to pay; it does not change what Paystack takes (currently 1.95%)." },
   "orders.acceptance_minutes": { kind: "int", default: 10, min: 2, max: 60, public: true, description: "Minutes a vendor has to accept a paid order. After that the order is rejected automatically and refunded." },
   "orders.unpaid_expiry_minutes": { kind: "int", default: 30, min: 10, max: 240, description: "Minutes an order paid by the customer themselves may wait for payment before it expires." },
   "orders.handover_max_attempts": { kind: "int", default: 3, min: 2, max: 5, description: "Wrong 2-digit collection codes (pickup orders) allowed before the handover is locked and needs an administrator. Keep it low: a 2-digit code can be guessed." },
@@ -44,7 +50,8 @@ export const SETTINGS = {
 } as const satisfies Record<string, Def>;
 
 export type SettingKey = keyof typeof SETTINGS;
-type ValueOf<K extends SettingKey> = (typeof SETTINGS)[K]["default"] extends number ? number : (typeof SETTINGS)[K]["default"] extends boolean ? boolean : string | null;
+type ValueOf<K extends SettingKey> = (typeof SETTINGS)[K] extends { options: readonly { value: infer O }[] } ? O
+  : (typeof SETTINGS)[K]["default"] extends number ? number : (typeof SETTINGS)[K]["default"] extends boolean ? boolean : string | null;
 
 const CACHE_MS = 30_000;
 let cache: { at: number; values: Map<string, unknown> } | null = null;
@@ -74,6 +81,10 @@ function validate(key: SettingKey, raw: unknown): unknown {
       throw Errors.validation([{ field: "value", message: `${key} must be ${unit} from ${def.min} to ${def.max}, with at most 2 decimals` }]);
     return Math.round(raw * 100) / 100;
   }
+  if (def.kind === "choice") {
+    if (typeof raw !== "string" || !def.options.some((o) => o.value === raw)) throw Errors.validation([{ field: "value", message: `${key} must be one of: ${def.options.map((o) => o.value).join(", ")}` }]);
+    return raw;
+  }
   if (def.kind === "bool") {
     if (typeof raw !== "boolean") throw Errors.validation([{ field: "value", message: `${key} must be true or false` }]);
     return raw;
@@ -98,7 +109,8 @@ export const PlatformSettingService = {
     const all = await loadAll();
     return (Object.keys(SETTINGS) as SettingKey[]).map((key) => {
       const def = SETTINGS[key] as Def;
-      return { key, value: all.has(key) ? all.get(key) : def.default, default: def.default, isDefault: !all.has(key), type: def.kind, description: def.description, ...(def.kind === "int" || def.kind === "percent" || def.kind === "ghs" ? { min: def.min, max: def.max } : {}) };
+      return { key, value: all.has(key) ? all.get(key) : def.default, default: def.default, isDefault: !all.has(key), type: def.kind, label: def.label ?? null, description: def.description,
+        ...(def.kind === "int" || def.kind === "percent" || def.kind === "ghs" ? { min: def.min, max: def.max } : {}), ...(def.kind === "choice" ? { options: def.options } : {}) };
     });
   },
 
