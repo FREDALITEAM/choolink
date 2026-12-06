@@ -317,18 +317,19 @@ export function CommunityOrderEditor({ order, open, onOpenChange, onRemovePost }
                         return (
                           <li
                             key={extra.id}
-                            className="flex flex-col gap-2 px-2.5 py-2 sm:px-3"
+                            className="overflow-hidden rounded-xl border border-line bg-white shadow-sm"
                           >
-                            <div className="flex items-start justify-between gap-2">
-                              <p className="text-[14px] leading-5 font-medium text-ink">
+                            <div className="relative flex items-start justify-between gap-2 border-b border-gold/25 bg-gradient-to-r from-gold-100/80 to-gold-50/40 px-3.5 py-2.5">
+                              <span aria-hidden className="absolute inset-y-0 left-0 w-1 bg-gold" />
+                              <p className="pl-1 text-[15px] leading-5 font-bold text-navy">
                                 {extra.name}
                               </p>
-                              <p className="shrink-0 text-[12px] leading-4 text-ink-muted">
+                              <p className="shrink-0 rounded-full border border-gold/25 bg-white/80 px-2.5 py-1 text-[12px] leading-4 font-semibold text-ink-muted">
                                 {extra.hasPriceOptions ? "from " : ""}
                                 {formatGhs(extra.priceGhs)}
                               </p>
                             </div>
-                            <ul className="flex flex-col gap-2">
+                            <ul className="flex flex-col divide-y divide-line/80">
                               {extra.options.map((option) => {
                                 const selected = line.extras.find(
                                   (entry) =>
@@ -339,7 +340,7 @@ export function CommunityOrderEditor({ order, open, onOpenChange, onRemovePost }
                                 return (
                                   <li
                                     key={option.id}
-                                    className="flex items-center justify-between gap-2 rounded-lg bg-canvas px-2 py-1.5"
+                                    className="flex items-center justify-between gap-2 py-2 pl-5 pr-3"
                                   >
                                     <span className="min-w-0 text-[13px] leading-5 text-ink">
                                       {option.label || extra.name} · {formatGhs(option.priceGhs)}

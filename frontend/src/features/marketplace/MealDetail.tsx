@@ -198,15 +198,21 @@ function ExtraOption({
     return (
       <li
         ref={itemRef}
-        className={cn("rounded-xl border-2 border-line bg-white p-3", focusRing)}
+        className={cn("overflow-hidden rounded-xl border-2 border-line bg-white", focusRing)}
       >
-        <div className="mb-2 flex items-center justify-between gap-3">
-          {label}
-          <span className="shrink-0 text-[12px] font-semibold text-ink-muted tabular-nums">
+        <div className="relative flex items-center justify-between gap-3 border-b border-gold/25 bg-gradient-to-r from-gold-100/80 to-gold-50/40 px-3.5 py-3">
+          <span aria-hidden className="absolute inset-y-0 left-0 w-1 bg-gold" />
+          <span className="flex min-w-0 flex-1 items-center gap-2 pl-1">
+            <span className="min-w-0 flex-1">{label}</span>
+            <span className="hidden shrink-0 rounded-full bg-white/80 px-2 py-1 text-[10px] font-bold tracking-wide text-gold-600 uppercase sm:inline">
+              Options
+            </span>
+          </span>
+          <span className="shrink-0 rounded-full border border-gold/25 bg-white/80 px-2.5 py-1 text-[12px] font-bold text-navy tabular-nums">
             {total}/{max}
           </span>
         </div>
-        <ul className="flex flex-col divide-y divide-line rounded-lg border border-line">
+        <ul className="flex flex-col divide-y divide-line/80">
           {options.map((option) => {
             const value = optionValue(option.id);
             const optionUnavailable = !option.isAvailable;
@@ -215,15 +221,16 @@ function ExtraOption({
               <li
                 key={option.id}
                 className={cn(
-                  "flex min-h-14 items-center gap-2 px-2.5 py-2",
-                  value > 0 && "bg-navy-50",
-                  optionUnavailable && "bg-canvas",
+                  "flex min-h-14 items-center gap-2 py-2.5 pl-5 pr-3",
+                  value > 0 && "bg-navy-50/80",
+                  optionUnavailable && "bg-canvas/70",
                 )}
               >
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span
                     className={cn(
-                      "text-[14px] leading-5 font-semibold",
+                      "text-[14px] leading-5 font-medium",
+                      value > 0 && "font-bold",
                       optionUnavailable ? "text-ink-muted" : "text-navy",
                     )}
                   >
@@ -259,7 +266,7 @@ function ExtraOption({
           })}
         </ul>
         {atMax ? (
-          <p className="mt-2 text-[12px] font-semibold text-ink-muted">
+          <p className="border-t border-line bg-canvas px-3.5 py-2 text-[12px] font-semibold text-ink-muted">
             At most {max} of {extra.name}
           </p>
         ) : null}
