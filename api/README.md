@@ -128,7 +128,9 @@ Sign-in: customers and vendors use **Ghana phone + password** (phone verified by
 
 **Images (kept small to save storage).** A vendor has two images: the **logo** and the storefront **cover photo**. The logo is also the vendor owner's profile picture: owners cannot upload a personal photo, and applying to sell erases any earlier one. Customers and staff keep their own profile photo. Every upload is converted to WebP.
 
-**Menu.** Meals have up to 3 photos (full 1200px + card 480px versions), optional extras (add-ons with their own price and max quantity), availability toggles. Editing extras archives removed ones so past orders keep their snapshot. Prices are snapshotted into the order at checkout.
+**Menu.** Meals have up to 3 photos (full 1200px + card 480px versions), optional extras (add-ons with a max quantity), availability toggles. Editing extras archives removed ones so past orders keep their snapshot. Prices are snapshotted into the order at checkout.
+  - **Extras have unique names per meal** (case-insensitive: "Egg" and "egg" clash), and **each extra has 1 to 3 price options** (`options: [{ label, priceGhs, isAvailable? }]`): one "Chicken" extra with "Drumstick GH₵10" and "Breast GH₵15" instead of two extras. A label is required when there is more than one option and must be unique within the extra; with a single option it is optional and the extra behaves as before. Sending `priceGhs` on an extra (the older way) sets the price of an extra with one price and still works; it is refused for an extra that has several (send `options`). Leaving `options` out of an existing extra keeps its prices. Options with an id are updated, new ones added, options left out archived (past orders keep their snapshot). An extra's `priceGhs` in menu responses is its lowest price (`hasPriceOptions` says when to show "from"). `PATCH /vendor/meals/{id}/extras/{extraId}/options/{optionId}/availability` sells out one price without touching the others. The limits are enforced by the database too (unique names and labels, at most 3 active options).
+  - **Ordering an extra with several prices:** the cart sends `{ extraId, optionId, quantity }`. `optionId` may be left out only when the extra has one price. The same extra may be added with different options (1 Drumstick + 1 Breast); `maxQuantity` counts all of them together. Orders store the extra name, the option id and the option label at order time (`extras[].optionId`, `optionLabel`, `displayName` such as "Extra Chicken (Breast)" in quotes, order detail and the Pay for Me page).
 
 **Cart and checkout.** One vendor per order. The server re-prices every cart (`POST /orders/quote` shows the result without creating anything) and refuses unavailable meals/extras, closed stores, wrong fulfilment, zones below their minimum order.
 
@@ -238,7 +240,7 @@ Changed by administrators with `PUT /admin/settings/{key}` (validated, audited, 
 
 ## 11. Endpoints, route generation and Insomnia
 
-- The full endpoint list (158 endpoints) with access rules is in **[docs/API.md](docs/API.md)**.
+- The full endpoint list (183 endpoints) with access rules is in **[docs/API.md](docs/API.md)**.
 - Routes are declared once in `scripts/routes/manifest.mjs`. After adding or changing one run `npm run routes:generate` (rewrites `src/app/api/v1/**/route.ts` and `docs/API.md`) and `npm run insomnia:generate`.
 - `insomnia/ChooLink.insomnia.json` imports into Insomnia. Fill the Base Environment locally (phones, passwords, `cronSecret`) – it ships empty, never commit real credentials. Send the three Login requests; ids and tokens then chain automatically (vendor id, meal, extra, zone, order, payment reference, rider token, handover code…).
 

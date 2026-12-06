@@ -1,18 +1,21 @@
 import type { EntityManager } from "typeorm";
-import { appError } from "@/lib/errors/errors";
+import { appError, Errors } from "@/lib/errors/errors";
 import { ErrorCodes } from "@/lib/errors/errorCodes";
 import { commissionFor, ghsToPesewas, percentToBps, pesewasToGhs } from "@/lib/money/money";
 import { serviceFeeDto, type ServiceFee } from "@/modules/payment/serviceFee";
+import { extraDisplayName } from "@/modules/menu/extraName";
 import { storeState } from "@/utils/helpers/storeHours";
 import { PlatformSettingService } from "@/modules/platform-setting/platform-setting.service";
 import { commissionRateFor, loadHours, type VendorRow } from "@/modules/vendor/vendor.service";
 
-export interface CartLineInput { mealId: string; quantity: number; extras: { extraId: string; quantity: number }[] }
+/** `optionId` picks one of the extra's prices. It may be left out only when the extra has a single price. */
+export interface CartLineInput { mealId: string; quantity: number; extras: { extraId: string; optionId?: string | null; quantity: number }[] }
+
 export interface CartInput { items: CartLineInput[]; fulfilment: "PICKUP" | "DELIVERY"; deliveryZoneId?: string | null }
 
 export interface PricedLine {
   mealId: string; mealName: string; imageKey: string | null; unitPrice: number; extrasUnit: number; quantity: number; lineTotal: number;
-  extras: { extraId: string; name: string; unitPrice: number; quantity: number }[];
+  extras: { extraId: string; optionId: string; optionLabel: string | null; name: string; unitPrice: number; quantity: number }[];
 }
 export interface Problem { code: "STORE_CLOSED" | "MEAL_UNAVAILABLE" | "EXTRA_UNAVAILABLE" | "FULFILMENT_UNAVAILABLE" | "MIN_ORDER" | "NOT_SELLING" | "OWN_STORE"; message: string; mealId?: string; extraId?: string }
 export interface PricedCart {
@@ -48,24 +51,50 @@ export async function priceCart(m: EntityManager, cart: CartInput): Promise<Pric
 
   const extraIds = [...new Set(cart.items.flatMap((i) => i.extras.map((e) => e.extraId)))];
   const extras = extraIds.length
-    ? (await m.query(`SELECT id, meal_id, name, price_pesewas, max_quantity, is_available, is_archived FROM meal_extras WHERE id = ANY($1::uuid[])`, [extraIds])) as
-      { id: string; meal_id: string; name: string; price_pesewas: number; max_quantity: number; is_available: boolean; is_archived: boolean }[]
+    ? (await m.query(`SELECT id, meal_id, name, max_quantity, is_available, is_archived FROM meal_extras WHERE id = ANY($1::uuid[])`, [extraIds])) as
+      { id: string; meal_id: string; name: string; max_quantity: number; is_available: boolean; is_archived: boolean }[]
     : [];
   const extraById = new Map(extras.map((e) => [e.id, e]));
+  const options = extras.length
+    ? (await m.query(`SELECT id, extra_id, label, price_pesewas, is_available, is_archived FROM meal_extra_options WHERE extra_id = ANY($1::uuid[]) ORDER BY sort_order, created_at`, [extras.map((e) => e.id)])) as
+      { id: string; extra_id: string; label: string | null; price_pesewas: number; is_available: boolean; is_archived: boolean }[]
+    : [];
+  const optionById = new Map(options.map((o) => [o.id, o]));
+  const activeOptions = (extraId: string) => options.filter((o) => o.extra_id === extraId && !o.is_archived);
 
   const lines: PricedLine[] = [];
   for (const item of cart.items) {
     const meal = byId.get(item.mealId)!;
     if (!meal.is_available) problems.push({ code: "MEAL_UNAVAILABLE", message: `${meal.name} is sold out.`, mealId: meal.id });
     const lineExtras: PricedLine["extras"] = [];
+    const pickedPerExtra = new Map<string, number>();
+    const pickedOptions = new Set<string>();
     for (const e of item.extras) {
       const x = extraById.get(e.extraId);
       if (!x || x.meal_id !== meal.id || x.is_archived) {
         throw appError(ErrorCodes.EXTRA_UNAVAILABLE, `An extra chosen for ${meal.name} is not offered any more.`, 409, "extra_unavailable", [{ field: "extraId", message: e.extraId }]);
       }
-      if (!x.is_available) problems.push({ code: "EXTRA_UNAVAILABLE", message: `${x.name} for ${meal.name} is not available right now.`, mealId: meal.id, extraId: x.id });
-      if (e.quantity > x.max_quantity) throw appError(ErrorCodes.EXTRA_UNAVAILABLE, `You can add at most ${x.max_quantity} × ${x.name}.`, 400, "extra_quantity");
-      lineExtras.push({ extraId: x.id, name: x.name, unitPrice: x.price_pesewas, quantity: e.quantity });
+      // Which price of the extra: the one chosen, or the only one it has. An extra with several prices cannot be ordered without choosing.
+      let opt: (typeof options)[number] | undefined;
+      if (e.optionId) {
+        opt = optionById.get(e.optionId);
+        if (!opt || opt.extra_id !== x.id || opt.is_archived) {
+          throw appError(ErrorCodes.EXTRA_UNAVAILABLE, `The price chosen for ${x.name} on ${meal.name} is not offered any more.`, 409, "extra_unavailable", [{ field: "optionId", message: e.optionId }]);
+        }
+      } else {
+        const active = activeOptions(x.id);
+        if (active.length === 0) throw appError(ErrorCodes.EXTRA_UNAVAILABLE, `An extra chosen for ${meal.name} is not offered any more.`, 409, "extra_unavailable", [{ field: "extraId", message: e.extraId }]);
+        if (active.length > 1) { const msg = `Choose a price for ${x.name} (${active.map((o) => o.label).join(", ")})`; throw Errors.validation([{ field: "optionId", message: msg }], msg); }
+        opt = active[0];
+      }
+      if (pickedOptions.has(opt.id)) { const msg = `${extraDisplayName(x.name, opt.label)} is listed twice for ${meal.name}. Use quantity instead.`; throw Errors.validation([{ field: "optionId", message: msg }], msg); }
+      pickedOptions.add(opt.id);
+      // The limit is per extra, however its prices are mixed: at most max_quantity of "Chicken" in total, whichever portions.
+      const totalPicked = (pickedPerExtra.get(x.id) ?? 0) + e.quantity;
+      pickedPerExtra.set(x.id, totalPicked);
+      if (totalPicked > x.max_quantity) throw appError(ErrorCodes.EXTRA_UNAVAILABLE, `You can add at most ${x.max_quantity} × ${x.name}.`, 400, "extra_quantity");
+      if (!x.is_available || !opt.is_available) problems.push({ code: "EXTRA_UNAVAILABLE", message: `${extraDisplayName(x.name, opt.label)} for ${meal.name} is not available right now.`, mealId: meal.id, extraId: x.id });
+      lineExtras.push({ extraId: x.id, optionId: opt.id, optionLabel: opt.label, name: x.name, unitPrice: opt.price_pesewas, quantity: e.quantity });
     }
     const extrasUnit = lineExtras.reduce((s, e) => s + e.unitPrice * e.quantity, 0);
     lines.push({ mealId: meal.id, mealName: meal.name, imageKey: meal.card_key, unitPrice: meal.price_pesewas, extrasUnit, quantity: item.quantity,
@@ -125,7 +154,8 @@ export function quoteDto(p: PricedCart, fee: ServiceFee) {
   return {
     vendor: { id: p.vendor.id, name: p.vendor.name, slug: p.vendor.slug },
     lines: p.lines.map((l) => ({ mealId: l.mealId, mealName: l.mealName, unitPriceGhs: pesewasToGhs(l.unitPrice), extrasUnitGhs: pesewasToGhs(l.extrasUnit),
-      quantity: l.quantity, lineTotalGhs: pesewasToGhs(l.lineTotal), extras: l.extras.map((e) => ({ extraId: e.extraId, name: e.name, unitPriceGhs: pesewasToGhs(e.unitPrice), quantity: e.quantity })) })),
+      quantity: l.quantity, lineTotalGhs: pesewasToGhs(l.lineTotal), extras: l.extras.map((e) => ({ extraId: e.extraId, optionId: e.optionId, optionLabel: e.optionLabel, name: e.name, displayName: extraDisplayName(e.name, e.optionLabel),
+        unitPriceGhs: pesewasToGhs(e.unitPrice), quantity: e.quantity })) })),
     itemsSubtotalGhs: pesewasToGhs(p.itemsSubtotal), deliveryFeeGhs: pesewasToGhs(p.deliveryFee), totalGhs: pesewasToGhs(p.total), ...serviceFeeDto(p.total, fee),
     deliveryZone: p.zone, canOrder: p.problems.length === 0, problems: p.problems,
   };

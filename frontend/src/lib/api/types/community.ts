@@ -59,7 +59,14 @@ export type PayLinkViewDto = {
       unitPriceGhs: string;
       quantity: number;
       lineTotalGhs: string;
-      extras: { name: string; quantity: number; unitPriceGhs: string }[];
+      extras: {
+        name: string;
+        quantity: number;
+        unitPriceGhs: string;
+        optionId: string;
+        optionLabel: string | null;
+        displayName: string;
+      }[];
     }[];
     itemsSubtotalGhs: string;
     deliveryFeeGhs: string;

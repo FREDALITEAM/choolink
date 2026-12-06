@@ -27,7 +27,7 @@ type EditLine = {
   key: string;
   mealId: string;
   quantity: number;
-  extras: { extraId: string; quantity: number }[];
+  extras: { extraId: string; optionId: string; quantity: number }[];
 };
 
 function isEditable(order: OrderDto) {
@@ -46,7 +46,11 @@ export function CommunityOrderEditor({ order, open, onOpenChange, onRemovePost }
       key: `${item.mealId}-${index}`,
       mealId: item.mealId,
       quantity: item.quantity,
-      extras: item.extras.map(({ extraId, quantity }) => ({ extraId, quantity })),
+      extras: item.extras.map(({ extraId, optionId, quantity }) => ({
+        extraId,
+        optionId,
+        quantity,
+      })),
     })),
   );
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -88,7 +92,21 @@ export function CommunityOrderEditor({ order, open, onOpenChange, onRemovePost }
       items: lines.map((line) => ({
         mealId: line.mealId,
         quantity: line.quantity,
-        extras: line.extras.filter((extra) => extra.quantity > 0),
+        extras: [
+          ...line.extras
+            .filter((extra) => extra.quantity > 0)
+            .reduce((entries, extra) => {
+              const key = `${extra.extraId}:${extra.optionId}`;
+              const existing = entries.get(key);
+              entries.set(key, {
+                extraId: extra.extraId,
+                optionId: extra.optionId,
+                quantity: (existing?.quantity ?? 0) + extra.quantity,
+              });
+              return entries;
+            }, new Map<string, { extraId: string; optionId: string; quantity: number }>())
+            .values(),
+        ],
       })),
       fulfilment: order.fulfilment,
       deliveryZoneId: order.fulfilment === "DELIVERY" ? deliveryZoneId : null,
@@ -293,87 +311,123 @@ export function CommunityOrderEditor({ order, open, onOpenChange, onRemovePost }
                   {meal?.extras.length ? (
                     <ul className="divide-y divide-line rounded-xl border border-line bg-white">
                       {meal.extras.map((extra) => {
-                        const selected = line.extras.find((entry) => entry.extraId === extra.id);
+                        const selectedTotal = line.extras
+                          .filter((entry) => entry.extraId === extra.id)
+                          .reduce((sum, entry) => sum + entry.quantity, 0);
                         return (
                           <li
                             key={extra.id}
-                            className="flex min-h-14 items-center justify-between gap-2 px-2.5 py-2 sm:px-3"
+                            className="flex flex-col gap-2 px-2.5 py-2 sm:px-3"
                           >
-                            <div className="min-w-0">
+                            <div className="flex items-start justify-between gap-2">
                               <p className="text-[14px] leading-5 font-medium text-ink">
                                 {extra.name}
                               </p>
-                              <p className="text-[12px] leading-4 text-ink-muted">
+                              <p className="shrink-0 text-[12px] leading-4 text-ink-muted">
+                                {extra.hasPriceOptions ? "from " : ""}
                                 {formatGhs(extra.priceGhs)}
                               </p>
                             </div>
-                            <div
-                              className="flex h-10 shrink-0 items-center rounded-xl border border-line bg-white p-0.5"
-                              aria-label={`Quantity of ${extra.name}`}
-                            >
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                className="size-9 px-0"
-                                aria-label={`Remove one ${extra.name}`}
-                                disabled={!selected}
-                                onClick={() =>
-                                  updateLine(line.key, (current) => ({
-                                    ...current,
-                                    extras: current.extras
-                                      .map((entry) =>
-                                        entry.extraId === extra.id
-                                          ? { ...entry, quantity: entry.quantity - 1 }
-                                          : entry,
-                                      )
-                                      .filter((entry) => entry.quantity > 0),
-                                  }))
-                                }
-                              >
-                                <Minus size={16} aria-hidden />
-                              </Button>
-                              <span
-                                className="min-w-8 text-center text-sm font-bold text-navy tabular-nums"
-                                aria-live="polite"
-                              >
-                                {selected?.quantity ?? 0}
-                              </span>
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                className="size-9 px-0"
-                                aria-label={`Add one ${extra.name}`}
-                                disabled={
-                                  !extra.isAvailable ||
-                                  (selected?.quantity ?? 0) >= extra.maxQuantity
-                                }
-                                onClick={() =>
-                                  updateLine(line.key, (current) => {
-                                    const existing = current.extras.find(
-                                      (entry) => entry.extraId === extra.id,
-                                    );
-                                    return {
-                                      ...current,
-                                      extras: existing
-                                        ? current.extras.map((entry) =>
-                                            entry.extraId === extra.id
-                                              ? {
-                                                  ...entry,
-                                                  quantity: Math.min(
-                                                    entry.quantity + 1,
-                                                    extra.maxQuantity,
-                                                  ),
-                                                }
-                                              : entry,
-                                          )
-                                        : [...current.extras, { extraId: extra.id, quantity: 1 }],
-                                    };
-                                  })
-                                }
-                              >
-                                <Plus size={16} aria-hidden />
-                              </Button>
-                            </div>
+                            <ul className="flex flex-col gap-2">
+                              {extra.options.map((option) => {
+                                const selected = line.extras.find(
+                                  (entry) =>
+                                    entry.extraId === extra.id && entry.optionId === option.id,
+                                );
+                                const count = selected?.quantity ?? 0;
+                                const rowMax = extra.maxQuantity - selectedTotal + count;
+                                return (
+                                  <li
+                                    key={option.id}
+                                    className="flex items-center justify-between gap-2 rounded-lg bg-canvas px-2 py-1.5"
+                                  >
+                                    <span className="min-w-0 text-[13px] leading-5 text-ink">
+                                      {option.label || extra.name} · {formatGhs(option.priceGhs)}
+                                      {!extra.isAvailable || !option.isAvailable ? " · Sold out" : ""}
+                                    </span>
+                                    <div
+                                      className="flex h-10 shrink-0 items-center rounded-xl border border-line bg-white p-0.5"
+                                      aria-label={`Quantity of ${extra.name} ${option.label}`}
+                                    >
+                                      <Button
+                                        size="sm"
+                                        variant="ghost"
+                                        className="size-9 px-0"
+                                        aria-label={`Remove one ${extra.name} ${option.label}`}
+                                        disabled={!selected}
+                                        onClick={() =>
+                                          updateLine(line.key, (current) => ({
+                                            ...current,
+                                            extras: current.extras
+                                              .map((entry) =>
+                                                entry.extraId === extra.id &&
+                                                entry.optionId === option.id
+                                                  ? { ...entry, quantity: entry.quantity - 1 }
+                                                  : entry,
+                                              )
+                                              .filter((entry) => entry.quantity > 0),
+                                          }))
+                                        }
+                                      >
+                                        <Minus size={16} aria-hidden />
+                                      </Button>
+                                      <span
+                                        className="min-w-8 text-center text-sm font-bold text-navy tabular-nums"
+                                        aria-live="polite"
+                                      >
+                                        {count}
+                                      </span>
+                                      <Button
+                                        size="sm"
+                                        variant="ghost"
+                                        className="size-9 px-0"
+                                        aria-label={`Add one ${extra.name} ${option.label}`}
+                                        disabled={
+                                          !extra.isAvailable ||
+                                          !option.isAvailable ||
+                                          selectedTotal >= extra.maxQuantity
+                                        }
+                                        onClick={() =>
+                                          updateLine(line.key, (current) => {
+                                            const existing = current.extras.find(
+                                              (entry) =>
+                                                entry.extraId === extra.id &&
+                                                entry.optionId === option.id,
+                                            );
+                                            return {
+                                              ...current,
+                                              extras: existing
+                                                ? current.extras.map((entry) =>
+                                                    entry.extraId === extra.id &&
+                                                    entry.optionId === option.id
+                                                      ? {
+                                                          ...entry,
+                                                          quantity: Math.min(
+                                                            entry.quantity + 1,
+                                                            rowMax,
+                                                          ),
+                                                        }
+                                                      : entry,
+                                                  )
+                                                : [
+                                                    ...current.extras,
+                                                    {
+                                                      extraId: extra.id,
+                                                      optionId: option.id,
+                                                      quantity: 1,
+                                                    },
+                                                  ],
+                                            };
+                                          })
+                                        }
+                                      >
+                                        <Plus size={16} aria-hidden />
+                                      </Button>
+                                    </div>
+                                  </li>
+                                );
+                              })}
+                            </ul>
                           </li>
                         );
                       })}

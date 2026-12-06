@@ -228,7 +228,9 @@ export function PayLinkView({ token, view }: { token: string; view: PayLinkViewD
                   {item.extras.length > 0 ? (
                     <p className="text-[13px] leading-[18px] text-ink-muted">
                       {item.extras
-                        .map((e) => (e.quantity > 1 ? `${e.quantity} × ${e.name}` : e.name))
+                        .map((e) =>
+                          e.quantity > 1 ? `${e.quantity} × ${e.displayName}` : e.displayName,
+                        )
                         .join(", ")}
                     </p>
                   ) : null}

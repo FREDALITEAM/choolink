@@ -17,7 +17,9 @@ export function mealToCard(
     imageUrl: meal.images[0]?.cardUrl ?? meal.images[0]?.url ?? null,
     categoryId: meal.categoryId,
     categoryName: meal.categoryName,
-    hasExtras: meal.extras.some((extra) => extra.isAvailable),
+    hasExtras: meal.extras.some(
+      (extra) => extra.isAvailable && extra.options.some((option) => option.isAvailable),
+    ),
     available: meal.isAvailable && vendor.canOrder,
     soldOut: !meal.isAvailable,
     storeOpen: vendor.canOrder,

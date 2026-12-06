@@ -29,7 +29,9 @@ function MealRow({ meal }: { meal: MealDto }) {
   const setAvailable = useMealAvailability(active.id);
   const archive = useArchiveMeal(active.id);
   const switchId = `available-${meal.id}`;
-  const soldOutExtras = meal.extras.filter((e) => !e.isAvailable).length;
+  const soldOutExtras = meal.extras.filter(
+    (extra) => !extra.isAvailable || extra.options.every((option) => !option.isAvailable),
+  ).length;
 
   return (
     <Card className="flex items-center gap-3 border-navy-100 p-3 transition-colors hover:border-gold/50">

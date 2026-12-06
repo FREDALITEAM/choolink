@@ -60,7 +60,7 @@ export const PayForMeService = {
     void db.query(`UPDATE payment_requests SET open_count = open_count + 1 WHERE id = $1`, [r.id]).catch(() => undefined);
     const items = (await db.query(
       `SELECT oi.id, oi.meal_name, oi.image_key, oi.unit_price_pesewas, oi.extras_unit_pesewas, oi.quantity, oi.line_total_pesewas,
-              COALESCE((SELECT json_agg(json_build_object('name', e.extra_name, 'quantity', e.quantity, 'unitPriceGhs', to_char(e.unit_price_pesewas / 100.0, 'FM999999990.00')))
+              COALESCE((SELECT json_agg(json_build_object('name', e.extra_name, 'optionLabel', e.option_label, 'displayName', CASE WHEN e.option_label IS NULL THEN e.extra_name ELSE e.extra_name || ' (' || e.option_label || ')' END, 'quantity', e.quantity, 'unitPriceGhs', to_char(e.unit_price_pesewas / 100.0, 'FM999999990.00')))
                           FROM order_item_extras e WHERE e.order_item_id = oi.id), '[]'::json) AS extras
          FROM order_items oi WHERE oi.order_id = $1 ORDER BY oi.sort_order`, [r.order_id])) as { meal_name: string; image_key: string | null; unit_price_pesewas: number; quantity: number; line_total_pesewas: number; extras: unknown[] }[];
 

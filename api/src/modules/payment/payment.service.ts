@@ -256,12 +256,12 @@ export const PaymentService = {
 
 const notPayable = (message: string) => appError(ErrorCodes.ORDER_NOT_PAYABLE, message, 409, "order_not_payable");
 
-/** Rebuilds the cart of an order from its snapshot (meal and extra ids), to re-check availability before payment. */
+/** Rebuilds the cart of an order from its snapshot (meal, extra and chosen price option ids), to re-check availability before payment. */
 export async function snapshotCart(m: EntityManager, order: OrderRow) {
   const items = (await m.query(`SELECT id, meal_id, quantity FROM order_items WHERE order_id = $1 ORDER BY sort_order`, [order.id])) as { id: string; meal_id: string; quantity: number }[];
-  const extras = (await m.query(`SELECT e.order_item_id, e.extra_id, e.quantity FROM order_item_extras e JOIN order_items i ON i.id = e.order_item_id WHERE i.order_id = $1`, [order.id])) as { order_item_id: string; extra_id: string; quantity: number }[];
+  const extras = (await m.query(`SELECT e.order_item_id, e.extra_id, e.option_id, e.quantity FROM order_item_extras e JOIN order_items i ON i.id = e.order_item_id WHERE i.order_id = $1`, [order.id])) as { order_item_id: string; extra_id: string; option_id: string | null; quantity: number }[];
   return {
-    items: items.map((i) => ({ mealId: i.meal_id, quantity: i.quantity, extras: extras.filter((e) => e.order_item_id === i.id).map((e) => ({ extraId: e.extra_id, quantity: e.quantity })) })),
+    items: items.map((i) => ({ mealId: i.meal_id, quantity: i.quantity, extras: extras.filter((e) => e.order_item_id === i.id).map((e) => ({ extraId: e.extra_id, optionId: e.option_id, quantity: e.quantity })) })),
     fulfilment: order.fulfilment, deliveryZoneId: order.delivery_zone_id,
   };
 }

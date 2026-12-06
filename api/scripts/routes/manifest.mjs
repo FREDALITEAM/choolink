@@ -120,6 +120,7 @@ export const ROUTES = [
   ["POST", "/vendor/meals/[id]/restore", "vendor", V, "MenuController.restore", "Restore an archived meal"],
   ["PATCH", "/vendor/meals/[id]/availability", "vendor", V, "MenuController.setAvailability", "Mark available / sold out"],
   ["PATCH", "/vendor/meals/[id]/extras/[extraId]/availability", "vendor", V, "MenuController.setExtraAvailability", "Mark an extra available / sold out"],
+  ["PATCH", "/vendor/meals/[id]/extras/[extraId]/options/[optionId]/availability", "vendor", V, "MenuController.setOptionAvailability", "Mark one price option of an extra available / sold out"],
   ["POST", "/vendor/meals/[id]/images", "vendor", V, "MenuController.addImage", "Add a photo (multipart: image), max 3"],
   ["DELETE", "/vendor/meals/[id]/images/[imageId]", "vendor", V, "MenuController.removeImage", "Remove a photo"],
   ["PUT", "/vendor/meals/[id]/images/order", "vendor", V, "MenuController.reorderImages", "Reorder photos (first = cover)"],

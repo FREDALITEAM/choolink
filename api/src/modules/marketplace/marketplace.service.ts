@@ -21,7 +21,8 @@ const CARD_COLS = `m.id, m.name, m.price_pesewas, m.is_available, m.category_id,
   v.id AS vendor_id, v.name AS vendor_name, v.slug AS vendor_slug, v.logo_key AS vendor_logo, v.town AS vendor_town, v.area AS vendor_area,
   v.pickup_enabled, v.delivery_enabled, ${SQL_CAN_ORDER} AS can_order,
   (SELECT card_key FROM meal_images i WHERE i.meal_id = m.id ORDER BY sort_order, created_at LIMIT 1) AS card_key,
-  EXISTS (SELECT 1 FROM meal_extras e WHERE e.meal_id = m.id AND NOT e.is_archived AND e.is_available) AS has_extras`;
+  EXISTS (SELECT 1 FROM meal_extras e WHERE e.meal_id = m.id AND NOT e.is_archived AND e.is_available
+            AND EXISTS (SELECT 1 FROM meal_extra_options o WHERE o.extra_id = e.id AND NOT o.is_archived AND o.is_available)) AS has_extras`;
 const CARD_FROM = `meals m JOIN vendors v ON v.id = m.vendor_id LEFT JOIN categories c ON c.id = m.category_id`;
 
 interface CardRow {

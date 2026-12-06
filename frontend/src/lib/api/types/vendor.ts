@@ -226,9 +226,14 @@ export type MealInput = {
   extras: {
     id?: string;
     name: string;
-    priceGhs: string;
-    maxQuantity: number;
-    isAvailable: boolean;
+    maxQuantity?: number;
+    isAvailable?: boolean;
+    options: {
+      id?: string;
+      label?: string;
+      priceGhs: string;
+      isAvailable?: boolean;
+    }[];
   }[];
 };
 

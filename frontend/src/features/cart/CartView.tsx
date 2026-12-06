@@ -19,6 +19,7 @@ import { vendorHref } from "@/lib/routes";
 import { describeOpening, nextOpening } from "@/lib/format/hours";
 import { formatGhs } from "@/lib/format/money";
 import { useNowMinute } from "@/lib/hooks/useNowMinute";
+import { mealHref } from "@/lib/routes";
 import { useCart, useCartVendor, useQuote } from "./hooks";
 import { MAX_LINE_QUANTITY, useCartStore, type CartLine } from "./store";
 
@@ -36,9 +37,16 @@ function lineProblems(problems: readonly QuoteProblem[], line: CartLine) {
 
 export function CartView({ onNavigate }: Props) {
   const cart = useCart();
-  const { quote, isChecking, signedIn, signedInKnown, needsZone, error, refetch } = useQuote({
-    fresh: true,
-  });
+  const {
+    quote,
+    isChecking,
+    signedIn,
+    signedInKnown,
+    needsZone,
+    error,
+    refetch,
+    unresolvedLineIds,
+  } = useQuote({ fresh: true });
   const vendorQuery = useCartVendor(cart.vendorSlug);
   const now = useNowMinute();
 
@@ -160,6 +168,7 @@ export function CartView({ onNavigate }: Props) {
         {cart.lines.map((line, index) => {
           const problems = quote ? lineProblems(quote.problems, line) : [];
           const quoted = quote?.lines[index];
+          const needsOptionChoice = unresolvedLineIds.includes(line.lineId);
           return (
             <li key={line.lineId} className="flex flex-col gap-2 py-3 first:pt-0">
               <div className="flex gap-3">
@@ -173,8 +182,17 @@ export function CartView({ onNavigate }: Props) {
                   {line.extras.length > 0 ? (
                     <p className="text-[13px] leading-[18px] font-medium text-ink-muted">
                       {line.extras
-                        .map((e) => (e.quantity > 1 ? `${e.quantity} × ${e.name}` : e.name))
+                        .map((e) =>
+                          e.quantity > 1
+                            ? `${e.quantity} × ${e.displayName ?? e.name}`
+                            : (e.displayName ?? e.name),
+                        )
                         .join(", ")}
+                    </p>
+                  ) : null}
+                  {needsOptionChoice ? (
+                    <p className="text-[13px] leading-[18px] font-semibold text-danger">
+                      This saved item needs a price option. Remove it, then choose the extra again.
                     </p>
                   ) : null}
                   {quoted ? (
@@ -233,6 +251,32 @@ export function CartView({ onNavigate }: Props) {
           </button>
         </FormAlert>
       ) : null}
+      {quote?.problems
+        .filter((problem) => problem.code === "EXTRA_UNAVAILABLE")
+        .map((problem, index) => {
+          const line = cart.lines.find(
+            (item) =>
+              item.mealId === problem.mealId &&
+              (!problem.extraId || item.extras.some((extra) => extra.extraId === problem.extraId)),
+          );
+          if (!line) return null;
+          const extra = line.extras.find((item) => item.extraId === problem.extraId);
+          const href = extra
+            ? (`${mealHref(line.mealId)}?chooseExtra=${encodeURIComponent(extra.extraId)}` as Route)
+            : mealHref(line.mealId);
+          return (
+            <FormAlert key={`${problem.code}-${problem.extraId}-${index}`} tone="info">
+              {problem.message}{" "}
+              <Link
+                href={href}
+                onClick={onNavigate}
+                className="font-semibold underline underline-offset-4"
+              >
+                Choose an available price for {line.name}
+              </Link>
+            </FormAlert>
+          );
+        })}
 
       <div className="sticky bottom-0 -mx-4 flex flex-col gap-2 border-t border-line bg-white px-4 pt-3 pb-3 md:static md:mx-0 md:border-0 md:bg-transparent md:p-0">
         {signedInKnown && !signedIn ? (

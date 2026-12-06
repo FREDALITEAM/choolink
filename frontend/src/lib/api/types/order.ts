@@ -25,7 +25,15 @@ export type QuoteDto = {
     extrasUnitGhs: string;
     quantity: number;
     lineTotalGhs: string;
-    extras: { extraId: string; name: string; unitPriceGhs: string; quantity: number }[];
+    extras: {
+      extraId: string;
+      optionId: string;
+      optionLabel: string | null;
+      displayName: string;
+      name: string;
+      unitPriceGhs: string;
+      quantity: number;
+    }[];
   }[];
   itemsSubtotalGhs: string;
   deliveryFeeGhs: string;
@@ -61,7 +69,15 @@ export type OrderLineDto = {
   extrasUnitGhs: string;
   quantity: number;
   lineTotalGhs: string;
-  extras: { extraId: string; name: string; unitPriceGhs: string; quantity: number }[];
+  extras: {
+    extraId: string;
+    optionId: string;
+    optionLabel: string | null;
+    displayName: string;
+    name: string;
+    unitPriceGhs: string;
+    quantity: number;
+  }[];
 };
 
 // mirrors refundDto() in payment/refund.service.ts

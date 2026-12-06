@@ -5,7 +5,7 @@ import { Validator, qsBool } from "@/lib/validation/validator";
 import { readUploadedFile } from "@/lib/storage/imageUpload";
 import { ghsToPesewas } from "@/lib/money/money";
 import type { VendorContext } from "@/middleware/routes";
-import { MenuService, type MealInput } from "./menu.service";
+import { MenuService, MAX_EXTRA_OPTIONS, validateExtras, type ExtraInput, type MealInput } from "./menu.service";
 
 function readMeal(body: Record<string, unknown>, creating: boolean): MealInput {
   const v = new Validator(body);
@@ -29,12 +29,29 @@ function readMeal(body: Record<string, unknown>, creating: boolean): MealInput {
       const ev = new Validator(e as Record<string, unknown>, `extras[${i}].`);
       const id = ev.uuid("id");
       const ename = ev.string("name", { required: true, max: 60, format: "title" });
-      const eprice = ev.money("priceGhs", { required: true });
+      const eprice = ev.money("priceGhs");
       const maxQuantity = ev.int("maxQuantity", { min: 1, max: 10 });
       const eAvail = ev.boolean("isAvailable");
       ev.done();
-      return { id, name: ename, pricePesewas: ghsToPesewas(eprice as string), maxQuantity, isAvailable: eAvail, sortOrder: i };
+      const raw = (e as { options?: unknown }).options;
+      const extra: ExtraInput = { id, name: ename, maxQuantity, isAvailable: eAvail, sortOrder: i };
+      if (eprice !== undefined) extra.pricePesewas = ghsToPesewas(eprice as string);
+      if (raw !== undefined) {
+        if (!Array.isArray(raw) || raw.length < 1 || raw.length > MAX_EXTRA_OPTIONS) throw Errors.validation([{ field: `extras[${i}].options`, message: `options must be a list of 1 to ${MAX_EXTRA_OPTIONS} prices` }]);
+        extra.options = raw.map((o, j) => {
+          if (!o || typeof o !== "object") throw Errors.validation([{ field: `extras[${i}].options[${j}]`, message: "must be an object" }]);
+          const ov = new Validator(o as Record<string, unknown>, `extras[${i}].options[${j}].`);
+          const oid = ov.uuid("id");
+          const label = ov.string("label", { max: 40, nullable: true, format: "title" });
+          const price = ov.money("priceGhs", { required: true });
+          const oAvail = ov.boolean("isAvailable");
+          ov.done();
+          return { id: oid, label: label ?? null, pricePesewas: ghsToPesewas(price as string), isAvailable: oAvail, sortOrder: j };
+        });
+      }
+      return extra;
     });
+    validateExtras(out.extras);
   }
   return out;
 }
@@ -55,6 +72,12 @@ export const MenuController = {
     const isAvailable = v.boolean("isAvailable", { required: true });
     v.done();
     return respond.updated(await MenuService.setExtraAvailability(ctx.actor, ctx.id(), ctx.id("extraId"), isAvailable));
+  },
+  async setOptionAvailability(ctx: VendorContext) {
+    const v = new Validator(await ctx.body());
+    const isAvailable = v.boolean("isAvailable", { required: true });
+    v.done();
+    return respond.updated(await MenuService.setOptionAvailability(ctx.actor, ctx.id(), ctx.id("extraId"), ctx.id("optionId"), isAvailable));
   },
   async archive(ctx: VendorContext) { return respond.updated(await MenuService.archive(ctx.actor, ctx.id(), true, ctx.meta), "Meal archived"); },
   async restore(ctx: VendorContext) { return respond.updated(await MenuService.archive(ctx.actor, ctx.id(), false, ctx.meta), "Meal restored"); },

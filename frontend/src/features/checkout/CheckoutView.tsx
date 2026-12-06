@@ -29,7 +29,7 @@ import {
   useCartVendor,
   useQuote,
 } from "@/features/cart/hooks";
-import { quoteRequestBody, useBuyNowStore, useCartStore } from "@/features/cart/store";
+import { useBuyNowStore, useCartStore } from "@/features/cart/store";
 import { CommunityLimitActions } from "@/features/community/CommunityLimitActions";
 import { rememberLastOrder, useCreateOrder, type CreateOrderBody } from "@/features/orders/hooks";
 import { markOrdered } from "@/lib/pwa/install";
@@ -38,6 +38,7 @@ import type { OrderDto, PaymentMode } from "@/lib/api/types/order";
 import { useConfig, useSetting } from "@/lib/config/ConfigProvider";
 import { formatGhs } from "@/lib/format/money";
 import { formatPhone, parseGhanaPhone, phoneProblemMessage } from "@/lib/format/phone";
+import { mealHref } from "@/lib/routes";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
@@ -114,7 +115,7 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
   const config = useConfig();
   const communityEnabled = useSetting("community.enabled", true);
   const cart = useCart();
-  const { quote, isChecking, error: quoteError } = useQuote({ fresh: true });
+  const { quote, isChecking, error: quoteError, body: quoteBody } = useQuote({ fresh: true });
   const vendorQuery = useCartVendor(cart.vendorSlug);
   const delivery = cart.fulfilment === "DELIVERY";
   const addresses = useAddresses(delivery);
@@ -138,6 +139,11 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
   const [showName, setShowName] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState<string | null>(null);
+  const [optionSelectionError, setOptionSelectionError] = useState<{
+    mealId: string;
+    extraId: string;
+    message: string;
+  } | null>(null);
   const [communityLimitError, setCommunityLimitError] = useState<{
     message: string;
     details: ApiError["details"];
@@ -311,6 +317,7 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
     const found = validate();
     setErrors(found);
     setFormError(null);
+    setOptionSelectionError(null);
     setCommunityLimitError(null);
     if (Object.keys(found).length > 0) return;
     submitting.current = true;
@@ -347,7 +354,7 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
       const parsedPhone = parseGhanaPhone(phoneValue);
       const firstName = me.data?.firstName ?? null;
       const body: CreateOrderBody = {
-        ...quoteRequestBody(source.getState()),
+        ...quoteBody,
         paymentMode: mode,
         addressId,
         delivery: deliveryDetails,
@@ -408,6 +415,23 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
           else if (d.field === "note") fieldErrors.note = d.message;
         }
         setErrors(fieldErrors);
+        const optionDetail = error.details.find(
+          (detail) => detail.field === "optionId" || /(?:extras\[\d+\]\.)?optionId$/.test(detail.field ?? ""),
+        );
+        if (optionDetail) {
+          const indexes = optionDetail.field?.match(/items\[(\d+)\]\.extras\[(\d+)\]/);
+          const itemIndex = Number(indexes?.[1] ?? 0);
+          const extraIndex = Number(indexes?.[2] ?? 0);
+          const extra = quoteBody.items[itemIndex]?.extras[extraIndex];
+          const mealId = quoteBody.items[itemIndex]?.mealId;
+          if (extra && mealId) {
+            setOptionSelectionError({
+              mealId,
+              extraId: extra.extraId,
+              message: optionDetail.message,
+            });
+          }
+        }
       }
       if (
         mode === "COMMUNITY" &&
@@ -480,7 +504,11 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
               {line.extras.length > 0 ? (
                 <span className="block text-[13px] leading-[18px] text-ink-muted">
                   {line.extras
-                    .map((e) => (e.quantity > 1 ? `${e.quantity} × ${e.name}` : e.name))
+                    .map((e) =>
+                      e.quantity > 1
+                        ? `${e.quantity} × ${e.displayName ?? e.name}`
+                        : (e.displayName ?? e.name),
+                    )
                     .join(", ")}
                 </span>
               ) : null}
@@ -842,7 +870,21 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
               </span>
             </div>
             {summary}
-            {formError ? <FormAlert>{formError}</FormAlert> : null}
+            {formError ? (
+              <FormAlert>
+                {formError}
+                {optionSelectionError ? (
+                  <p className="mt-2">
+                    <Link
+                      href={`${mealHref(optionSelectionError.mealId)}?chooseExtra=${encodeURIComponent(optionSelectionError.extraId)}` as Route}
+                      className="font-semibold underline underline-offset-4"
+                    >
+                      {optionSelectionError.message} Choose an available price
+                    </Link>
+                  </p>
+                ) : null}
+              </FormAlert>
+            ) : null}
             {communityLimitError ? (
               <CommunityLimitActions
                 message={communityLimitError.message}

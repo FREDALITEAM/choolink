@@ -3,7 +3,14 @@ import { createJSONStorage, persist } from "zustand/middleware";
 import type { Fulfilment } from "@/lib/api/types/order";
 import { USER_DATA_CLEARED_EVENT } from "@/lib/auth/user-data";
 
-export type CartExtra = { extraId: string; name: string; priceGhs: string; quantity: number };
+export type CartExtra = {
+  extraId: string;
+  optionId?: string;
+  name: string;
+  displayName?: string;
+  priceGhs: string;
+  quantity: number;
+};
 
 export type CartLine = {
   /** Identical meal plus identical extras share one line, so the id is derived from them. */
@@ -59,8 +66,12 @@ type CartState = {
 
 export function lineIdFor(mealId: string, extras: readonly CartExtra[]): string {
   const key = [...extras]
-    .sort((a, b) => a.extraId.localeCompare(b.extraId))
-    .map((e) => `${e.extraId}x${e.quantity}`)
+    .sort(
+      (a, b) =>
+        a.extraId.localeCompare(b.extraId) ||
+        (a.optionId ?? "").localeCompare(b.optionId ?? ""),
+    )
+    .map((e) => `${e.extraId}:${e.optionId ?? ""}x${e.quantity}`)
     .join(",");
   return `${mealId}|${key}`;
 }
@@ -208,12 +219,28 @@ export const cartCount = (lines: readonly CartLine[]) =>
 /** The body of `POST /orders/quote`. */
 export function quoteRequestBody(
   state: Pick<CartState, "lines" | "fulfilment" | "deliveryZoneId">,
+  optionIds: ReadonlyMap<string, string> = new Map(),
 ) {
   return {
     items: state.lines.map((l) => ({
       mealId: l.mealId,
       quantity: l.quantity,
-      extras: l.extras.map((e) => ({ extraId: e.extraId, quantity: e.quantity })),
+      extras: [
+        ...l.extras.reduce(
+          (entries, extra) => {
+            const optionId = extra.optionId || optionIds.get(extra.extraId) || "";
+            const key = `${extra.extraId}:${optionId}`;
+            const current = entries.get(key);
+            entries.set(key, {
+              extraId: extra.extraId,
+              optionId,
+              quantity: (current?.quantity ?? 0) + extra.quantity,
+            });
+            return entries;
+          },
+          new Map<string, { extraId: string; optionId: string; quantity: number }>(),
+        ).values(),
+      ],
     })),
     fulfilment: state.fulfilment ?? "PICKUP",
     deliveryZoneId: state.fulfilment === "DELIVERY" ? state.deliveryZoneId : null,

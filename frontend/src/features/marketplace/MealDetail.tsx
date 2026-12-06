@@ -2,8 +2,8 @@
 
 import type { Route } from "next";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import {
   Bike,
@@ -96,11 +96,13 @@ function MiniStepper({
   value,
   max,
   name,
+  disabled = false,
   onChange,
 }: {
   value: number;
   max: number;
   name: string;
+  disabled?: boolean;
   onChange: (q: number) => void;
 }) {
   const button =
@@ -110,6 +112,7 @@ function MiniStepper({
       <button
         type="button"
         className={cn(button, "bg-white text-navy ring-1 ring-line hover:bg-navy-50")}
+        disabled={disabled}
         aria-label={value === 1 ? `Remove ${name}` : `One less ${name}`}
         onClick={() => onChange(value - 1)}
       >
@@ -125,7 +128,7 @@ function MiniStepper({
         type="button"
         className={cn(button, "bg-navy text-white hover:bg-navy-700")}
         aria-label={`One more ${name}`}
-        disabled={value >= max}
+        disabled={disabled || value >= max}
         onClick={() => onChange(value + 1)}
       >
         <Plus size={16} strokeWidth={2.25} aria-hidden />
@@ -140,62 +143,172 @@ function MiniStepper({
  */
 function ExtraOption({
   extra,
-  value,
+  values,
+  selectedTotal,
   disabled,
+  highlighted,
   onChange,
 }: {
   extra: ExtraDto;
-  value: number;
+  values: Record<string, number>;
+  selectedTotal: number;
   disabled: boolean;
-  onChange: (q: number) => void;
+  highlighted: boolean;
+  onChange: (optionId: string, q: number) => void;
 }) {
+  const itemRef = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (highlighted) itemRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [highlighted]);
   const max = Math.min(extra.maxQuantity, MAX_EXTRA_QUANTITY);
-  const selected = value > 0;
-  const price = `+${formatGhs(extra.priceGhs)}`;
+  const optionValue = (optionId: string) => values[`${extra.id}:${optionId}`] ?? 0;
+  const focusRing = highlighted ? "ring-2 ring-gold ring-offset-2" : "";
   const shell = cn(
     "flex min-h-16 w-full items-center gap-3 rounded-xl border-2 px-3.5 py-2.5 text-left transition-colors",
-    selected ? "border-navy bg-navy-50" : "border-line bg-white",
   );
 
-  if (!extra.isAvailable) {
+  if (!extra.isAvailable || extra.options.every((option) => !option.isAvailable)) {
     return (
-      <li className={cn(shell, "border-dashed bg-canvas")}>
+      <li ref={itemRef} className={cn(shell, "border-dashed bg-canvas", focusRing)}>
         <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-[15px] leading-5 font-semibold text-ink-muted line-through decoration-ink-muted/40">
+          <span className="truncate text-[15px] leading-5 font-semibold text-ink-muted">
             {extra.name}
           </span>
-          <span className="text-[12px] leading-4 text-ink-muted">Not available right now</span>
+          <span className="text-[12px] leading-4 font-medium text-ink-muted">Sold out</span>
         </span>
       </li>
     );
   }
 
+  const options = extra.options;
+  const total = options.reduce((sum, option) => sum + optionValue(option.id), 0);
+  const atMax = total >= max;
   const label = (
     <span className="flex min-w-0 flex-1 flex-col">
       <span className="truncate text-[15px] leading-5 font-semibold text-navy">{extra.name}</span>
       <span className="text-[13px] leading-[18px] font-semibold text-ink-muted tabular-nums">
-        {price}
+        {extra.hasPriceOptions ? "from " : "+"}
+        {formatGhs(extra.priceGhs)}
         {max > 1 ? <span className="font-medium"> each · up to {max}</span> : null}
       </span>
     </span>
   );
 
+  if (options.length > 1) {
+    return (
+      <li
+        ref={itemRef}
+        className={cn("rounded-xl border-2 border-line bg-white p-3", focusRing)}
+      >
+        <div className="mb-2 flex items-center justify-between gap-3">
+          {label}
+          <span className="shrink-0 text-[12px] font-semibold text-ink-muted tabular-nums">
+            {total}/{max}
+          </span>
+        </div>
+        <ul className="flex flex-col divide-y divide-line rounded-lg border border-line">
+          {options.map((option) => {
+            const value = optionValue(option.id);
+            const optionUnavailable = !option.isAvailable;
+            const quantityMax = max - total + value;
+            return (
+              <li
+                key={option.id}
+                className={cn(
+                  "flex min-h-14 items-center gap-2 px-2.5 py-2",
+                  value > 0 && "bg-navy-50",
+                  optionUnavailable && "bg-canvas",
+                )}
+              >
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span
+                    className={cn(
+                      "text-[14px] leading-5 font-semibold",
+                      optionUnavailable ? "text-ink-muted" : "text-navy",
+                    )}
+                  >
+                    {option.label}
+                  </span>
+                  <span className="text-[12px] leading-4 text-ink-muted tabular-nums">
+                    +{formatGhs(option.priceGhs)}
+                    {optionUnavailable ? " · Sold out" : ""}
+                  </span>
+                </span>
+                {value > 0 ? (
+                  <MiniStepper
+                    value={value}
+                    max={quantityMax}
+                    name={`${extra.name} (${option.label})`}
+                    disabled={disabled}
+                    onChange={(quantity) => onChange(option.id, quantity)}
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    disabled={disabled || optionUnavailable || atMax}
+                    onClick={() => onChange(option.id, 1)}
+                    aria-label={`Add ${extra.name} (${option.label})`}
+                    className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full bg-white px-3 text-[13px] font-bold text-navy ring-1 ring-line transition-colors hover:bg-navy hover:text-white focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none disabled:opacity-50"
+                  >
+                    <Plus size={15} strokeWidth={2.25} aria-hidden />
+                    Add
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        {atMax ? (
+          <p className="mt-2 text-[12px] font-semibold text-ink-muted">
+            At most {max} of {extra.name}
+          </p>
+        ) : null}
+      </li>
+    );
+  }
+
+  const option = options[0];
+  if (!option) return null;
+  const value = optionValue(option.id);
+  const selected = value > 0;
+  const optionUnavailable = !option.isAvailable;
+  const optionLabel = option.label ? ` (${option.label})` : "";
+  const labelWithPrice = (
+    <span className="flex min-w-0 flex-1 flex-col">
+      <span className="truncate text-[15px] leading-5 font-semibold text-navy">{extra.name}</span>
+      <span className="text-[13px] leading-[18px] font-semibold text-ink-muted tabular-nums">
+        +{formatGhs(option.priceGhs)}
+        {max > 1 ? <span className="font-medium"> each · up to {max}</span> : null}
+        {optionUnavailable ? <span className="font-medium"> · Sold out</span> : null}
+      </span>
+    </span>
+  );
+  if (optionUnavailable) {
+    return (
+      <li ref={itemRef} className={cn(shell, "border-dashed bg-canvas", focusRing)}>
+        {labelWithPrice}
+      </li>
+    );
+  }
+
   if (max <= 1) {
     return (
-      <li>
+      <li ref={itemRef} className={focusRing}>
         <button
           type="button"
           role="checkbox"
           aria-checked={selected}
           disabled={disabled}
-          onClick={() => onChange(selected ? 0 : 1)}
+          onClick={() => onChange(option.id, selected ? 0 : 1)}
           className={cn(
             shell,
+            selected ? "border-navy bg-navy-50" : "border-line bg-white",
             "focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none disabled:opacity-60",
             !selected && "hover:border-navy/40",
+            focusRing,
           )}
         >
-          {label}
+          {labelWithPrice}
           <span
             aria-hidden
             className={cn(
@@ -211,16 +324,25 @@ function ExtraOption({
   }
 
   return (
-    <li className={shell}>
-      {label}
+    <li
+      ref={itemRef}
+      className={cn(shell, selected ? "border-navy bg-navy-50" : "border-line bg-white", focusRing)}
+    >
+      {labelWithPrice}
       {selected ? (
-        <MiniStepper value={value} max={max} name={extra.name} onChange={onChange} />
+        <MiniStepper
+          value={value}
+          max={max}
+          name={`${extra.name}${optionLabel}`}
+          disabled={disabled}
+          onChange={(quantity) => onChange(option.id, quantity)}
+        />
       ) : (
         <button
           type="button"
-          disabled={disabled}
-          onClick={() => onChange(1)}
-          aria-label={`Add ${extra.name}`}
+          onClick={() => onChange(option.id, 1)}
+          aria-label={`Add ${extra.name}${optionLabel}`}
+          disabled={disabled || selectedTotal >= max}
           className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full bg-white px-3.5 text-[13px] font-bold text-navy ring-1 ring-line transition-colors hover:bg-navy hover:text-white focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none disabled:opacity-60"
         >
           <Plus size={15} strokeWidth={2.25} aria-hidden />
@@ -234,6 +356,8 @@ function ExtraOption({
 /** One meal: photos, details, extras, quantity and a live line total (display only; the order is priced by the server). */
 export function MealDetail({ meal, onAdded, priorityImage, showName = true }: Props) {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const highlightedExtraId = searchParams.get("chooseExtra");
   const communityEnabled = useSetting("community.enabled", true);
   const addToCart = useAddToCart();
   const now = useNowMinute();
@@ -246,9 +370,25 @@ export function MealDetail({ meal, onAdded, priorityImage, showName = true }: Pr
     : closedReason(meal.vendor.availability, meal.vendor.hours, now);
   const blocked = ownStore || !meal.available || reason !== null;
 
-  const selected: CartExtra[] = meal.extras
-    .filter((e) => e.isAvailable && (chosen[e.id] ?? 0) > 0)
-    .map((e) => ({ extraId: e.id, name: e.name, priceGhs: e.priceGhs, quantity: chosen[e.id] }));
+  const selected: CartExtra[] = meal.extras.flatMap((extra) =>
+    extra.isAvailable
+      ? extra.options.flatMap((option) => {
+          const optionQuantity = chosen[`${extra.id}:${option.id}`] ?? 0;
+          if (!option.isAvailable || optionQuantity <= 0) return [];
+          const displayName = option.label ? `${extra.name} (${option.label})` : extra.name;
+          return [
+            {
+              extraId: extra.id,
+              optionId: option.id,
+              name: extra.name,
+              displayName,
+              priceGhs: option.priceGhs,
+              quantity: optionQuantity,
+            },
+          ];
+        })
+      : [],
+  );
   const extrasEach = addGhs("0.00", ...selected.map((e) => mulGhs(e.priceGhs, e.quantity)));
   const unit = addGhs(meal.priceGhs, extrasEach);
   const extrasCount = selected.reduce((n, e) => n + e.quantity, 0);
@@ -409,9 +549,24 @@ export function MealDetail({ meal, onAdded, priorityImage, showName = true }: Pr
               <ExtraOption
                 key={extra.id}
                 extra={extra}
-                value={chosen[extra.id] ?? 0}
+                values={chosen}
+                selectedTotal={extra.options.reduce(
+                  (sum, option) => sum + (chosen[`${extra.id}:${option.id}`] ?? 0),
+                  0,
+                )}
                 disabled={blocked}
-                onChange={(q) => setChosen((c) => ({ ...c, [extra.id]: q }))}
+                highlighted={extra.id === highlightedExtraId}
+                onChange={(optionId, q) => {
+                  const key = `${extra.id}:${optionId}`;
+                  const selectedTotal = extra.options.reduce(
+                    (sum, option) => sum + (chosen[`${extra.id}:${option.id}`] ?? 0),
+                    0,
+                  );
+                  const old = chosen[key] ?? 0;
+                  const totalLimit = Math.min(extra.maxQuantity, MAX_EXTRA_QUANTITY);
+                  const next = Math.max(0, Math.min(q, totalLimit - (selectedTotal - old)));
+                  setChosen((current) => ({ ...current, [key]: next }));
+                }}
               />
             ))}
           </ul>

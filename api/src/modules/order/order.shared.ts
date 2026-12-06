@@ -6,6 +6,7 @@ import { pesewasToGhs, rowsOf } from "@/lib/money/money";
 import { resolveImageUrl } from "@/lib/storage/imageUrl";
 import { PlatformSettingService } from "@/modules/platform-setting/platform-setting.service";
 import { orderFeeSummary } from "@/modules/payment/serviceFee";
+import { extraDisplayName } from "@/modules/menu/extraName";
 
 export type OrderStatus = "AWAITING_PAYMENT" | "AWAITING_ACCEPTANCE" | "ACCEPTED" | "PREPARING" | "READY" | "OUT_FOR_DELIVERY" | "DELIVERY_ATTEMPTED" | "COMPLETED" | "REJECTED" | "CANCELLED" | "EXPIRED";
 export type EventActor = "CUSTOMER" | "VENDOR" | "ADMIN" | "SYSTEM" | "PAYER" | "RIDER";
@@ -26,7 +27,7 @@ export interface OrderRow {
   delivery_attempts: number; last_delivery_attempt_note: string | null; row_version: number; created_at: Date; updated_at: Date;
 }
 interface ItemRow { id: string; order_id: string; meal_id: string; meal_name: string; image_key: string | null; unit_price_pesewas: number; extras_unit_pesewas: number; quantity: number; line_total_pesewas: number }
-interface ItemExtraRow { order_item_id: string; extra_id: string; extra_name: string; unit_price_pesewas: number; quantity: number }
+interface ItemExtraRow { order_item_id: string; extra_id: string; option_id: string | null; option_label: string | null; extra_name: string; unit_price_pesewas: number; quantity: number }
 interface EventRow { event: string; actor: string; note: string | null; created_at: Date }
 
 type Runner = EntityManager | Awaited<ReturnType<typeof getDataSource>>;
@@ -92,7 +93,7 @@ function lineDto(i: ItemRow, extras: ItemExtraRow[]) {
   return {
     mealId: i.meal_id, mealName: i.meal_name, imageUrl: resolveImageUrl(i.image_key), unitPriceGhs: pesewasToGhs(i.unit_price_pesewas),
     extrasUnitGhs: pesewasToGhs(i.extras_unit_pesewas), quantity: i.quantity, lineTotalGhs: pesewasToGhs(i.line_total_pesewas),
-    extras: extras.map((e) => ({ extraId: e.extra_id, name: e.extra_name, unitPriceGhs: pesewasToGhs(e.unit_price_pesewas), quantity: e.quantity })),
+    extras: extras.map((e) => ({ extraId: e.extra_id, optionId: e.option_id, optionLabel: e.option_label, name: e.extra_name, displayName: extraDisplayName(e.extra_name, e.option_label), unitPriceGhs: pesewasToGhs(e.unit_price_pesewas), quantity: e.quantity })),
   };
 }
 

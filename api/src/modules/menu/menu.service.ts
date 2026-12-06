@@ -16,10 +16,28 @@ export interface MealRow {
   id: string; vendor_id: string; category_id: string | null; name: string; description: string | null; price_pesewas: number;
   is_available: boolean; is_archived: boolean; prep_minutes: number | null; sort_order: number; created_at: Date; updated_at: Date;
 }
-export interface ExtraRow { id: string; meal_id: string; name: string; price_pesewas: number; max_quantity: number; is_available: boolean; is_archived: boolean; sort_order: number }
+/** One price of an extra (an extra has 1 to 3 active ones). `label` is what the customer picks ("Drumstick", "Large"); it may be empty only when the extra has a single price. */
+export interface OptionRow { id: string; extra_id: string; label: string | null; price_pesewas: number; is_available: boolean; is_archived: boolean; sort_order: number }
+export interface ExtraRow { id: string; meal_id: string; name: string; max_quantity: number; is_available: boolean; is_archived: boolean; sort_order: number; options: OptionRow[] }
+
+/** Longest label / most price options an extra can have. */
+export const MAX_EXTRA_OPTIONS = 3;
 export interface ImageRow { id: string; meal_id: string; full_key: string; card_key: string; sort_order: number }
 
-export const extraDto = (e: ExtraRow) => ({ id: e.id, name: e.name, priceGhs: pesewasToGhs(e.price_pesewas), maxQuantity: e.max_quantity, isAvailable: e.is_available, sortOrder: e.sort_order });
+export const optionDto = (o: OptionRow) => ({ id: o.id, label: o.label, priceGhs: pesewasToGhs(o.price_pesewas), isAvailable: o.is_available, sortOrder: o.sort_order });
+
+/**
+ * An extra is one name with one or more prices. `priceGhs` is its lowest price (show "from GH₵10" when `hasPriceOptions`);
+ * the customer picks one of `options` (send its id as `optionId` when ordering). `isAvailable` is the extra's own switch: an extra can
+ * be chosen only when it is on AND the option picked is on (`options[].isAvailable`).
+ */
+export const extraDto = (e: ExtraRow) => {
+  const options = e.options.filter((o) => !o.is_archived).sort((a, b) => a.sort_order - b.sort_order);
+  return {
+    id: e.id, name: e.name, priceGhs: pesewasToGhs(options.length ? Math.min(...options.map((o) => o.price_pesewas)) : 0), hasPriceOptions: options.length > 1,
+    options: options.map(optionDto), maxQuantity: e.max_quantity, isAvailable: e.is_available, sortOrder: e.sort_order,
+  };
+};
 export const imageDto = (i: ImageRow) => ({ id: i.id, url: resolveImageUrl(i.full_key), cardUrl: resolveImageUrl(i.card_key), sortOrder: i.sort_order });
 
 export function mealDto(m: MealRow, extras: ExtraRow[], images: ImageRow[], categoryName?: string | null) {
@@ -33,7 +51,13 @@ export function mealDto(m: MealRow, extras: ExtraRow[], images: ImageRow[], cate
 /** Loads extras and images for many meals in two queries. */
 export async function loadMealParts(q: EntityManager | Awaited<ReturnType<typeof getDataSource>>, mealIds: string[]) {
   if (!mealIds.length) return { extras: new Map<string, ExtraRow[]>(), images: new Map<string, ImageRow[]>() };
-  const ex = (await q.query(`SELECT * FROM meal_extras WHERE meal_id = ANY($1::uuid[]) AND NOT is_archived ORDER BY sort_order, name`, [mealIds])) as ExtraRow[];
+  const exRows = (await q.query(`SELECT * FROM meal_extras WHERE meal_id = ANY($1::uuid[]) AND NOT is_archived ORDER BY sort_order, name`, [mealIds])) as Omit<ExtraRow, "options">[];
+  const opts = exRows.length
+    ? (await q.query(`SELECT * FROM meal_extra_options WHERE extra_id = ANY($1::uuid[]) AND NOT is_archived ORDER BY sort_order, created_at`, [exRows.map((e) => e.id)])) as OptionRow[]
+    : [];
+  const optsByExtra = new Map<string, OptionRow[]>();
+  for (const o of opts) optsByExtra.set(o.extra_id, [...(optsByExtra.get(o.extra_id) ?? []), o]);
+  const ex: ExtraRow[] = exRows.map((e) => ({ ...e, options: optsByExtra.get(e.id) ?? [] }));
   const im = (await q.query(`SELECT * FROM meal_images WHERE meal_id = ANY($1::uuid[]) ORDER BY sort_order, created_at`, [mealIds])) as ImageRow[];
   const extras = new Map<string, ExtraRow[]>(), images = new Map<string, ImageRow[]>();
   for (const e of ex) extras.set(e.meal_id, [...(extras.get(e.meal_id) ?? []), e]);
@@ -43,7 +67,38 @@ export async function loadMealParts(q: EntityManager | Awaited<ReturnType<typeof
 
 export interface MealInput {
   name?: string; description?: string | null; categoryId?: string | null; pricePesewas?: number; prepMinutes?: number | null; sortOrder?: number; isAvailable?: boolean;
-  extras?: { id?: string; name: string; pricePesewas: number; maxQuantity?: number; isAvailable?: boolean; sortOrder?: number }[];
+  extras?: ExtraInput[];
+}
+/**
+ * `options` are the prices of the extra (1 to 3). Leave it out on an existing extra to keep its prices as they are. `pricePesewas` is the
+ * older way of sending a single price: it sets the price of an extra that has exactly one price (or creates it with one).
+ * Options with an id are updated, new ones are added, and options left out are archived.
+ */
+export interface ExtraInput {
+  id?: string; name: string; maxQuantity?: number; isAvailable?: boolean; sortOrder?: number;
+  pricePesewas?: number;
+  options?: { id?: string; label: string | null; pricePesewas: number; isAvailable?: boolean; sortOrder?: number }[];
+}
+
+/** Checks a list of extras before anything is written: unique names (case-insensitive), 1 to 3 options each, labels required and unique when there are several. */
+export function validateExtras(list: ExtraInput[]) {
+  const names = new Set<string>();
+  list.forEach((e, i) => {
+    const key = e.name.trim().toLowerCase();
+    if (names.has(key)) throw Errors.validation([{ field: `extras[${i}].name`, message: `This meal already has an extra called "${e.name}". Give each extra a different name and use price options for different prices.` }]);
+    names.add(key);
+    if (e.options !== undefined && e.pricePesewas !== undefined) throw Errors.validation([{ field: `extras[${i}]`, message: "Send either options or priceGhs, not both" }]);
+    if (!e.id && e.options === undefined && e.pricePesewas === undefined) throw Errors.validation([{ field: `extras[${i}].options`, message: "A new extra needs at least one price" }]);
+    if (e.options === undefined) return;
+    if (e.options.length < 1 || e.options.length > MAX_EXTRA_OPTIONS) throw Errors.validation([{ field: `extras[${i}].options`, message: `An extra needs 1 to ${MAX_EXTRA_OPTIONS} price options` }]);
+    const labels = new Set<string>();
+    e.options.forEach((o, j) => {
+      const label = o.label?.trim() ?? "";
+      if (e.options!.length > 1 && !label) throw Errors.validation([{ field: `extras[${i}].options[${j}].label`, message: "Give each price option a name (for example Small and Large) when an extra has more than one price" }]);
+      if (label && labels.has(label.toLowerCase())) throw Errors.validation([{ field: `extras[${i}].options[${j}].label`, message: `Two price options of "${e.name}" are both called "${label}"` }]);
+      labels.add(label.toLowerCase());
+    });
+  });
 }
 
 async function ownMeal(m: EntityManager | Awaited<ReturnType<typeof getDataSource>>, vendorId: string, mealId: string, lock = false): Promise<MealRow> {
@@ -61,27 +116,70 @@ async function assertCategory(m: EntityManager, categoryId: string | null | unde
 /**
  * Extras are edited as a list with the meal: rows with an id are updated, new rows are added, and rows left out are ARCHIVED (never
  * deleted, because past orders point at them). Each extra has its own availability: switching off "Egg" never hides the meal.
+ * Every extra has 1 to 3 price options, synced the same way (see syncOptions). Names stay unique per meal and labels unique per extra:
+ * the unique indexes are checked row by row, so dropped rows are archived first and renamed rows go through a temporary name,
+ * which lets two extras swap names in one save. Everything runs in the caller's transaction, with the meal row locked.
  */
 async function syncExtras(m: EntityManager, mealId: string, list: NonNullable<MealInput["extras"]>) {
-  const current = (await m.query(`SELECT id FROM meal_extras WHERE meal_id = $1 AND NOT is_archived`, [mealId])) as { id: string }[];
-  const keep = new Set<string>();
+  validateExtras(list);
+  const current = (await m.query(`SELECT id, name FROM meal_extras WHERE meal_id = $1 AND NOT is_archived`, [mealId])) as { id: string; name: string }[];
+  const currentById = new Map(current.map((c) => [c.id, c]));
   for (const [i, e] of list.entries()) {
+    if (e.id && !currentById.has(e.id)) throw Errors.validation([{ field: `extras[${i}].id`, message: "This extra does not belong to the meal" }]);
+  }
+  const keep = new Set(list.flatMap((e) => (e.id ? [e.id] : [])));
+  const drop = current.map((c) => c.id).filter((id) => !keep.has(id));
+  if (drop.length) {
+    await m.query(`UPDATE meal_extras SET is_archived = true, is_available = false WHERE id = ANY($1::uuid[])`, [drop]);
+    await m.query(`UPDATE meal_extra_options SET is_archived = true WHERE extra_id = ANY($1::uuid[]) AND NOT is_archived`, [drop]);
+  }
+  const renamed = list.filter((e) => e.id && currentById.get(e.id)!.name.toLowerCase() !== e.name.toLowerCase()).map((e) => e.id!);
+  if (renamed.length) await m.query(`UPDATE meal_extras SET name = 'tmp-' || id::text WHERE id = ANY($1::uuid[])`, [renamed]);
+
+  for (const [i, e] of list.entries()) {
+    let extraId: string;
     if (e.id) {
-      const r = rowsOf<{ id: string }>(await m.query(
-        `UPDATE meal_extras SET name=$3, price_pesewas=$4, max_quantity=COALESCE($5, max_quantity), is_available=COALESCE($6, is_available), sort_order=$7
-          WHERE id=$1 AND meal_id=$2 AND NOT is_archived RETURNING id`,
-        [e.id, mealId, e.name, e.pricePesewas, e.maxQuantity ?? null, e.isAvailable ?? null, e.sortOrder ?? i]));
-      if (!r.length) throw Errors.validation([{ field: `extras[${i}].id`, message: "This extra does not belong to the meal" }]);
-      keep.add(e.id);
+      await m.query(
+        `UPDATE meal_extras SET name=$3, max_quantity=COALESCE($4, max_quantity), is_available=COALESCE($5, is_available), sort_order=$6 WHERE id=$1 AND meal_id=$2 AND NOT is_archived`,
+        [e.id, mealId, e.name, e.maxQuantity ?? null, e.isAvailable ?? null, e.sortOrder ?? i]);
+      extraId = e.id;
     } else {
-      const r = rowsOf<{ id: string }>(await m.query(
-        `INSERT INTO meal_extras (meal_id, name, price_pesewas, max_quantity, is_available, sort_order) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
-        [mealId, e.name, e.pricePesewas, e.maxQuantity ?? 1, e.isAvailable ?? true, e.sortOrder ?? i]));
-      keep.add(r[0].id);
+      extraId = rowsOf<{ id: string }>(await m.query(
+        `INSERT INTO meal_extras (meal_id, name, max_quantity, is_available, sort_order) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+        [mealId, e.name, e.maxQuantity ?? 1, e.isAvailable ?? true, e.sortOrder ?? i]))[0].id;
+    }
+    await syncOptions(m, extraId, e, i);
+  }
+}
+
+/** Updates the price options of one extra. Options with an id are updated, new ones added, options left out archived; 1 to 3 stay active. */
+async function syncOptions(m: EntityManager, extraId: string, e: ExtraInput, index: number) {
+  const current = (await m.query(`SELECT id, label FROM meal_extra_options WHERE extra_id = $1 AND NOT is_archived ORDER BY sort_order, created_at`, [extraId])) as { id: string; label: string | null }[];
+  let options = e.options;
+  if (options === undefined) {
+    if (e.pricePesewas === undefined) return; // prices untouched
+    if (current.length > 1) throw Errors.validation([{ field: `extras[${index}].options`, message: `"${e.name}" has several prices. Send its options to change them.` }]);
+    options = [{ id: current[0]?.id, label: current[0]?.label ?? null, pricePesewas: e.pricePesewas }];
+  }
+  const currentById = new Map(current.map((c) => [c.id, c]));
+  for (const [j, o] of options.entries()) {
+    if (o.id && !currentById.has(o.id)) throw Errors.validation([{ field: `extras[${index}].options[${j}].id`, message: "This option does not belong to the extra" }]);
+  }
+  const keep = new Set(options.flatMap((o) => (o.id ? [o.id] : [])));
+  const drop = current.map((c) => c.id).filter((id) => !keep.has(id));
+  if (drop.length) await m.query(`UPDATE meal_extra_options SET is_archived = true WHERE id = ANY($1::uuid[])`, [drop]);
+  const norm = (l: string | null | undefined) => (l?.trim() ? l.trim() : null);
+  const relabelled = options.filter((o) => o.id && (currentById.get(o.id)!.label ?? "").toLowerCase() !== (norm(o.label) ?? "").toLowerCase()).map((o) => o.id!);
+  if (relabelled.length) await m.query(`UPDATE meal_extra_options SET label = CASE WHEN label IS NULL THEN NULL ELSE 'tmp-' || id::text END WHERE id = ANY($1::uuid[])`, [relabelled]);
+  for (const [j, o] of options.entries()) {
+    if (o.id) {
+      await m.query(`UPDATE meal_extra_options SET label=$2, price_pesewas=$3, is_available=COALESCE($4, is_available), sort_order=$5 WHERE id=$1 AND extra_id=$6 AND NOT is_archived`,
+        [o.id, norm(o.label), o.pricePesewas, o.isAvailable ?? null, o.sortOrder ?? j, extraId]);
+    } else {
+      await m.query(`INSERT INTO meal_extra_options (extra_id, label, price_pesewas, is_available, sort_order) VALUES ($1,$2,$3,$4,$5)`,
+        [extraId, norm(o.label), o.pricePesewas, o.isAvailable ?? true, o.sortOrder ?? j]);
     }
   }
-  const drop = current.map((c) => c.id).filter((id) => !keep.has(id));
-  if (drop.length) await m.query(`UPDATE meal_extras SET is_archived = true, is_available = false WHERE id = ANY($1::uuid[])`, [drop]);
 }
 
 export const MenuService = {
@@ -151,6 +249,17 @@ export const MenuService = {
     await ownMeal(db, actor.vendor.vendorId, mealId);
     const r = rowsOf<{ id: string }>(await db.query(`UPDATE meal_extras SET is_available = $3 WHERE id = $1 AND meal_id = $2 AND NOT is_archived RETURNING id`, [extraId, mealId, isAvailable]));
     if (!r.length) throw Errors.notFound("Extra");
+    return this.get(actor, mealId);
+  },
+
+  /** Sold out / back on for ONE price of an extra (e.g. the large portion), without touching the others. */
+  async setOptionAvailability(actor: VendorActor, mealId: string, extraId: string, optionId: string, isAvailable: boolean) {
+    const db = await getDataSource();
+    await ownMeal(db, actor.vendor.vendorId, mealId);
+    const r = rowsOf<{ id: string }>(await db.query(
+      `UPDATE meal_extra_options o SET is_available = $4 FROM meal_extras e
+        WHERE o.id = $1 AND o.extra_id = e.id AND e.id = $2 AND e.meal_id = $3 AND NOT e.is_archived AND NOT o.is_archived RETURNING o.id`, [optionId, extraId, mealId, isAvailable]));
+    if (!r.length) throw Errors.notFound("Price option");
     return this.get(actor, mealId);
   },
 

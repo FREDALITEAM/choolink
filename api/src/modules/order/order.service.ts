@@ -105,7 +105,8 @@ async function insertItems(m: EntityManager, orderId: string, lines: PricedCart[
       `INSERT INTO order_items (order_id, meal_id, meal_name, image_key, unit_price_pesewas, extras_unit_pesewas, quantity, line_total_pesewas, sort_order)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`, [orderId, l.mealId, l.mealName, l.imageKey, l.unitPrice, l.extrasUnit, l.quantity, l.lineTotal, i]))[0];
     for (const e of l.extras) {
-      await m.query(`INSERT INTO order_item_extras (order_item_id, extra_id, extra_name, unit_price_pesewas, quantity) VALUES ($1,$2,$3,$4,$5)`, [item.id, e.extraId, e.name, e.unitPrice, e.quantity]);
+      await m.query(`INSERT INTO order_item_extras (order_item_id, extra_id, option_id, option_label, extra_name, unit_price_pesewas, quantity) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+        [item.id, e.extraId, e.optionId, e.optionLabel, e.name, e.unitPrice, e.quantity]);
     }
   }
 }

@@ -81,16 +81,39 @@ export function useQuote({ fresh = false }: { fresh?: boolean } = {}) {
   const state = useCartSource()(
     useShallow((s) => ({
       hydrated: s.hydrated,
+      vendorSlug: s.vendorSlug,
       lines: s.lines,
       fulfilment: s.fulfilment,
       deliveryZoneId: s.deliveryZoneId,
     })),
   );
-  const bodyKey = JSON.stringify(quoteRequestBody(state));
+  const needsOptionLookup = state.lines.some((line) => line.extras.some((extra) => !extra.optionId));
+  const menuQuery = useCartVendor(needsOptionLookup ? state.vendorSlug : null);
+  const optionIds = new Map(
+    (menuQuery.data?.menu.flatMap((category) => category.meals) ?? []).flatMap((meal) =>
+      meal.extras.flatMap((extra) =>
+        extra.options.length === 1 ? [[extra.id, extra.options[0].id] as const] : [],
+      ),
+    ),
+  );
+  const body = quoteRequestBody(state, optionIds);
+  const unresolvedLineIds = state.lines
+    .filter((line) =>
+      line.extras.some((extra) => !extra.optionId && !optionIds.has(extra.extraId)),
+    )
+    .map((line) => line.lineId);
+  const hasUnresolvedOptions = unresolvedLineIds.length > 0;
+  const bodyKey = JSON.stringify(body);
   const debouncedKey = useDebouncedValue(bodyKey, 400);
   const debounced = JSON.parse(debouncedKey) as ReturnType<typeof quoteRequestBody>;
   const needsZone = state.fulfilment === "DELIVERY" && !state.deliveryZoneId;
-  const enabled = Boolean(me.data) && state.hydrated && state.lines.length > 0 && !needsZone;
+  const enabled =
+    Boolean(me.data) &&
+    state.hydrated &&
+    state.lines.length > 0 &&
+    !needsZone &&
+    !hasUnresolvedOptions &&
+    (!needsOptionLookup || !menuQuery.isPending);
 
   const query = useQuery({
     queryKey: cartKeys.quote(debounced),
@@ -106,22 +129,31 @@ export function useQuote({ fresh = false }: { fresh?: boolean } = {}) {
     signedIn: Boolean(me.data),
     signedInKnown: !me.isPending,
     needsZone,
+    body,
+    hasUnresolvedOptions,
+    unresolvedLineIds,
     quote: enabled ? query.data : undefined,
-    isChecking: enabled && (query.isPending || query.isPlaceholderData || debouncedKey !== bodyKey),
-    error: enabled ? query.error : null,
+    isChecking:
+      (needsOptionLookup && Boolean(state.vendorSlug) && menuQuery.isPending) ||
+      (enabled && (query.isPending || query.isPlaceholderData || debouncedKey !== bodyKey)),
+    error: enabled ? query.error : needsOptionLookup ? menuQuery.error : null,
     refetch: query.refetch,
   };
 }
 
 /** The vendor's delivery zones and basics for the cart, from the public storefront endpoint. */
-export function useCartVendor(slug: string | null) {
+export function useCartVendor(slug: string | null, enabled = true) {
   return useQuery({
     queryKey: cartKeys.vendor(slug ?? ""),
-    enabled: Boolean(slug),
+    enabled: Boolean(slug) && enabled,
     staleTime: 60_000,
     queryFn: async ({ signal }) => {
       const { data } = await api.get<StorefrontDto>(`marketplace/vendors/${slug}`, { signal });
-      return { vendor: data.vendor as PublicVendorDto, zones: data.deliveryZones };
+      return {
+        vendor: data.vendor as PublicVendorDto,
+        zones: data.deliveryZones,
+        menu: data.menu,
+      };
     },
   });
 }

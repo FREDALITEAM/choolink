@@ -22,7 +22,7 @@ const ENV = {
   adminEmail: "admin@choolink.test", adminPassword: "ChooLink@2026",
   otpCode: "", vendorOtpCode: "", activationToken: "",
   customerToken: "", customerRefreshToken: "", vendorToken: "", adminToken: "",
-  vendorId: "", vendorSlug: "", zoneId: "", mealId: "", extraId: "", imageId: "", categoryId: "", addressId: "",
+  vendorId: "", vendorSlug: "", zoneId: "", mealId: "", extraId: "", optionId: "", imageId: "", categoryId: "", addressId: "",
   orderId: "", paymentReference: "", payToken: "", communityId: "", deliveryToken: "", handoverCode: "",
   userId: "", staffUserId: "", adminUserId: "", roleId: "", promotionId: "", refundId: "", refundPolicyVersion: 1, sessionId: "",
   notificationId: "", pushDeviceId: "", auditId: "", settingKey: "commission.rate_percent", cronJob: "sms-dispatch",
@@ -34,6 +34,7 @@ function paramVar(path, name) {
   if (name === "slug") return "vendorSlug";
   if (name === "reference") return "paymentReference";
   if (name === "extraId") return "extraId";
+  if (name === "optionId") return "optionId";
   if (name === "imageId") return "imageId";
   if (name === "key") return "settingKey";
   if (name === "job") return "cronJob";
@@ -76,10 +77,11 @@ const BODIES = {
   "PUT /vendor/payout": B({ method: "MOBILE_MONEY", bankCode: "MTN", bankName: "MTN Mobile Money", accountNumber: "0241234567", accountName: "Akosua Owusu" }),
   "POST /vendor/staff": B({ phone: "0501234567" }),
   "POST /vendor/meals": B({ name: "Jollof rice with chicken", description: "Smoky party jollof with grilled chicken and shito.", categoryId: "{{ _.categoryId }}", priceGhs: "45.00", prepMinutes: 15,
-    extras: [{ name: "Extra chicken", priceGhs: "15.00", maxQuantity: 3 }, { name: "Fried plantain", priceGhs: "8.00" }] }),
+    extras: [{ name: "Extra chicken", maxQuantity: 3, options: [{ label: "Drumstick", priceGhs: "10.00" }, { label: "Breast", priceGhs: "15.00" }] }, { name: "Fried plantain", priceGhs: "8.00" }] }),
   "PATCH /vendor/meals/[id]": B({ priceGhs: "48.00" }),
   "PATCH /vendor/meals/[id]/availability": B({ isAvailable: false }),
   "PATCH /vendor/meals/[id]/extras/[extraId]/availability": B({ isAvailable: false }),
+  "PATCH /vendor/meals/[id]/extras/[extraId]/options/[optionId]/availability": B({ isAvailable: false }),
   "PUT /vendor/meals/[id]/images/order": B({ imageIds: ["{{ _.imageId }}"] }),
   "POST /vendor/orders/[id]/reject": B({ reason: "We have run out of chicken" }),
   "POST /vendor/orders/[id]/cancel": B({ reason: "Gas finished, we cannot cook this order" }),
@@ -87,9 +89,9 @@ const BODIES = {
   "POST /vendor/orders/[id]/dispatch": B({ deliveryGuyName: "Kojo Mensah", deliveryGuyPhone: "0551234567" }),
   "POST /vendor/orders/[id]/attempt-failed": B({ note: "Customer did not pick up the phone" }),
   "POST /vendor/orders/[id]/complete": B({ code: "{{ _.handoverCode }}" }),
-    "POST /orders/quote": B({ fulfilment: "DELIVERY", deliveryZoneId: "{{ _.zoneId }}", items: [{ mealId: "{{ _.mealId }}", quantity: 1, extras: [{ extraId: "{{ _.extraId }}", quantity: 1 }] }] }),
+    "POST /orders/quote": B({ fulfilment: "DELIVERY", deliveryZoneId: "{{ _.zoneId }}", items: [{ mealId: "{{ _.mealId }}", quantity: 1, extras: [{ extraId: "{{ _.extraId }}", optionId: "{{ _.optionId }}", quantity: 1 }] }] }),
   "POST /orders": B({ paymentMode: "SELF", fulfilment: "DELIVERY", deliveryZoneId: "{{ _.zoneId }}", addressId: "{{ _.addressId }}", note: "Less pepper please",
-    items: [{ mealId: "{{ _.mealId }}", quantity: 1, extras: [{ extraId: "{{ _.extraId }}", quantity: 1 }] }] }),
+    items: [{ mealId: "{{ _.mealId }}", quantity: 1, extras: [{ extraId: "{{ _.extraId }}", optionId: "{{ _.optionId }}", quantity: 1 }] }] }),
   "PATCH /orders/[id]/delivery": B({ delivery: { area: "Volta Hall", landmark: "Main entrance" }, recipientPhone: "{{ _.customerPhone }}" }),
   "POST /orders/[id]/cancel": B({ reason: "I ordered by mistake" }),
   "POST /orders/[id]/thank-you": B({ message: "Thank you so much, God bless you!" }),
@@ -136,7 +138,7 @@ const SAVE = {
   "GET /policies/vendor-refund": ["refundPolicyVersion:b.data.version"],
   "GET /vendor": ["vendorId:b.data.id", "vendorSlug:b.data.slug"],
   "POST /vendor/zones": ["zoneId:b.data.id"],
-  "POST /vendor/meals": ["mealId:b.data.id", "extraId:(b.data.extras || [])[0].id"],
+  "POST /vendor/meals": ["mealId:b.data.id", "extraId:(b.data.extras || [])[0].id", "optionId:(b.data.extras || [])[0].options[0].id"],
   "POST /vendor/meals/[id]/images": ["imageId:(b.data.images || []).slice(-1)[0].id"],
   "POST /account/addresses": ["addressId:b.data.id"],
   "GET /marketplace/categories": ["categoryId:b.data[0].id"],
@@ -160,7 +162,7 @@ const SAVE = {
   "GET /community": ["communityId:b.data[0].id"],
   "POST /push/subscriptions": ["pushDeviceId:b.data.id"],
   "GET /push/subscriptions": ["pushDeviceId:b.data[0].id"],
-  "GET /vendor/meals": ["mealId:b.data[0].id", "extraId:(b.data[0].extras || [])[0].id"],
+  "GET /vendor/meals": ["mealId:b.data[0].id", "extraId:(b.data[0].extras || [])[0].id", "optionId:(b.data[0].extras || [])[0].options[0].id"],
   "GET /account/addresses": ["addressId:b.data[0].id"],
   "GET /orders": ["orderId:b.data[0].id"],
   "GET /vendor/orders": ["orderId:b.data[0].id"],

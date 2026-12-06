@@ -424,6 +424,53 @@ export function useExtraAvailability(vendorId: string) {
   return mutation.mutate;
 }
 
+export function useExtraOptionAvailability(vendorId: string) {
+  const queryClient = useQueryClient();
+  const store = useStoreMeal(vendorId);
+  const mutation = useMutation({
+    mutationFn: async ({
+      meal,
+      extraId,
+      optionId,
+      isAvailable,
+    }: {
+      meal: MealDto;
+      extraId: string;
+      optionId: string;
+      isAvailable: boolean;
+    }) =>
+      (
+        await api.patch<MealDto>(
+          `vendor/meals/${meal.id}/extras/${extraId}/options/${optionId}/availability`,
+          { body: { isAvailable } },
+        )
+      ).data,
+    onMutate: ({ meal, extraId, optionId, isAvailable }) => {
+      store({
+        ...meal,
+        extras: meal.extras.map((extra) =>
+          extra.id === extraId
+            ? {
+                ...extra,
+                options: extra.options.map((option) =>
+                  option.id === optionId ? { ...option, isAvailable } : option,
+                ),
+              }
+            : extra,
+        ),
+      });
+      return { meal };
+    },
+    onError: (error, _vars, context) => {
+      if (context) store(context.meal);
+      toast.error(error);
+    },
+    onSuccess: store,
+    onSettled: () => queryClient.invalidateQueries({ queryKey: vendorKeys.meals(vendorId) }),
+  });
+  return mutation.mutate;
+}
+
 export function useArchiveMeal(vendorId: string) {
   const store = useStoreMeal(vendorId);
   const mutation = useMutation({

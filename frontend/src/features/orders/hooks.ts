@@ -66,7 +66,11 @@ export function useOrder(id: string) {
 }
 
 export type CreateOrderBody = {
-  items: { mealId: string; quantity: number; extras: { extraId: string; quantity: number }[] }[];
+  items: {
+    mealId: string;
+    quantity: number;
+    extras: { extraId: string; optionId: string; quantity: number }[];
+  }[];
   fulfilment: "PICKUP" | "DELIVERY";
   deliveryZoneId: string | null;
   paymentMode: "SELF" | "PAY_FOR_ME" | "COMMUNITY";

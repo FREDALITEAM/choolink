@@ -207,7 +207,7 @@ export function AdminOrderView({ id }: { id: string }) {
                 {line.extras.length ? (
                   <span className="text-ink-muted">
                     {" "}
-                    + {line.extras.map((e) => `${e.quantity} × ${e.name}`).join(", ")}
+                    + {line.extras.map((e) => `${e.quantity} × ${e.displayName}`).join(", ")}
                   </span>
                 ) : null}
               </span>

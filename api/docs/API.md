@@ -83,6 +83,7 @@ Vendor endpoints accept `X-Vendor-Id` when the user belongs to several vendors. 
 | POST | `/vendor/meals/{id}/restore` | vendor member | Restore an archived meal |
 | PATCH | `/vendor/meals/{id}/availability` | vendor member | Mark available / sold out |
 | PATCH | `/vendor/meals/{id}/extras/{extraId}/availability` | vendor member | Mark an extra available / sold out |
+| PATCH | `/vendor/meals/{id}/extras/{extraId}/options/{optionId}/availability` | vendor member | Mark one price option of an extra available / sold out |
 | POST | `/vendor/meals/{id}/images` | vendor member | Add a photo (multipart: image), max 3 |
 | DELETE | `/vendor/meals/{id}/images/{imageId}` | vendor member | Remove a photo |
 | PUT | `/vendor/meals/{id}/images/order` | vendor member | Reorder photos (first = cover) |

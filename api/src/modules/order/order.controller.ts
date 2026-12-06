@@ -38,11 +38,14 @@ function readCart(body: Record<string, unknown>): CartInput {
         if (!e || typeof e !== "object") throw Errors.validation([{ field: `items[${i}].extras[${j}]`, message: "must be an object" }]);
         const ev = new Validator(e as Record<string, unknown>, `items[${i}].extras[${j}].`);
         const extraId = ev.uuid("extraId", { required: true });
+        const optionId = ev.uuid("optionId", { nullable: true });
         const q = ev.int("quantity", { min: 1, max: 10 }) ?? 1;
         ev.done();
-        if (seen.has(extraId)) throw Errors.validation([{ field: `items[${i}].extras`, message: "Each extra may appear once per meal (use quantity)" }]);
-        seen.add(extraId);
-        return { extraId, quantity: q };
+        // The same extra may be added twice only with different price options (1 small + 1 large); the same price twice is one line with a quantity.
+        const key = `${extraId}:${optionId ?? ""}`;
+        if (seen.has(key)) throw Errors.validation([{ field: `items[${i}].extras`, message: "Each extra price may appear once per meal (use quantity)" }]);
+        seen.add(key);
+        return { extraId, optionId: optionId ?? null, quantity: q };
       });
       return { mealId, quantity, extras };
     }),

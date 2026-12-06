@@ -4,7 +4,7 @@ import Link from "next/link";
 import type { Route } from "next";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { useFieldArray, useForm, useWatch } from "react-hook-form";
+import { useFieldArray, useForm, useWatch, type Path } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "@/lib/zod";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
@@ -38,6 +38,7 @@ import {
   useArchiveMeal,
   useCategories,
   useExtraAvailability,
+  useExtraOptionAvailability,
   useMeal,
   useSaveMeal,
   useStoreMeal,
@@ -74,14 +75,67 @@ const schema = z.object({
       z.object({
         id: z.string().optional(),
         name: z.string().trim().min(1, "Name this extra.").max(60),
-        priceGhs: money("extra's price", true),
         maxQuantity: z
           .string()
           .refine((v) => /^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 10, "1 to 10."),
         isAvailable: z.boolean(),
+        options: z
+          .array(
+            z.object({
+              id: z.string().optional(),
+              label: z.string().trim().max(40, "Keep the option label under 40 characters."),
+              priceGhs: money("option price", true),
+              isAvailable: z.boolean(),
+            }),
+          )
+          .min(1, "Add at least one price option.")
+          .max(3, "An extra can have at most 3 price options.")
+          .superRefine((options, ctx) => {
+            if (options.length > 1) {
+              options.forEach((option, index) => {
+                if (!option.label.trim()) {
+                  ctx.addIssue({
+                    code: "custom",
+                    path: [index, "label"],
+                    message: "Add a label when this extra has multiple prices.",
+                  });
+                }
+              });
+            }
+            const labels = new Map<string, number>();
+            options.forEach((option, index) => {
+              const normalized = option.label.trim().toLocaleLowerCase();
+              if (!normalized) return;
+              if (labels.has(normalized)) {
+                ctx.addIssue({
+                  code: "custom",
+                  path: [index, "label"],
+                  message: "Option labels must be unique for this extra.",
+                });
+              } else {
+                labels.set(normalized, index);
+              }
+            });
+          }),
       }),
     )
-    .max(30, "A meal can have at most 30 extras."),
+    .max(30, "A meal can have at most 30 extras.")
+    .superRefine((extras, ctx) => {
+      const names = new Map<string, number>();
+      extras.forEach((extra, index) => {
+        const normalized = extra.name.trim().toLocaleLowerCase();
+        if (!normalized) return;
+        if (names.has(normalized)) {
+          ctx.addIssue({
+            code: "custom",
+            path: [index, "name"],
+            message: "Extra names must be unique. Add price options to one extra instead.",
+          });
+        } else {
+          names.set(normalized, index);
+        }
+      });
+    }),
 });
 type Form = z.infer<typeof schema>;
 
@@ -98,9 +152,14 @@ function toForm(meal: MealDto | null): Form {
       meal?.extras.map((e) => ({
         id: e.id,
         name: e.name,
-        priceGhs: e.priceGhs,
         maxQuantity: String(e.maxQuantity),
         isAvailable: e.isAvailable,
+        options: e.options.map((option) => ({
+          id: option.id,
+          label: option.label ?? "",
+          priceGhs: option.priceGhs,
+          isAvailable: option.isAvailable,
+        })),
       })) ?? [],
   };
 }
@@ -115,9 +174,14 @@ function toInput(values: Form): MealInput {
     extras: values.extras.map((e) => ({
       ...(e.id ? { id: e.id } : {}),
       name: e.name.trim(),
-      priceGhs: toMoneyString(e.priceGhs) ?? e.priceGhs,
       maxQuantity: Number(e.maxQuantity),
       isAvailable: e.isAvailable,
+      options: e.options.map((option) => ({
+        ...(option.id ? { id: option.id } : {}),
+        ...(option.label.trim() ? { label: option.label.trim() } : {}),
+        priceGhs: toMoneyString(option.priceGhs) ?? option.priceGhs,
+        isAvailable: option.isAvailable,
+      })),
     })),
   };
 }
@@ -177,6 +241,7 @@ function EditorForm({ meal }: { meal: MealDto | null }) {
   const save = useSaveMeal(active.id);
   const archive = useArchiveMeal(active.id);
   const setExtraAvailable = useExtraAvailability(active.id);
+  const setExtraOptionAvailable = useExtraOptionAvailability(active.id);
   const [formError, setFormError] = useState<string | null>(null);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [photoMeal, setPhotoMeal] = useState<MealDto | null>(null);
@@ -210,7 +275,25 @@ function EditorForm({ meal }: { meal: MealDto | null }) {
         toast.success("Meal added.");
       }
     } catch (error) {
-      if (!applyApiErrors(error, setError, FIELDS)) setFormError(errorMessage(error));
+      const placed = applyApiErrors(error, setError, FIELDS);
+      let nestedPlaced = false;
+      if (error instanceof ApiError) {
+        for (const detail of error.details) {
+          const field = detail.field?.replace(/\[(\d+)\]/g, ".$1");
+          if (field && /^extras\.\d+\.(name|maxQuantity|options\.\d+\.(label|priceGhs))$/.test(field)) {
+            setError(field as Path<Form>, { type: "server", message: detail.message });
+            nestedPlaced = true;
+          }
+        }
+      }
+      if (!placed && !nestedPlaced) {
+        const duplicateName = error instanceof ApiError && error.message.toLowerCase().includes("unique");
+        setFormError(
+          duplicateName
+            ? "Each extra needs a unique name. To offer different prices for one extra, add price options to it."
+            : errorMessage(error),
+        );
+      }
     }
   }
 
@@ -342,14 +425,12 @@ function EditorForm({ meal }: { meal: MealDto | null }) {
             const saved = Boolean(meal && field.id && extraValues?.[index]?.id);
             const current = extraValues?.[index];
             const fieldErrors = errors.extras?.[index];
+            const optionValues = current?.options ?? [];
             return (
               <li key={field.id} className="flex flex-col gap-3 rounded-xl border border-line p-3">
-                <div className="grid gap-3 sm:grid-cols-[1fr_9rem_6rem]">
+                <div className="grid gap-3 sm:grid-cols-[1fr_6rem]">
                   <FormField label="Extra" error={fieldErrors?.name?.message} required>
                     {(c) => <Input {...c} maxLength={60} {...register(`extras.${index}.name`)} />}
-                  </FormField>
-                  <FormField label="Price" error={fieldErrors?.priceGhs?.message} required>
-                    {(c) => <MoneyInput {...c} {...register(`extras.${index}.priceGhs`)} />}
                   </FormField>
                   <FormField label="Max qty" error={fieldErrors?.maxQuantity?.message}>
                     {(c) => (
@@ -364,6 +445,137 @@ function EditorForm({ meal }: { meal: MealDto | null }) {
                       />
                     )}
                   </FormField>
+                </div>
+                <div className="flex flex-col gap-3 rounded-lg bg-canvas p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-[14px] font-semibold text-navy">Price options</h3>
+                    <span className="text-[12px] text-ink-muted">Up to 3</span>
+                  </div>
+                  {optionValues.map((option, optionIndex) => {
+                    const optionErrors = fieldErrors?.options?.[optionIndex];
+                    const optionSaved = Boolean(saved && option.id);
+                    return (
+                      <div
+                        key={option.id ?? optionIndex}
+                        className="flex flex-col gap-2 rounded-lg border border-line bg-white p-3"
+                      >
+                        {optionValues.length > 1 ? (
+                          <FormField
+                            label="Option label"
+                            error={optionErrors?.label?.message}
+                            required
+                          >
+                            {(c) => (
+                              <Input
+                                {...c}
+                                maxLength={40}
+                                placeholder="e.g. Small, Large, Drumstick"
+                                {...register(`extras.${index}.options.${optionIndex}.label`)}
+                              />
+                            )}
+                          </FormField>
+                        ) : (
+                          <FormField
+                            label="Option label"
+                            error={optionErrors?.label?.message}
+                            hint="(optional for one price)"
+                          >
+                            {(c) => (
+                              <Input
+                                {...c}
+                                maxLength={40}
+                                placeholder="Optional"
+                                {...register(`extras.${index}.options.${optionIndex}.label`)}
+                              />
+                            )}
+                          </FormField>
+                        )}
+                        <div className="flex flex-wrap items-end justify-between gap-3">
+                          <FormField
+                            label="Price"
+                            error={optionErrors?.priceGhs?.message}
+                            required
+                            className="w-full sm:max-w-44"
+                          >
+                            {(c) => (
+                              <MoneyInput
+                                {...c}
+                                {...register(`extras.${index}.options.${optionIndex}.priceGhs`)}
+                              />
+                            )}
+                          </FormField>
+                          {optionValues.length > 1 ? (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="text-danger"
+                              onClick={() =>
+                                setValue(
+                                  `extras.${index}.options`,
+                                  optionValues.filter((_, i) => i !== optionIndex),
+                                  { shouldDirty: true, shouldValidate: true },
+                                )
+                              }
+                            >
+                              <Trash2 size={15} aria-hidden />
+                              Remove price
+                            </Button>
+                          ) : null}
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="flex items-center gap-2 text-[13px] font-semibold text-navy">
+                            <Switch
+                              checked={option.isAvailable}
+                              aria-label={`${option.label || current?.name || "Price option"} available`}
+                              onCheckedChange={(isAvailable) => {
+                                const extraId = current?.id;
+                                const optionId = option.id;
+                                if (optionSaved && meal && extraId && optionId) {
+                                  setExtraOptionAvailable({
+                                    meal,
+                                    extraId,
+                                    optionId,
+                                    isAvailable,
+                                  });
+                                  setValue(
+                                    `extras.${index}.options.${optionIndex}.isAvailable`,
+                                    isAvailable,
+                                    { shouldDirty: false },
+                                  );
+                                } else {
+                                  setValue(
+                                    `extras.${index}.options.${optionIndex}.isAvailable`,
+                                    isAvailable,
+                                    { shouldDirty: true },
+                                  );
+                                }
+                              }}
+                            />
+                            <span>{option.isAvailable ? "Available" : "Sold out"}</span>
+                          </label>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {optionValues.length < 3 ? (
+                    <button
+                      type="button"
+                      className="w-fit rounded text-[13px] font-semibold text-navy underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"
+                      onClick={() =>
+                        setValue(
+                          `extras.${index}.options`,
+                          [
+                            ...optionValues,
+                            { label: "", priceGhs: "", isAvailable: true },
+                          ],
+                          { shouldDirty: true, shouldValidate: true },
+                        )
+                      }
+                    >
+                      Add another price
+                    </button>
+                  ) : null}
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="flex items-center gap-3 text-[15px] font-semibold text-navy">
@@ -425,7 +637,12 @@ function EditorForm({ meal }: { meal: MealDto | null }) {
           className="w-fit"
           disabled={extras.fields.length >= 30}
           onClick={() =>
-            extras.append({ name: "", priceGhs: "", maxQuantity: "1", isAvailable: true })
+            extras.append({
+              name: "",
+              maxQuantity: "1",
+              isAvailable: true,
+              options: [{ label: "", priceGhs: "", isAvailable: true }],
+            })
           }
         >
           <Plus size={18} strokeWidth={2} aria-hidden />

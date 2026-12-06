@@ -32,7 +32,14 @@ const jollof = (quantity = 1, extras: NewCartLine["extras"] = []): NewCartLine =
   quantity,
   extras,
 });
-const egg = { extraId: "e1", name: "Egg", priceGhs: "3.00", quantity: 1 };
+const egg = {
+  extraId: "e1",
+  optionId: "o1",
+  name: "Egg",
+  displayName: "Egg (Boiled)",
+  priceGhs: "3.00",
+  quantity: 1,
+};
 
 beforeEach(() => useCartStore.getState().clear());
 
@@ -113,9 +120,73 @@ describe("cart store", () => {
     useCartStore.getState().setFulfilment("DELIVERY");
     useCartStore.getState().setDeliveryZone("z1");
     expect(quoteRequestBody(useCartStore.getState())).toEqual({
-      items: [{ mealId: "m1", quantity: 2, extras: [{ extraId: "e1", quantity: 1 }] }],
+      items: [
+        {
+          mealId: "m1",
+          quantity: 2,
+          extras: [{ extraId: "e1", optionId: "o1", quantity: 1 }],
+        },
+      ],
       fulfilment: "DELIVERY",
       deliveryZoneId: "z1",
     });
+  });
+
+  it("keeps different options of one extra distinct", () => {
+    const body = quoteRequestBody({
+      lines: [
+        {
+          ...jollof(),
+          lineId: "line-1",
+          extras: [
+            egg,
+            {
+              ...egg,
+              optionId: "o2",
+              displayName: "Egg (Fried)",
+              priceGhs: "5.00",
+            },
+          ],
+        },
+      ],
+      fulfilment: "PICKUP",
+      deliveryZoneId: null,
+    });
+
+    expect(body.items[0].extras).toEqual([
+      { extraId: "e1", optionId: "o1", quantity: 1 },
+      { extraId: "e1", optionId: "o2", quantity: 1 },
+    ]);
+  });
+
+  it("combines a repeated extra and option pair and resolves legacy single-option cart data", () => {
+    const body = quoteRequestBody(
+      {
+        lines: [
+          {
+            ...jollof(),
+            lineId: "line-1",
+            extras: [
+              egg,
+              { ...egg, quantity: 2 },
+              {
+                extraId: "e2",
+                name: "Drink",
+                priceGhs: "4.00",
+                quantity: 1,
+              },
+            ],
+          },
+        ],
+        fulfilment: "PICKUP",
+        deliveryZoneId: null,
+      },
+      new Map([["e2", "o3"]]),
+    );
+
+    expect(body.items[0].extras).toEqual([
+      { extraId: "e1", optionId: "o1", quantity: 3 },
+      { extraId: "e2", optionId: "o3", quantity: 1 },
+    ]);
   });
 });

@@ -3,5 +3,5 @@ import { adminRoute } from "@/middleware/routes";
 import { Permission } from "@/lib/auth/permissions";
 import { PaymentController } from "@/modules/payment/payment.controller";
 
-/** Refunds (?status=PENDING_APPROVAL|REQUESTED|PROCESSING|COMPLETED|FAILED|NEEDS_ATTENTION, ?open=true, ?overdue=true, ?orderId=) */
+/** Refunds (?status=PENDING_APPROVAL|REQUESTED|PROCESSING|COMPLETED|FAILED|NEEDS_ATTENTION, ?open=true, ?overdue=true, ?dueSoon=true, ?orderId=) */
 export const GET = adminRoute({ permissions: [Permission.PAYMENTS_VIEW] }, (ctx) => PaymentController.adminRefunds(ctx));

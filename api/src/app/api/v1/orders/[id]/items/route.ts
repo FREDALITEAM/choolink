@@ -2,5 +2,5 @@
 import { authedRoute } from "@/middleware/routes";
 import { OrderController } from "@/modules/order/order.controller";
 
-/** Change meals/quantities/extras of an unpaid order (community request, Pay for Me, or own); refused while someone is paying */
+/** Change quantities/extras of the meals already in an unpaid order, or remove one (never add new meals); refused while someone is paying */
 export const PATCH = authedRoute({}, (ctx) => OrderController.updateItems(ctx));

@@ -387,7 +387,9 @@ export function OrderView({ id }: { id: string }) {
                   {line.extras.length > 0 ? (
                     <p className="text-[13px] leading-[18px] text-ink-muted">
                       {line.extras
-                        .map((e) => (e.quantity > 1 ? `${e.quantity} × ${e.name}` : e.name))
+                        .map((e) =>
+                          e.quantity > 1 ? `${e.quantity} × ${e.displayName}` : e.displayName,
+                        )
                         .join(", ")}
                     </p>
                   ) : null}

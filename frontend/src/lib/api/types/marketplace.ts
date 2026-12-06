@@ -66,6 +66,14 @@ export type ExtraDto = {
   id: string;
   name: string;
   priceGhs: string;
+  hasPriceOptions: boolean;
+  options: {
+    id: string;
+    label: string;
+    priceGhs: string;
+    isAvailable: boolean;
+    sortOrder: number;
+  }[];
   maxQuantity: number;
   isAvailable: boolean;
   sortOrder: number;
