@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { EntityManager } from "typeorm";
 import { getDataSource } from "@/database/data-source";
 import { appError, Errors } from "@/lib/errors/errors";
@@ -22,6 +23,7 @@ export interface ExtraRow { id: string; meal_id: string; name: string; max_quant
 
 /** Longest label / most price options an extra can have. */
 export const MAX_EXTRA_OPTIONS = 3;
+class DuplicatePhoto extends Error {}
 export interface ImageRow { id: string; meal_id: string; full_key: string; card_key: string; sort_order: number }
 
 export const optionDto = (o: OptionRow) => ({ id: o.id, label: o.label, priceGhs: pesewasToGhs(o.price_pesewas), isAvailable: o.is_available, sortOrder: o.sort_order });
@@ -275,13 +277,34 @@ export const MenuService = {
     return this.get(actor, mealId);
   },
 
+  /**
+   * Adds one photo (ONE stored object). Idempotent: the same bytes sent to the same meal again (double click, retry) return the existing
+   * photo instead of storing a copy. The limit check and insert run under a per-meal lock so parallel uploads cannot exceed the cap.
+   */
   async addImage(actor: VendorActor, mealId: string, file: { buffer: Buffer; originalName: string }) {
     const db = await getDataSource();
     const meal = await ownMeal(db, actor.vendor.vendorId, mealId);
-    const n = rowsOf<{ n: number }>(await db.query(`SELECT count(*)::int AS n FROM meal_images WHERE meal_id = $1`, [meal.id]))[0].n;
-    if (n >= MAX_MEAL_IMAGES) throw appError(ErrorCodes.IMAGE_LIMIT_REACHED, `A meal can have at most ${MAX_MEAL_IMAGES} photos`, 409, "image_limit_reached");
-    await saveMealPhoto({ file, folder: `vendors/${meal.vendor_id}/meals/${meal.id}`,
-      persist: ({ fullKey, cardKey }) => db.query(`INSERT INTO meal_images (meal_id, full_key, card_key, sort_order) VALUES ($1,$2,$3,$4)`, [meal.id, fullKey, cardKey, n]) });
+    const hash = createHash("sha256").update(file.buffer).digest("hex");
+    const exists = async (m: { query: (q: string, p: unknown[]) => Promise<unknown> }) =>
+      rowsOf(await m.query(`SELECT 1 FROM meal_images WHERE meal_id = $1 AND content_hash = $2`, [meal.id, hash])).length > 0;
+    const full = () => appError(ErrorCodes.IMAGE_LIMIT_REACHED, `A meal can have at most ${MAX_MEAL_IMAGES} photos`, 409, "image_limit_reached");
+    const count = async (m: { query: (q: string, p: unknown[]) => Promise<unknown> }) =>
+      rowsOf<{ n: number }>(await m.query(`SELECT count(*)::int AS n FROM meal_images WHERE meal_id = $1`, [meal.id]))[0].n;
+
+    if (await exists(db)) return this.get(actor, mealId); // same photo already there: nothing to store
+    if ((await count(db)) >= MAX_MEAL_IMAGES) throw full();
+    try {
+      await saveMealPhoto({ file, folder: `vendors/${meal.vendor_id}/meals/${meal.id}`,
+        persist: (key) => db.transaction(async (m) => {
+          await m.query(`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, [`meal_images:${meal.id}`]);
+          if (await exists(m)) throw new DuplicatePhoto();
+          const n = await count(m);
+          if (n >= MAX_MEAL_IMAGES) throw full();
+          await m.query(`INSERT INTO meal_images (meal_id, full_key, card_key, sort_order, content_hash) VALUES ($1,$2,$2,$3,$4)`, [meal.id, key, n, hash]);
+        }) });
+    } catch (e) {
+      if (!(e instanceof DuplicatePhoto)) throw e; // the extra copy was already removed from storage
+    }
     return this.get(actor, mealId);
   },
 
@@ -292,8 +315,13 @@ export const MenuService = {
       const r = rowsOf<ImageRow>(await m.query(`DELETE FROM meal_images WHERE id = $1 AND meal_id = $2 RETURNING *`, [imageId, mealId]));
       if (!r.length) throw Errors.notFound("Photo");
       // Old orders show the card photo they were placed with, so a photo still used by an order is kept in storage.
-      const used = rowsOf(await m.query(`SELECT 1 FROM order_items WHERE image_key = $1 LIMIT 1`, [r[0].card_key]));
-      await queueStorageDelete(m, [r[0].full_key, used.length ? null : r[0].card_key], "meal_photo_removed");
+      const used = rowsOf(await m.query(`SELECT 1 FROM order_items WHERE image_key = ANY($1::text[]) LIMIT 1`, [[r[0].card_key, r[0].full_key]]));
+      if (r[0].card_key === r[0].full_key) {
+        await queueStorageDelete(m, [used.length ? null : r[0].full_key], "meal_photo_removed");
+      } else {
+        const cardUsed = rowsOf(await m.query(`SELECT 1 FROM order_items WHERE image_key = $1 LIMIT 1`, [r[0].card_key]));
+        await queueStorageDelete(m, [r[0].full_key, cardUsed.length ? null : r[0].card_key], "meal_photo_removed");
+      }
     });
     flushStorageDeletesSoon();
     return this.get(actor, mealId);

@@ -1,7 +1,8 @@
 import { Errors, appError } from "@/lib/errors/errors";
 import { ErrorCodes } from "@/lib/errors/errorCodes";
-import { createWithImages, ImageProcessingError, MEAL_CARD_COMPRESSION, MEAL_PHOTO_COMPRESSION, type ImageCompressionOptions } from "./createWithImages";
-import { getStorageAdapter } from "./getStorageAdapter";
+import { createWithImages, ImageProcessingError, MEAL_PHOTO_COMPRESSION, type ImageCompressionOptions } from "./createWithImages";
+import { getDataSource } from "@/database/data-source";
+import { queueStorageDelete, flushStorageDeletesSoon } from "./deleteQueue";
 import { MAX_UPLOAD_BYTES } from "@/lib/http/request";
 
 /** Pulls one uploaded file out of multipart form data, with size/type checks that run BEFORE any processing. */
@@ -37,30 +38,39 @@ export async function saveImage<T>(opts: {
     }
     throw err;
   }
-  if (opts.previousKey) void getStorageAdapter().delete(opts.previousKey).catch((e) => console.error("Failed to delete replaced image", e));
+  await eraseReplaced(opts.previousKey, "image_replaced");
   return result;
 }
 
+/** Records the erase in the retrying queue (so a storage hiccup can never leave the old file behind for good), then tries once now. */
+async function eraseReplaced(key: string | null | undefined, reason: string): Promise<void> {
+  if (!key) return;
+  try {
+    const db = await getDataSource();
+    await queueStorageDelete(db.manager, [key], reason);
+    flushStorageDeletesSoon();
+  } catch (e) {
+    console.error("Failed to queue erase of replaced image", e instanceof Error ? e.message : e);
+  }
+}
+
 export function deleteStoredFile(key: string | null | undefined): void {
-  if (key) void getStorageAdapter().delete(key).catch((e) => console.error("Failed to delete stored file", e));
+  void eraseReplaced(key, "image_removed");
 }
 
 /**
- * Meal photo: one upload stored twice (full size for the meal page, a small card for the feed), validated and compressed BEFORE
- * anything is uploaded. If `persist` fails, both stored files are deleted again.
+ * Meal photo: validated and compressed BEFORE anything is uploaded, then stored as exactly ONE object. `persist` receives its key
+ * (the same key serves the meal page and the feed card). If `persist` fails the stored file is deleted again.
  */
 export async function saveMealPhoto<T>(opts: {
   file: { buffer: Buffer; originalName: string };
   folder: string;
-  persist: (keys: { fullKey: string; cardKey: string }) => Promise<T>;
+  persist: (key: string) => Promise<T>;
 }): Promise<T> {
   try {
     return await createWithImages(
-      [
-        { fieldName: "full", buffer: opts.file.buffer, originalName: opts.file.originalName, compress: MEAL_PHOTO_COMPRESSION },
-        { fieldName: "card", buffer: opts.file.buffer, originalName: opts.file.originalName, compress: MEAL_CARD_COMPRESSION },
-      ],
-      (urls) => opts.persist({ fullKey: urls.full, cardKey: urls.card }),
+      { fieldName: "photo", buffer: opts.file.buffer, originalName: opts.file.originalName, compress: MEAL_PHOTO_COMPRESSION },
+      (urls) => opts.persist(urls.photo),
       { folder: opts.folder, maxUploadBytes: MAX_UPLOAD_BYTES }
     );
   } catch (err) {

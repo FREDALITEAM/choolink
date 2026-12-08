@@ -303,7 +303,7 @@ export const UP: string[] = [
   `CREATE INDEX "IDX_meals_name_trgm" ON meals USING gin (name gin_trgm_ops)`,
   touch("meals"),
 
-  // Every photo is stored twice: a full-size one for the meal page and a small one for feed cards (slow connections).
+  // Legacy note: photos used to be stored twice (full + card); new ones use one object (card_key = full_key).
   `CREATE TABLE meal_images (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     meal_id uuid NOT NULL REFERENCES meals(id) ON DELETE CASCADE,
