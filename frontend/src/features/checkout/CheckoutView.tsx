@@ -55,6 +55,16 @@ const ORDER_SAVED_KEYS = new Set([
 
 const NEW = "new";
 
+function phoneFieldError(value: string, required: boolean): string | undefined {
+  if (!value.trim()) {
+    return required
+      ? "A phone number is needed so the vendor or delivery guy can reach you."
+      : undefined;
+  }
+  const parsed = parseGhanaPhone(value);
+  return parsed.ok ? undefined : phoneProblemMessage(parsed.problem);
+}
+
 function Section({
   step,
   title,
@@ -150,9 +160,11 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
   } | null>(null);
   const [communitySuccess, setCommunitySuccess] = useState<OrderDto | null>(null);
   const [leaving, setLeaving] = useState<null | "paystack" | "link">(null);
+  const [validationAttempt, setValidationAttempt] = useState(0);
   const submitting = useRef(false);
   const savedAddress = useRef<{ signature: string; id: string } | null>(null);
   const communitySuccessRef = useRef<HTMLElement>(null);
+  const checkoutRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!communitySuccess) return;
@@ -161,6 +173,17 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
     });
     return () => window.cancelAnimationFrame(frame);
   }, [communitySuccess]);
+
+  useEffect(() => {
+    if (validationAttempt === 0) return;
+    const frame = window.requestAnimationFrame(() => {
+      const firstError = Array.from(
+        checkoutRef.current?.querySelectorAll<HTMLElement>("[data-form-field-error]") ?? [],
+      ).find((element) => element.getClientRects().length > 0);
+      firstError?.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [validationAttempt]);
 
   if (leaving) {
     const label =
@@ -283,23 +306,36 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
   const phoneValue = recipientPhone ?? (me.data?.phone ? formatPhone(me.data.phone) : "");
   const paymentsOff = config?.payments.available === false;
   const selfBlocked = mode === "SELF" && paymentsOff;
+  const deliveryNeedsValidation =
+    delivery &&
+    (!cart.deliveryZoneId ||
+      (chosenAddress === NEW && !newAddress.area.trim()) ||
+      Boolean(phoneFieldError(phoneValue, true)));
+  const pending = createOrder.isPending || saveAddress.isPending;
   const blocked =
     !quote ||
     !quote.canOrder ||
     isChecking ||
     selfBlocked ||
-    createOrder.isPending ||
-    saveAddress.isPending;
+    pending;
+
+  function updateExistingError(field: keyof Errors, message?: string) {
+    setErrors((previous) => {
+      if (!previous[field]) return previous;
+      const next = { ...previous };
+      if (message) next[field] = message;
+      else delete next[field];
+      return next;
+    });
+  }
 
   function validate(): Errors {
     const next: Errors = {};
     if (delivery && !cart.deliveryZoneId) next.zone = "Choose a delivery area.";
     if (delivery && chosenAddress === NEW && !newAddress.area.trim())
       next.area = "Enter the area to deliver to.";
-    if (phoneValue.trim()) {
-      const parsed = parseGhanaPhone(phoneValue);
-      if (!parsed.ok) next.recipientPhone = phoneProblemMessage(parsed.problem);
-    }
+    const recipientPhoneError = phoneFieldError(phoneValue, delivery);
+    if (recipientPhoneError) next.recipientPhone = recipientPhoneError;
     if (note.length > 500) next.note = "Keep the note under 500 characters.";
     if (mode === "COMMUNITY" && story.length > 300)
       next.story = "Keep the story under 300 characters.";
@@ -313,13 +349,17 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
   }
 
   async function submit() {
-    if (submitting.current || blocked) return;
+    if (submitting.current || pending) return;
     const found = validate();
     setErrors(found);
     setFormError(null);
     setOptionSelectionError(null);
     setCommunityLimitError(null);
-    if (Object.keys(found).length > 0) return;
+    if (Object.keys(found).length > 0) {
+      setValidationAttempt((attempt) => attempt + 1);
+      return;
+    }
+    if (blocked) return;
     submitting.current = true;
 
     try {
@@ -410,11 +450,16 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
         const fieldErrors: Errors = {};
         for (const d of error.details) {
           if (d.field === "recipientPhone") fieldErrors.recipientPhone = d.message;
+          else if (d.field === "deliveryZoneId" || d.field === "delivery.zoneId")
+            fieldErrors.zone = d.message;
           else if (d.field === "delivery" || d.field?.startsWith("delivery."))
             fieldErrors.area = d.message;
           else if (d.field === "note") fieldErrors.note = d.message;
         }
         setErrors(fieldErrors);
+        if (Object.keys(fieldErrors).length > 0) {
+          setValidationAttempt((attempt) => attempt + 1);
+        }
         const optionDetail = error.details.find(
           (detail) => detail.field === "optionId" || /(?:extras\[\d+\]\.)?optionId$/.test(detail.field ?? ""),
         );
@@ -439,7 +484,7 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
         error.key === "community_limit_reached"
       ) {
         setCommunityLimitError({ message: error.message, details: error.details });
-      } else {
+      } else if (!(error instanceof ApiError) || error.key !== "validation_failed") {
         setFormError(errorMessage(error));
       }
     }
@@ -560,7 +605,7 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
   );
 
   return (
-    <div className="mx-auto flex w-full max-w-[1080px] flex-col gap-5">
+    <div ref={checkoutRef} className="mx-auto flex w-full max-w-[1080px] flex-col gap-5">
       <header className="relative isolate overflow-hidden rounded-2xl bg-gradient-to-br from-navy-900 via-navy to-navy-700 px-5 py-6 text-white shadow-card sm:px-7 md:px-8 md:py-7">
         <div
           aria-hidden
@@ -606,7 +651,15 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
               label="Pickup or delivery"
               columns={2}
               value={cart.fulfilment ?? "PICKUP"}
-              onValueChange={(value) => store().setFulfilment(value as "PICKUP" | "DELIVERY")}
+              onValueChange={(value) => {
+                const fulfilment = value as "PICKUP" | "DELIVERY";
+                store().setFulfilment(fulfilment);
+                if (fulfilment === "PICKUP") {
+                  updateExistingError("zone");
+                  updateExistingError("area");
+                  updateExistingError("recipientPhone", phoneFieldError(phoneValue, false));
+                }
+              }}
               options={[
                 {
                   value: "PICKUP",
@@ -647,7 +700,10 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
                     <Select
                       {...control}
                       value={cart.deliveryZoneId ?? undefined}
-                      onValueChange={(value) => store().setDeliveryZone(value)}
+                      onValueChange={(value) => {
+                        store().setDeliveryZone(value);
+                        updateExistingError("zone");
+                      }}
                       placeholder="Choose where to deliver"
                       options={zones.map((z) => ({
                         value: z.id,
@@ -661,7 +717,10 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
                   <RadioCardGroup
                     label="Delivery address"
                     value={chosenAddress}
-                    onValueChange={setAddressChoice}
+                    onValueChange={(value) => {
+                      setAddressChoice(value);
+                      if (value !== NEW) updateExistingError("area");
+                    }}
                     options={[
                       ...saved.map((a) => ({
                         value: a.id,
@@ -682,7 +741,14 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
                           value={newAddress.area}
                           maxLength={100}
                           placeholder="E.g, New town"
-                          onChange={(e) => setNewAddress((a) => ({ ...a, area: e.target.value }))}
+                          onChange={(e) => {
+                            const area = e.target.value;
+                            setNewAddress((a) => ({ ...a, area }));
+                            updateExistingError(
+                              "area",
+                              area.trim() ? undefined : "Enter the area to deliver to.",
+                            );
+                          }}
                         />
                       )}
                     </FormField>
@@ -734,12 +800,17 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
               label={delivery ? "Phone for the delivery guy" : "Phone for the vendor"}
               help="We use your account number unless you change it."
               error={errors.recipientPhone}
+              required={delivery}
             >
               {(control) => (
                 <PhoneInput
                   {...control}
                   value={phoneValue}
-                  onChange={(e) => setRecipientPhone(e.target.value)}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    setRecipientPhone(value);
+                    updateExistingError("recipientPhone", phoneFieldError(value, delivery));
+                  }}
                 />
               )}
             </FormField>
@@ -870,7 +941,7 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
               </span>
             </div>
             {summary}
-            {formError ? (
+            {formError || optionSelectionError ? (
               <FormAlert>
                 {formError}
                 {optionSelectionError ? (
@@ -896,7 +967,7 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
                 size="lg"
                 fullWidth
                 onClick={submit}
-                disabled={blocked}
+                disabled={pending || (blocked && !deliveryNeedsValidation)}
                 loading={createOrder.isPending || saveAddress.isPending}
                 loadingLabel={pendingLabel}
               >
@@ -919,7 +990,7 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
           size="lg"
           fullWidth
           onClick={submit}
-          disabled={blocked}
+          disabled={pending || (blocked && !deliveryNeedsValidation)}
           loading={createOrder.isPending || saveAddress.isPending}
           loadingLabel={pendingLabel}
         >
