@@ -38,6 +38,7 @@ const LABELS: Record<CardLabel, { text: string; tone: "gold" | "neutral" }> = {
 export function FoodCard({ meal, quickAdd, priority, className }: Props) {
   const label = meal.label ? LABELS[meal.label] : null;
   const unavailable = !meal.available;
+  const dimImage = meal.soldOut || (unavailable && meal.storeOpen);
   const canQuickAdd = Boolean(quickAdd) && meal.available && !meal.hasExtras;
   const status = meal.soldOut
     ? "Sold out"
@@ -66,7 +67,7 @@ export function FoodCard({ meal, quickAdd, priority, className }: Props) {
           priority={priority}
           className={cn(
             "transition-transform duration-500 ease-out group-hover:scale-[1.04] motion-reduce:group-hover:scale-100",
-            unavailable && "opacity-50 grayscale",
+            dimImage && "opacity-50 grayscale",
           )}
         />
         {label ? (
