@@ -2,6 +2,7 @@
 
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
+import { OrderNumber } from "@/components/shared/OrderNumber";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import type { Column } from "@/components/ui/DataTable";
 import { FormField } from "@/components/ui/FormField";
@@ -67,7 +68,12 @@ export function OrdersList() {
       header: "Order",
       cell: (o) => (
         <span className="flex flex-col">
-          <span className="font-bold text-navy tabular-nums">{o.code}</span>
+          <OrderNumber
+            orderNumber={o.orderNumber}
+            orderNumberDate={o.orderNumberDate}
+            reference={o.code}
+            size="sm"
+          />
           <span className="text-[13px] text-ink-muted">{o.vendor.name}</span>
         </span>
       ),

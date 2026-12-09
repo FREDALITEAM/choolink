@@ -8,6 +8,7 @@ import { Bike, MapPin, Phone, Store } from "lucide-react";
 import { CountdownPill } from "@/components/shared/CountdownPill";
 import { FoodImage } from "@/components/shared/FoodImage";
 import { HandoverCode } from "@/components/shared/HandoverCode";
+import { OrderNumber } from "@/components/shared/OrderNumber";
 import { OrderTimeline } from "@/components/shared/OrderTimeline";
 import { Price } from "@/components/shared/Price";
 import { ShareLinkCard } from "@/components/shared/ShareLinkCard";
@@ -253,9 +254,12 @@ export function OrderView({ id }: { id: string }) {
 
       <Card className="flex flex-col gap-3 p-4 md:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-[13px] leading-[18px] font-semibold text-ink-muted tabular-nums">
-            Order {o.code}
-          </p>
+          <OrderNumber
+            orderNumber={o.orderNumber}
+            orderNumberDate={o.orderNumberDate}
+            reference={o.code}
+            size="sm"
+          />
           <StatusBadge kind="order" status={o.status} />
         </div>
         <h1 aria-live="polite" className="text-[22px] leading-7 font-bold text-navy">
@@ -296,7 +300,13 @@ export function OrderView({ id }: { id: string }) {
       <ThankYouComposer order={o} />
 
       {paid && o.fulfilment === "PICKUP" && o.handoverCode && CODE_STATUSES.has(o.status) ? (
-        <HandoverCode code={o.handoverCode} />
+        <HandoverCode
+          code={o.handoverCode}
+          orderNumber={o.orderNumber}
+          orderNumberDate={o.orderNumberDate}
+          reference={o.code}
+          ready={o.status === "READY"}
+        />
       ) : null}
 
       {onTheWay ? (

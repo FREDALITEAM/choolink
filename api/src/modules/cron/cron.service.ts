@@ -1,7 +1,7 @@
 import { getDataSource } from "@/database/data-source";
 import { flushStorageDeletes } from "@/lib/storage/deleteQueue";
-import { dispatchQueuedSms } from "@/lib/notifications/smsDispatcher";
-import { dispatchQueuedPush, purgePushData } from "@/lib/push/pushDispatcher";
+import { dispatchQueuedSms, smsBacklog } from "@/lib/notifications/smsDispatcher";
+import { dispatchQueuedPush, purgePushData, pushBacklog } from "@/lib/push/pushDispatcher";
 import { VendorDebtService } from "@/modules/vendor/vendorDebt.service";
 import { writeAuditLog } from "@/lib/audit/writeAuditLog";
 import { AuditAction, AuditCategory } from "@/lib/audit/auditActions";
@@ -65,8 +65,8 @@ export const CronService = {
       case "expire-unpaid": return { ...(await OrderService.expireUnpaid()) };
       case "refunds": return { ...(await RefundService.runDue()) };
       case "vendor-debt": return { ...(await VendorDebtService.runDue()) };
-      case "sms-dispatch": return { ...(await dispatchQueuedSms({ limit: 100 })) };
-      case "push-dispatch": return { ...(await dispatchQueuedPush({ limit: 300 })) };
+      case "sms-dispatch": return { ...(await dispatchQueuedSms({ limit: 200 })), backlog: await smsBacklog() };
+      case "push-dispatch": return { ...(await dispatchQueuedPush({ limit: 500 })), backlog: await pushBacklog() };
       case "storage-cleanup": return { ...(await flushStorageDeletes(150)) };
       case "purge": return purge();
     }

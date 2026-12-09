@@ -6,6 +6,7 @@ import { ApiError } from "@/lib/api/errors";
 import type { EmailLinkSentDto, EmailVerifiedDto, MeDto, SessionDto } from "@/lib/api/types/auth";
 import type { CodeSentDto } from "@/lib/api/types/config";
 import { clearUserData } from "@/lib/auth/user-data";
+import { disablePush } from "@/lib/pwa/push";
 import { parseGhanaPhone } from "@/lib/format/phone";
 import { toast } from "@/lib/toast";
 import { authKeys } from "./keys";
@@ -58,7 +59,8 @@ export function useLogin() {
             status: 0,
             code: "CLIENT_TIMEOUT",
             key: "timeout",
-            message: "We couldn't confirm your sign-in because the request timed out. Check your connection and try again.",
+            message:
+              "We couldn't confirm your sign-in because the request timed out. Check your connection and try again.",
           });
         }
         throw error;
@@ -151,7 +153,10 @@ export function useActivate() {
 export function useLogout() {
   const queryClient = useQueryClient();
   const mutation = useMutation({
-    mutationFn: () => sessionApi.post<void>("logout"),
+    mutationFn: async () => {
+      void disablePush({ bestEffort: true });
+      return sessionApi.post<void>("logout");
+    },
     onSuccess: () => {
       clearUserData();
       queryClient.clear();

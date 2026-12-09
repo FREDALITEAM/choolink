@@ -5,6 +5,7 @@ import type { Route } from "next";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ArrowRight, Bike, Clock3, PackageCheck, Store } from "lucide-react";
 import { FoodImage } from "@/components/shared/FoodImage";
+import { OrderNumber } from "@/components/shared/OrderNumber";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -115,7 +116,12 @@ function OrderList({
                 </p>
                 <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                   <p className="flex min-w-0 items-center gap-1.5 text-[12px] leading-4 font-medium text-ink-muted tabular-nums">
-                    <span className="font-semibold text-navy">{order.code}</span>
+                    <OrderNumber
+                      orderNumber={order.orderNumber}
+                      orderNumberDate={order.orderNumberDate}
+                      reference={order.code}
+                      size="sm"
+                    />
                     {now !== null ? (
                       <>
                         <span aria-hidden>·</span>

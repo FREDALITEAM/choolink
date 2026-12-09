@@ -11,6 +11,7 @@ import { LastSynced } from "@/components/shared/LastSynced";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { Badge } from "@/components/ui/Badge";
 import { NetworkButton } from "@/components/ui/NetworkButton";
+import { Input } from "@/components/ui/Input";
 import { Card } from "@/components/ui/Card";
 import { VendorPageHeader } from "@/components/vendor/VendorPageHeader";
 import { DataTable, type Column } from "@/components/ui/DataTable";
@@ -24,35 +25,60 @@ import { formatDateTime, formatRelative } from "@/lib/format/dates";
 import { formatGhs } from "@/lib/format/money";
 import { useIsMobile } from "@/lib/hooks/useMediaQuery";
 import { useNowMinute } from "@/lib/hooks/useNowMinute";
+import { useDebouncedValue } from "@/lib/hooks/useDebouncedValue";
+import { ApiError } from "@/lib/api/errors";
+import { api } from "@/lib/api/client";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { useVendor } from "../VendorContext";
 import { useOrderAction, useVendorOrders, vendorKeys, type OrderBucket } from "../hooks";
 import { ACTIVE_GROUPS, VENDOR_STATUS_TEXT } from "./actions";
+import { OrderNumber } from "@/components/shared/OrderNumber";
 
 export const orderHref = (id: string) => `/vendor/orders/${id}` as Route;
 
 export function itemsSummary(order: VendorOrderDto) {
   const names = order.items.map((i) => `${i.quantity} × ${i.mealName}`);
-  return names.length > 3
-    ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more`
+  return names.length > 2
+    ? `${names.slice(0, 2).join(", ")}, +${names.length - 2} more`
     : names.join(", ");
 }
 
 function QuickAccept({ order }: { order: VendorOrderDto }) {
   const { active } = useVendor();
+  const queryClient = useQueryClient();
   const { mutateAsync, isPending } = useOrderAction(active.id, order.id);
   return (
     <NetworkButton
       size="lg"
       fullWidth
+      disabled={isPending}
       loading={isPending}
       loadingLabel="Accepting…"
       onClick={async () => {
         try {
-          await mutateAsync({ type: "accept" });
-          toast.success(`Order ${order.code} accepted.`);
+          const updated = await mutateAsync({ type: "accept" });
+          toast.success(
+            updated.orderNumber
+              ? `Accepted. Order number ${updated.orderNumber}. Write ${updated.orderNumber} on the package.`
+              : `Order ${updated.code} accepted.`,
+          );
         } catch (error) {
+          if (error instanceof ApiError && error.status === 409) {
+            try {
+              const updated = await queryClient.fetchQuery({
+                queryKey: vendorKeys.order(active.id, order.id),
+                queryFn: async ({ signal }) =>
+                  (await api.get<VendorOrderDto>(`vendor/orders/${order.id}`, { signal })).data,
+              });
+              if (updated.status === "ACCEPTED") {
+                void queryClient.invalidateQueries({ queryKey: vendorKeys.orders(active.id) });
+                return;
+              }
+            } catch {
+              // Preserve the original action error when the refetch also fails.
+            }
+          }
           toast.error(error);
         }
       }}
@@ -79,15 +105,27 @@ export function BoardCard({ order }: { order: VendorOrderDto }) {
         overdue && "border-danger bg-danger-50",
       )}
     >
+      <div className="flex items-start justify-between gap-3">
+        <OrderNumber
+          orderNumber={order.orderNumber}
+          orderNumberDate={order.orderNumberDate}
+          reference={order.code}
+          size="md"
+        />
+        <StatusBadge kind="order" status={order.status} />
+      </div>
       <Link
         href={orderHref(order.id)}
         className="flex flex-col gap-2 rounded-lg focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"
       >
         <div className="flex items-start justify-between gap-3">
-          <div className="flex min-w-0 flex-col">
-            <span className="text-[18px] leading-6 font-bold text-navy tabular-nums">
-              {order.code}
+          <div className="flex min-w-0 flex-col gap-1">
+            <span className="max-w-full truncate text-[13px] font-semibold text-ink">
+              {order.recipientName}
             </span>
+            {isNew ? (
+              <span className="text-[12px] text-ink-muted">Number given when you accept</span>
+            ) : null}
             <span className="text-[13px] leading-[18px] text-ink-muted">
               {VENDOR_STATUS_TEXT[order.status]}
               {paid && now !== null ? ` · paid ${formatRelative(paid, new Date(now))}` : ""}
@@ -153,9 +191,9 @@ function BoardSkeleton() {
   );
 }
 
-function useBucket(bucket: OrderBucket, page = 1) {
+function useBucket(bucket: OrderBucket, page = 1, q = "", date = "") {
   const { active } = useVendor();
-  return useVendorOrders(active.id, bucket, page);
+  return useVendorOrders(active.id, bucket, page, true, { q, date });
 }
 
 function LiveColumn({
@@ -195,8 +233,8 @@ function LiveColumn({
   );
 }
 
-function NewList() {
-  const query = useBucket("new");
+function NewList({ q, date }: { q: string; date: string }) {
+  const query = useBucket("new", 1, q, date);
   if (query.isPending) return <BoardSkeleton />;
   if (query.isError)
     return (
@@ -210,8 +248,12 @@ function NewList() {
   if (orders.length === 0)
     return (
       <EmptyState
-        title="No new orders"
-        description="New orders appear here within a few seconds. Keep this page open during service."
+        title={q ? `No orders match '${q}'` : "No new orders"}
+        description={
+          q
+            ? undefined
+            : "New orders appear here within a few seconds. Keep this page open during service."
+        }
       />
     );
   return (
@@ -225,8 +267,8 @@ function NewList() {
   );
 }
 
-function ActiveList() {
-  const query = useBucket("active");
+function ActiveList({ q, date }: { q: string; date: string }) {
+  const query = useBucket("active", 1, q, date);
   if (query.isPending) return <BoardSkeleton />;
   if (query.isError)
     return (
@@ -241,8 +283,10 @@ function ActiveList() {
   if (orders.length === 0)
     return (
       <EmptyState
-        title="Nothing in progress"
-        description="Orders you accept stay here until they are collected or delivered."
+        title={q ? `No orders match '${q}'` : "Nothing in progress"}
+        description={
+          q ? undefined : "Orders you accept stay here until they are collected or delivered."
+        }
       />
     );
   return (
@@ -269,10 +313,10 @@ function ActiveList() {
   );
 }
 
-function History() {
+function History({ q, date }: { q: string; date: string }) {
   const router = useRouter();
   const [page, setPage] = useState(1);
-  const query = useBucket("history", page);
+  const query = useBucket("history", page, q, date);
   if (query.isError)
     return (
       <ErrorState
@@ -286,7 +330,14 @@ function History() {
     {
       key: "code",
       header: "Order",
-      cell: (o) => <span className="font-bold text-navy tabular-nums">{o.code}</span>,
+      cell: (o) => (
+        <OrderNumber
+          orderNumber={o.orderNumber}
+          orderNumberDate={o.orderNumberDate}
+          reference={o.code}
+          size="sm"
+        />
+      ),
     },
     {
       key: "paid",
@@ -352,11 +403,85 @@ function CountBadge({ count }: { count: number | undefined }) {
 
 export function OrdersBoard() {
   const isMobile = useIsMobile();
-  const newBucket = useBucket("new");
+  const [search, setSearch] = useState("");
+  const q = useDebouncedValue(search.trim().slice(0, 60), 300);
+  const [day, setDay] = useState("today");
+  const [customDate, setCustomDate] = useState("");
+  const today = ghanaDay();
+  const date =
+    day === "today"
+      ? today
+      : day === "yesterday"
+        ? shiftDay(today, -1)
+        : day === "all"
+          ? ""
+          : customDate;
+  const newBucket = useBucket("new", 1, q, date);
   const newCount = newBucket.data?.data.length;
-  const activeCount = useBucket("active").data?.data.filter(
+  const activeCount = useBucket("active", 1, q, date).data?.data.filter(
     (o) => o.status !== "AWAITING_ACCEPTANCE",
   ).length;
+  const searchAndDate = (
+    <div className="grid gap-3 rounded-xl border border-line bg-white p-3 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
+      <div className="relative min-w-0">
+        <label htmlFor="vendor-order-search" className="sr-only">
+          Search orders
+        </label>
+        <Input
+          id="vendor-order-search"
+          value={search}
+          maxLength={60}
+          placeholder="Search number, name, meal or reference"
+          className="pr-12"
+          onChange={(event) => setSearch(event.target.value)}
+        />
+        {search ? (
+          <button
+            type="button"
+            aria-label="Clear order search"
+            onClick={() => setSearch("")}
+            className="absolute top-1/2 right-2 grid size-11 -translate-y-1/2 place-items-center rounded-lg text-navy hover:bg-navy-50 focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"
+          >
+            ×
+          </button>
+        ) : null}
+        {/^\d{1,4}$/.test(search.trim()) ? (
+          <p className="mt-1 text-[12px] text-ink-muted">Showing order number {search.trim()}</p>
+        ) : null}
+      </div>
+      <div className="flex items-center gap-2">
+        <label htmlFor="vendor-order-day" className="text-[13px] font-semibold text-ink-muted">
+          Day
+        </label>
+        <select
+          id="vendor-order-day"
+          value={day === "all" || day === "today" || day === "yesterday" ? day : "date"}
+          onChange={(event) => {
+            if (event.target.value === "date") {
+              setCustomDate(today);
+              setDay("custom");
+            } else {
+              setDay(event.target.value);
+            }
+          }}
+          className="min-h-11 rounded-lg border border-line bg-white px-3 text-[14px] text-ink focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"
+        >
+          <option value="today">Today</option>
+          <option value="yesterday">Yesterday</option>
+          <option value="all">All days</option>
+          <option value="date">Choose date</option>
+        </select>
+      </div>
+      {day === "custom" ? (
+        <Input
+          type="date"
+          aria-label="Choose order date"
+          value={customDate}
+          onChange={(event) => setCustomDate(event.target.value)}
+        />
+      ) : null}
+    </div>
+  );
 
   const header = (
     <div className="flex flex-col gap-2">
@@ -364,6 +489,7 @@ export function OrdersBoard() {
         title="Orders"
         description="Review new requests, follow orders in progress, and revisit your order history."
       />
+      {searchAndDate}
       <div className="flex min-h-8 flex-wrap items-center gap-x-4 gap-y-1 px-1 text-[12px] leading-4 font-medium text-ink-muted">
         <span className="inline-flex items-center gap-1.5">
           <Activity size={15} strokeWidth={1.8} aria-hidden className="text-success" />
@@ -393,7 +519,7 @@ export function OrdersBoard() {
                   count={newCount}
                   icon={Inbox}
                 >
-                  <NewList />
+                  <NewList q={q} date={date} />
                 </LiveColumn>
               ),
             },
@@ -408,11 +534,15 @@ export function OrdersBoard() {
                   count={activeCount}
                   icon={ChefHat}
                 >
-                  <ActiveList />
+                  <ActiveList q={q} date={date} />
                 </LiveColumn>
               ),
             },
-            { value: "history", label: "History", content: <History /> },
+            {
+              value: "history",
+              label: "History",
+              content: <History key={`${q}-${date}`} q={q} date={date} />,
+            },
           ]}
         />
       </div>
@@ -439,7 +569,7 @@ export function OrdersBoard() {
                   count={newCount}
                   icon={Inbox}
                 >
-                  <NewList />
+                  <NewList q={q} date={date} />
                 </LiveColumn>
                 <LiveColumn
                   title="In progress"
@@ -447,14 +577,35 @@ export function OrdersBoard() {
                   count={activeCount}
                   icon={ChefHat}
                 >
-                  <ActiveList />
+                  <ActiveList q={q} date={date} />
                 </LiveColumn>
               </div>
             ),
           },
-          { value: "history", label: "History", content: <History /> },
+          {
+            value: "history",
+            label: "History",
+            content: <History key={`${q}-${date}`} q={q} date={date} />,
+          },
         ]}
       />
     </div>
   );
+}
+
+function ghanaDay(): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Africa/Accra",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+function shiftDay(day: string, offset: number): string {
+  const [year, month, date] = day.split("-").map(Number);
+  const value = new Date(Date.UTC(year, month - 1, date + offset));
+  return `${value.getUTCFullYear()}-${String(value.getUTCMonth() + 1).padStart(2, "0")}-${String(value.getUTCDate()).padStart(2, "0")}`;
 }

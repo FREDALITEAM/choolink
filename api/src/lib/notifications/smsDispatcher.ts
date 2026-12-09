@@ -1,11 +1,13 @@
 import { getDataSource } from "@/database/data-source";
+import { runAfterResponse } from "@/lib/runAfterResponse";
 import { SmsService } from "@/lib/sms/sms.service";
 import { SmsSendError } from "@/lib/sms/smsProvider";
 import { rowsOf } from "@/lib/money/money";
 
-const BACKOFF_SECONDS = [30, 120, 600, 1800];
+const BACKOFF_SECONDS = [5, 30, 120, 600];
 const STUCK_AFTER_SECONDS = 300;
-const CONCURRENCY = 5;
+const CONCURRENCY = 10;
+const DEFAULT_BUDGET_MS = 25_000;
 
 export interface SmsDispatchResult { claimed: number; sent: number; requeued: number; failed: number; reaped: number }
 
@@ -20,7 +22,7 @@ interface Claimed { id: string; to_phone: string; body: string; kind: "OTP" | "T
  *     one-time codes (two different-looking codes would confuse the person).
  * Safe to call from request handlers (fire-and-forget) and from the cron endpoint.
  */
-export async function dispatchQueuedSms(opts: { limit?: number } = {}): Promise<SmsDispatchResult> {
+export async function dispatchQueuedSms(opts: { limit?: number; budgetMs?: number } = {}): Promise<SmsDispatchResult> {
   const db = await getDataSource();
   const result: SmsDispatchResult = { claimed: 0, sent: 0, requeued: 0, failed: 0, reaped: 0 };
 
@@ -33,17 +35,24 @@ export async function dispatchQueuedSms(opts: { limit?: number } = {}): Promise<
       RETURNING id`, [String(STUCK_AFTER_SECONDS)]));
   result.reaped = reaped.length;
 
-  const rows = rowsOf<Claimed>(await db.query(
-    `WITH due AS (
-       SELECT id FROM sms_messages WHERE status = 'QUEUED' AND next_attempt_at <= now() AND attempt_count < max_attempts
-        ORDER BY CASE kind WHEN 'OTP' THEN 0 ELSE 1 END, created_at LIMIT $1 FOR UPDATE SKIP LOCKED)
-     UPDATE sms_messages s SET status = 'SENDING', processing_started_at = now(), updated_at = now() FROM due WHERE s.id = due.id
-     RETURNING s.id, s.to_phone, s.body, s.kind, s.attempt_count, s.max_attempts`, [opts.limit ?? 50]));
-  result.claimed = rows.length;
-
-  for (let i = 0; i < rows.length; i += CONCURRENCY) {
-    const outcomes = await Promise.all(rows.slice(i, i + CONCURRENCY).map(processOne));
-    for (const o of outcomes) result[o] += 1;
+  // Claim a small chunk, send it, claim again (see the push worker): rows are never parked as SENDING behind a long queue, and every chunk
+  // is re-ranked so one-time codes and fresh order alerts go first.
+  const limit = opts.limit ?? 50;
+  const deadline = Date.now() + (opts.budgetMs ?? DEFAULT_BUDGET_MS);
+  while (result.claimed < limit && Date.now() < deadline) {
+    const rows = rowsOf<Claimed>(await db.query(
+      `WITH due AS (
+         SELECT id FROM sms_messages WHERE status = 'QUEUED' AND next_attempt_at <= now() AND attempt_count < max_attempts
+          ORDER BY CASE kind WHEN 'OTP' THEN 0 ELSE 1 END, created_at LIMIT $1 FOR UPDATE SKIP LOCKED)
+       UPDATE sms_messages s SET status = 'SENDING', processing_started_at = now(), updated_at = now() FROM due WHERE s.id = due.id
+       RETURNING s.id, s.to_phone, s.body, s.kind, s.attempt_count, s.max_attempts`, [Math.min(CONCURRENCY, limit - result.claimed)]));
+    if (!rows.length) break;
+    result.claimed += rows.length;
+    const settled = await Promise.allSettled(rows.map(processOne));
+    for (const o of settled) {
+      if (o.status === "fulfilled") result[o.value] += 1;
+      else console.error("sms outcome not recorded", o.reason instanceof Error ? o.reason.message : o.reason); // the reaper re-queues it
+    }
   }
   return result;
 }
@@ -71,7 +80,15 @@ async function processOne(row: Claimed): Promise<"sent" | "requeued" | "failed">
   }
 }
 
-/** Fire-and-forget dispatch after a business transaction commits. Never throws and never blocks the response. */
+/** Sends what was just queued, right after the business transaction commits, without delaying the response and surviving its end. */
 export function triggerSmsDispatch(): void {
-  void dispatchQueuedSms({ limit: 50 }).catch((err) => console.error("triggerSmsDispatch failed", err instanceof Error ? err.message : err));
+  runAfterResponse("triggerSmsDispatch", () => dispatchQueuedSms({ limit: 50 }));
+}
+
+/** How far behind the queue is (for the cron response and monitoring). */
+export async function smsBacklog(): Promise<{ due: number; oldestDueSeconds: number }> {
+  const db = await getDataSource();
+  const r = rowsOf<{ due: number; age: number }>(await db.query(
+    `SELECT count(*)::int AS due, COALESCE(EXTRACT(EPOCH FROM now() - min(next_attempt_at)), 0)::int AS age FROM sms_messages WHERE status = 'QUEUED' AND next_attempt_at <= now()`))[0];
+  return { due: r.due, oldestDueSeconds: Math.max(0, r.age) };
 }

@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Lock } from "lucide-react";
 import { ShareLinkCard } from "@/components/shared/ShareLinkCard";
 import { Button } from "@/components/ui/Button";
@@ -9,17 +10,19 @@ import { Dialog } from "@/components/ui/Dialog";
 import { FormAlert } from "@/components/ui/FormAlert";
 import { FormField } from "@/components/ui/FormField";
 import { Input } from "@/components/ui/Input";
-import { OtpInput } from "@/components/ui/OtpInput";
 import { PhoneInput } from "@/components/ui/PhoneInput";
 import { Sheet } from "@/components/ui/Sheet";
 import { Textarea } from "@/components/ui/Textarea";
 import { ApiError, errorMessage } from "@/lib/api/errors";
+import { api } from "@/lib/api/client";
 import type { VendorOrderDto } from "@/lib/api/types/vendor";
 import { useSetting } from "@/lib/config/ConfigProvider";
 import { formatPhone, parseGhanaPhone, phoneProblemMessage } from "@/lib/format/phone";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
-import { useDispatch, useOrderAction } from "../hooks";
+import { useDispatch, useOrderAction, vendorKeys } from "../hooks";
+import { OrderNumber } from "@/components/shared/OrderNumber";
+import { VENDOR_STATUS_TEXT } from "./actions";
 
 type Open = { open: boolean; onOpenChange: (open: boolean) => void };
 
@@ -239,7 +242,7 @@ export function DispatchSheet({
       const result = await mutateAsync({ deliveryGuyName: trimmed, deliveryGuyPhone: parsed.e164 });
       onLink(result.deliveryLink);
       toast.success(
-        "Out for delivery. The buyer and the delivery guy have each other's numbers by SMS.",
+        `${result.order.orderNumber ? `Order ${result.order.orderNumber}. ` : ""}Out for delivery. The buyer and the delivery guy have each other's numbers by SMS.`,
       );
       onOpenChange(false);
     } catch (err) {
@@ -252,7 +255,7 @@ export function DispatchSheet({
       open={open}
       onOpenChange={(next) => !isPending && onOpenChange(next)}
       title="Send out for delivery"
-      description="We text the delivery guy the buyer's name, phone and directions with a link to mark it delivered, and text the buyer his name and number."
+      description={`${order.orderNumber ? `Send order ${order.orderNumber} out for delivery. ` : ""}We text the delivery guy the buyer's name, phone and directions with a link to mark it delivered, and text the buyer his name and number.`}
       footer={
         <NetworkButton
           size="lg"
@@ -298,7 +301,7 @@ export function DeliveryLinkCard({ order, url }: { order: VendorOrderDto; url: s
     <ShareLinkCard
       title="Delivery link (already sent by SMS)"
       url={url}
-      message={`ChooLink delivery ${order.code}${order.delivery?.area ? ` to ${order.delivery.area}` : ""}. Open for the buyer's number and directions, then tap Delivered:`}
+      message={`ChooLink delivery ${order.orderNumber ? `order ${order.orderNumber} · ` : ""}${order.code}${order.delivery?.area ? ` to ${order.delivery.area}` : ""}. Open for the buyer's number and directions, then tap Delivered:`}
     />
   );
 }
@@ -331,7 +334,7 @@ export function DeliveredDialog({
       onOpenChange={onOpenChange}
       dismissible={!isPending}
       title="Mark as delivered?"
-      description={`Only once the buyer has the food${guy ? ` (for example when ${guy} calls to confirm)` : ""}. This completes order ${order.code}.`}
+      description={`${order.orderNumber ? `Mark order ${order.orderNumber} delivered? ` : ""}Only once the buyer has the food${guy ? ` (for example when ${guy} calls to confirm)` : ""}. This completes order ${order.code}.`}
       footer={
         <>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={isPending}>
@@ -359,64 +362,155 @@ export function CompleteDialog({
   onOpenChange,
 }: Open & { order: VendorOrderDto; vendorId: string }) {
   const { mutateAsync, isPending } = useOrderAction(vendorId, order.id);
+  const queryClient = useQueryClient();
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [locked, setLocked] = useState(order.handoverLocked);
+  const [confirming, setConfirming] = useState(false);
+  const codeRef = useRef<HTMLInputElement>(null);
+  const submitting = useRef(false);
   const supportPhone = useSetting<string | null>("support.contact_phone", null);
   const supportEmail = useSetting<string | null>("support.contact_email", null);
   const isLocked = locked || order.handoverLocked;
 
-  async function submit(value: string) {
+  useEffect(() => {
+    if (open && !isLocked && !confirming) codeRef.current?.focus();
+  }, [open, isLocked, confirming]);
+
+  function checkCode(value: string) {
     if (!/^\d{2}$/.test(value)) {
       setError("Enter both digits.");
       return;
     }
     setError(null);
+    setConfirming(true);
+  }
+
+  async function refetchOrder() {
+    return queryClient.fetchQuery({
+      queryKey: vendorKeys.order(vendorId, order.id),
+      queryFn: async ({ signal }) =>
+        (await api.get<VendorOrderDto>(`vendor/orders/${order.id}`, { signal })).data,
+    });
+  }
+
+  async function confirmHandover() {
+    if (submitting.current || isPending) return;
+    submitting.current = true;
+    setError(null);
     try {
-      await mutateAsync({ type: "complete", code: value });
-      toast.success("Collected. Order complete.");
+      await mutateAsync({
+        type: "complete",
+        code,
+        ...(order.orderNumber ? { orderNumber: order.orderNumber } : {}),
+      });
+      toast.success(`Collected. Order ${order.orderNumber ?? order.code} is complete.`);
       setCode("");
+      setConfirming(false);
       onOpenChange(false);
     } catch (err) {
-      setCode("");
-      if (err instanceof ApiError && err.key === "handover_locked") setLocked(true);
-      setError(errorMessage(err));
+      if (err instanceof ApiError && err.key === "handover_code_invalid") {
+        setCode("");
+        setConfirming(false);
+        setError(err.message);
+        window.requestAnimationFrame(() => codeRef.current?.focus());
+      } else if (err instanceof ApiError && err.key === "handover_locked") {
+        setLocked(true);
+        setConfirming(false);
+        setError("Too many wrong codes. ChooLink support must confirm this handover.");
+      } else if (err instanceof ApiError && err.key === "order_number_mismatch") {
+        setConfirming(false);
+        setError("That order number does not match. Open the order again and check the number.");
+        void refetchOrder().catch(() => undefined);
+      } else if (err instanceof ApiError && err.key === "order_invalid_status") {
+        setConfirming(false);
+        try {
+          const current = await refetchOrder();
+          setError(
+            current.status === "COMPLETED"
+              ? "This order was already collected."
+              : `This order is ${VENDOR_STATUS_TEXT[current.status].toLowerCase()}.`,
+          );
+        } catch {
+          setError(errorMessage(err));
+        }
+      } else {
+        if (err instanceof ApiError && err.status === 0) {
+          try {
+            const current = await refetchOrder();
+            if (current.status === "COMPLETED") {
+              toast.success(`Collected. Order ${order.orderNumber ?? order.code} is complete.`);
+              setCode("");
+              setConfirming(false);
+              onOpenChange(false);
+              return;
+            }
+          } catch {
+            // The order state is unknown, so retain the code and let the vendor retry.
+          }
+        }
+        setError(
+          err instanceof ApiError && err.status === 0
+            ? "We couldn't check just now. Your code is still here. Please try again."
+            : errorMessage(err),
+        );
+      }
+    } finally {
+      submitting.current = false;
     }
+  }
+
+  function reset(open: boolean) {
+    if (!open) {
+      setConfirming(false);
+      setError(null);
+      setCode("");
+    }
+    onOpenChange(open);
   }
 
   return (
     <Dialog
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={reset}
       dismissible={!isPending}
-      title={isLocked ? "Collection locked" : "Enter the collection code"}
+      title={isLocked ? "Collection locked" : confirming ? "Confirm handover" : "Collect order"}
       description={
         isLocked
           ? undefined
-          : "Ask the customer for the 2-digit collection code on their order page. Hand over the food once it's accepted."
+          : confirming
+            ? `Hand over order ${order.orderNumber ?? order.code} to ${order.recipientName}? ${order.items.map((item) => `${item.quantity} × ${item.mealName}`).join(", ")}`
+            : "Check the number, customer and meals before entering the collection code."
       }
       footer={
         isLocked ? (
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
+          <Button variant="outline" onClick={() => reset(false)}>
             Close
           </Button>
         ) : (
-          <NetworkButton
-            onClick={() => void submit(code)}
-            loading={isPending}
-            loadingLabel="Checking…"
-            disabled={code.length !== 2}
-          >
-            Confirm collection
-          </NetworkButton>
+          <>
+            <Button
+              variant="outline"
+              onClick={() => (confirming ? setConfirming(false) : reset(false))}
+              disabled={isPending}
+            >
+              {confirming ? "Back" : "Cancel"}
+            </Button>
+            <NetworkButton
+              onClick={() => void (confirming ? confirmHandover() : checkCode(code))}
+              loading={isPending}
+              loadingLabel="Checking…"
+              disabled={isPending || (!confirming && code.length !== 2)}
+            >
+              {confirming ? "Yes, hand over" : "Check and hand over"}
+            </NetworkButton>
+          </>
         )
       }
     >
       {isLocked ? (
         <div className="flex flex-col gap-3">
-          <FormAlert>
-            Too many wrong codes. Contact ChooLink support to confirm this collection.
-          </FormAlert>
+          <FormAlert>Too many wrong codes. ChooLink support must confirm this handover.</FormAlert>
           <div className="flex items-start gap-3 text-[15px] leading-[22px]">
             <Lock
               size={20}
@@ -443,25 +537,56 @@ export function CompleteDialog({
                   </a>
                 </>
               ) : null}
-              {supportPhone || supportEmail ? "." : null} Give them order {order.code}.
+              {supportPhone || supportEmail ? "." : null} Give them order{" "}
+              {order.orderNumber ?? order.code}.
             </p>
           </div>
         </div>
       ) : (
         <div className="flex flex-col gap-3">
-          <OtpInput
-            length={2}
-            label="Collection code"
-            value={code}
-            onChange={(value) => {
-              setCode(value);
-              setError(null);
-            }}
-            onComplete={(value) => void submit(value)}
-            disabled={isPending}
-            invalid={Boolean(error)}
-          />
-          {error ? (
+          <div className="rounded-xl bg-navy-50 p-4">
+            <OrderNumber
+              orderNumber={order.orderNumber}
+              orderNumberDate={order.orderNumberDate}
+              reference={order.code}
+              size="lg"
+            />
+            <p className="mt-2 text-[15px] font-bold text-navy">{order.recipientName}</p>
+            <ul className="mt-1 flex flex-col gap-1">
+              {order.items.map((item, index) => (
+                <li key={`${item.mealId}-${index}`} className="text-[14px] leading-5 text-ink">
+                  {item.quantity} × {item.mealName}
+                </li>
+              ))}
+            </ul>
+          </div>
+          {!confirming ? (
+            <FormField label="Collection code" error={error ?? undefined} required>
+              {(control) => (
+                <Input
+                  {...control}
+                  ref={codeRef}
+                  value={code}
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={2}
+                  autoComplete="off"
+                  pattern="\\d{2}"
+                  autoFocus
+                  disabled={isPending}
+                  className="h-16 text-center font-mono text-[32px] font-bold tracking-[0.3em] tabular-nums"
+                  onChange={(event) => {
+                    setCode(event.target.value.replace(/\D/g, "").slice(0, 2));
+                    setError(null);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") event.preventDefault();
+                  }}
+                />
+              )}
+            </FormField>
+          ) : null}
+          {error && confirming ? (
             <p role="alert" className="text-[15px] leading-[22px] font-semibold text-danger">
               {error}
             </p>

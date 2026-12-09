@@ -87,12 +87,7 @@ export type RefundDto = {
   amountGhs: string;
   reason: string;
   status:
-    | "PENDING_APPROVAL"
-    | "REQUESTED"
-    | "PROCESSING"
-    | "COMPLETED"
-    | "FAILED"
-    | "NEEDS_ATTENTION";
+    "PENDING_APPROVAL" | "REQUESTED" | "PROCESSING" | "COMPLETED" | "FAILED" | "NEEDS_ATTENTION";
   dueBy: string;
   overdue: boolean;
   completedAt: string | null;
@@ -134,6 +129,8 @@ export type CommunityInfoDto = {
 export type OrderSummaryDto = {
   id: string;
   code: string;
+  orderNumber: string | null;
+  orderNumberDate: string | null;
   status: OrderStatus;
   paymentStatus: "UNPAID" | "PAID" | "REFUND_PENDING" | "REFUNDED" | "PARTIALLY_REFUNDED";
   paymentMode: PaymentMode;

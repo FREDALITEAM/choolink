@@ -7,6 +7,7 @@ import { resolveImageUrl } from "@/lib/storage/imageUrl";
 import { PlatformSettingService } from "@/modules/platform-setting/platform-setting.service";
 import { orderFeeSummary } from "@/modules/payment/serviceFee";
 import { extraDisplayName } from "@/modules/menu/extraName";
+import { formatDailyNumber, ymd } from "./dailyNumber";
 
 export type OrderStatus = "AWAITING_PAYMENT" | "AWAITING_ACCEPTANCE" | "ACCEPTED" | "PREPARING" | "READY" | "OUT_FOR_DELIVERY" | "DELIVERY_ATTEMPTED" | "COMPLETED" | "REJECTED" | "CANCELLED" | "EXPIRED";
 export type EventActor = "CUSTOMER" | "VENDOR" | "ADMIN" | "SYSTEM" | "PAYER" | "RIDER";
@@ -24,7 +25,7 @@ export interface OrderRow {
   cancellation_requested_at: Date | null; cancellation_request_reason: string | null;
   handover_code: string | null; handover_attempts: number; handover_verified_at: Date | null; handover_method: string | null;
   rider_name: string | null; rider_phone: string | null; rider_token_expires_at: Date | null;
-  delivery_attempts: number; last_delivery_attempt_note: string | null; row_version: number; created_at: Date; updated_at: Date;
+  delivery_attempts: number; last_delivery_attempt_note: string | null; daily_number: number | null; daily_date: Date | string | null; row_version: number; created_at: Date; updated_at: Date;
 }
 interface ItemRow { id: string; order_id: string; meal_id: string; meal_name: string; image_key: string | null; unit_price_pesewas: number; extras_unit_pesewas: number; quantity: number; line_total_pesewas: number }
 interface ItemExtraRow { order_item_id: string; extra_id: string; option_id: string | null; option_label: string | null; extra_name: string; unit_price_pesewas: number; quantity: number }
@@ -99,7 +100,8 @@ function lineDto(i: ItemRow, extras: ItemExtraRow[]) {
 
 function baseDto(o: OrderRow, lines: ReturnType<typeof lineDto>[]) {
   return {
-    id: o.id, code: o.code, status: o.status, paymentStatus: o.payment_status, paymentMode: o.payment_mode, fulfilment: o.fulfilment,
+    id: o.id, code: o.code, orderNumber: o.daily_number === null || o.daily_number === undefined ? null : formatDailyNumber(o.daily_number),
+    orderNumberDate: ymd(o.daily_date ?? null), status: o.status, paymentStatus: o.payment_status, paymentMode: o.payment_mode, fulfilment: o.fulfilment,
     vendor: { id: o.vendor_id, name: o.vendor_name },
     items: lines,
     itemsSubtotalGhs: pesewasToGhs(o.items_subtotal_pesewas), deliveryFeeGhs: pesewasToGhs(o.delivery_fee_pesewas), totalGhs: pesewasToGhs(o.total_pesewas),

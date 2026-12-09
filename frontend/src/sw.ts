@@ -18,6 +18,7 @@ import {
   type RuntimeCaching,
   type SerwistGlobalConfig,
 } from "serwist";
+import { installPushHandlers } from "./lib/pwa/workerPush";
 
 declare global {
   interface WorkerGlobalScope extends SerwistGlobalConfig {
@@ -158,73 +159,7 @@ self.addEventListener("activate", (event) => {
 
 /* ------------------------------------------------------------------ push */
 
-type PushPayload = {
-  v?: number;
-  id?: string;
-  title?: string;
-  body?: string;
-  url?: string;
-  tag?: string;
-  data?: Record<string, unknown> | null;
-};
-
-self.addEventListener("push", (event) => {
-  let payload: PushPayload = {};
-  try {
-    payload = event.data ? (event.data.json() as PushPayload) : {};
-  } catch {
-    payload = { body: event.data?.text() };
-  }
-  const title = payload.title || "ChooLink";
-  const data = payload.data ?? {};
-  const orderId = typeof data.orderId === "string" ? data.orderId : null;
-  const orderCode = typeof data.orderCode === "string" ? data.orderCode : null;
-  const isOrderAlert =
-    typeof data.orderId === "string" && (data.sound === "new-order" || data.reminder === true);
-  const url =
-    isOrderAlert && orderId
-      ? `/vendor/orders/${encodeURIComponent(orderId)}`
-      : payload.url && payload.url.startsWith("/")
-        ? payload.url
-        : "/notifications";
-  const tag = orderId ?? payload.tag;
-  event.waitUntil(
-    (async () => {
-      await self.registration.showNotification(title, {
-        body: payload.body ?? (orderCode ? `Order ${orderCode} is waiting for you.` : ""),
-        icon: "/icons/icon-192.png",
-        badge: "/icons/icon-192.png",
-        tag,
-        ...(tag ? { renotify: true } : {}),
-        ...(isOrderAlert ? { requireInteraction: true, vibrate: [250, 150, 250, 150, 500] } : {}),
-        data: { url, id: payload.id ?? null, ...data },
-      } as NotificationOptions);
-      if (isOrderAlert) {
-        const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-        for (const client of clients) client.postMessage({ type: "NEW_ORDER_ALERT", orderId });
-      }
-    })(),
-  );
-});
-
-self.addEventListener("notificationclick", (event) => {
-  event.notification.close();
-  const target = new URL(
-    (event.notification.data as { url?: string } | null)?.url ?? "/",
-    self.location.origin,
-  );
-  event.waitUntil(
-    (async () => {
-      const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-      const same = windows.find((w) => new URL(w.url).origin === target.origin);
-      if (same) {
-        const navigated = await same.navigate(target.href);
-        return (navigated ?? same).focus();
-      }
-      return self.clients.openWindow(target.href);
-    })(),
-  );
-});
+installPushHandlers(self);
 
 /** The browser replaced the subscription (keys rotated or it expired): register the new one with ChooLink. */
 self.addEventListener("pushsubscriptionchange", (event) => {

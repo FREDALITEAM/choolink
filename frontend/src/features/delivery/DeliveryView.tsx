@@ -13,10 +13,12 @@ import { FormAlert } from "@/components/ui/FormAlert";
 import { api } from "@/lib/api/client";
 import { ApiError, errorMessage } from "@/lib/api/errors";
 import { formatPhone } from "@/lib/format/phone";
+import { OrderNumber } from "@/components/shared/OrderNumber";
 
 // mirrors OrderService.deliveryView() in order.service.ts (GET /delivery/{token})
 type DeliveryViewDto = {
   code: string;
+  orderNumber: string | null;
   status: string;
   vendorName: string;
   vendorPhone: string | null;
@@ -68,6 +70,7 @@ export function DeliveryView({ token }: { token: string }) {
   });
   const [error, setError] = useState<string | null>(null);
   const [delivered, setDelivered] = useState(false);
+  const [deliveredNumber, setDeliveredNumber] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
   async function markDelivered() {
@@ -75,6 +78,7 @@ export function DeliveryView({ token }: { token: string }) {
     setError(null);
     try {
       await api.post(`delivery/${token}/delivered`, { noRedirect: true });
+      setDeliveredNumber(view.data?.orderNumber ?? null);
       setDelivered(true);
     } catch (err) {
       setError(errorMessage(err));
@@ -87,7 +91,9 @@ export function DeliveryView({ token }: { token: string }) {
     return (
       <div role="status" className="flex flex-col items-center gap-4 py-10 text-center">
         <CheckCircle2 size={64} strokeWidth={1.5} className="text-success" aria-hidden />
-        <h1 className="text-[24px] leading-[30px] font-bold text-navy">Delivered. Thank you!</h1>
+        <h1 className="text-[24px] leading-[30px] font-bold text-navy">
+          Delivered{deliveredNumber ? `. Order ${deliveredNumber} is complete` : ""}. Thank you!
+        </h1>
         <p className="text-[15px] leading-[22px] text-ink-muted">
           The order is complete. You can close this page.
         </p>
@@ -126,9 +132,13 @@ export function DeliveryView({ token }: { token: string }) {
         <p className="text-[13px] leading-[18px] font-semibold text-ink-muted">
           Delivery for {o.vendorName}
         </p>
-        <h1 className="text-[28px] leading-[34px] font-bold text-navy tabular-nums">
-          Order {o.code}
-        </h1>
+        {o.orderNumber ? (
+          <OrderNumber orderNumber={o.orderNumber} reference={o.code} size="lg" />
+        ) : (
+          <h1 className="text-[28px] leading-[34px] font-bold text-navy tabular-nums">
+            Order {o.code}
+          </h1>
+        )}
       </div>
 
       <Card className="flex flex-col gap-4 p-4">

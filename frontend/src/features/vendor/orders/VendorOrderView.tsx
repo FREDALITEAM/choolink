@@ -16,6 +16,7 @@ import { CountdownPill } from "@/components/shared/CountdownPill";
 import { LastSynced } from "@/components/shared/LastSynced";
 import { FoodImage } from "@/components/shared/FoodImage";
 import { OrderTimeline } from "@/components/shared/OrderTimeline";
+import { OrderNumber } from "@/components/shared/OrderNumber";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -319,14 +320,27 @@ export function VendorOrderView({ id }: { id: string }) {
     }
     setRunning(kind);
     try {
-      await action.mutateAsync({ type: kind } as {
+      const updated = await action.mutateAsync({ type: kind } as {
         type: "accept" | "preparing" | "ready" | "redispatch";
       });
-      const done = ACTION_DONE[kind];
+      const done =
+        kind === "accept" && updated.orderNumber
+          ? `Accepted. Order number ${updated.orderNumber}. Write ${updated.orderNumber} on the package.`
+          : ACTION_DONE[kind];
       if (done) toast.success(done);
+      if (kind !== "accept" && !order.orderNumber && updated.orderNumber) {
+        toast.info(`Order number ${updated.orderNumber} is ready to write on the package.`);
+      }
     } catch (error) {
+      if (error instanceof ApiError && error.status === 409) {
+        try {
+          const current = await query.refetch();
+          if (kind === "accept" && current.data?.status === "ACCEPTED") return;
+        } catch {
+          // Retain the original action error when the refetch fails.
+        }
+      }
       toast.error(error);
-      void query.refetch();
     } finally {
       setRunning(null);
     }
@@ -369,12 +383,17 @@ export function VendorOrderView({ id }: { id: string }) {
               <StatusBadge kind="order" status={order.status} />
             </div>
             <div className="flex flex-col gap-2">
-              <h1
-                id="vendor-order-title"
-                className="text-[30px] leading-9 font-extrabold tracking-[-0.035em] text-white sm:text-[38px] sm:leading-[1.1]"
-              >
-                Order <span className="font-mono tabular-nums">#{order.code}</span>
+              <h1 id="vendor-order-title" className="sr-only">
+                Order {order.orderNumber ? `number ${order.orderNumber}, reference ` : ""}
+                {order.code}
               </h1>
+              <OrderNumber
+                orderNumber={order.orderNumber}
+                orderNumberDate={order.orderNumberDate}
+                reference={order.code}
+                size="lg"
+                tone="dark"
+              />
               <p aria-live="polite" className="text-[16px] leading-6 font-semibold text-white/90">
                 {VENDOR_STATUS_TEXT[order.status]}
                 {order.timestamps.paidAt ? (
@@ -432,6 +451,15 @@ export function VendorOrderView({ id }: { id: string }) {
           {order.paymentStatus !== "UNPAID"
             ? " ChooLink returns the payment to the customer's original account by the promised date."
             : ""}
+        </FormAlert>
+      ) : null}
+      {order.status === "COMPLETED" && order.fulfilment === "PICKUP" ? (
+        <FormAlert tone="success">
+          Collected
+          {order.timestamps.completedAt
+            ? ` at ${formatDateTime(order.timestamps.completedAt)}`
+            : ""}
+          .
         </FormAlert>
       ) : null}
       {suspended && order.status === "AWAITING_ACCEPTANCE" ? (

@@ -39,7 +39,7 @@ export const ACTION_LABEL: Record<ActionKind, string> = {
   dispatch: "Send out for delivery",
   redispatch: "Send out again",
   "attempt-failed": "Couldn't deliver",
-  complete: "Enter collection code",
+  complete: "Collect order",
   delivered: "Mark delivered",
   cancel: "Cancel order",
 };

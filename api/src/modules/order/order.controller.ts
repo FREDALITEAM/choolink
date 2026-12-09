@@ -144,9 +144,11 @@ export const OrderController = {
   async vendorList(ctx: VendorContext) {
     const bucket = qs(ctx.query, "bucket", 10);
     if (bucket && !["active", "history", "new"].includes(bucket)) throw Errors.validation([{ field: "bucket", message: "bucket must be new, active or history" }]);
+    const date = qs(ctx.query, "date", 10);
+    if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw Errors.validation([{ field: "date", message: "date must be YYYY-MM-DD" }]);
     const { items, meta } = await OrderService.listForVendor(ctx.actor, {
       ...paginationFrom(ctx.query), status: qsEnum(ctx.query, "status", STATUSES) as OrderStatus | undefined, bucket: bucket as "active" | "history" | "new" | undefined,
-      from: qsDateTime(ctx.query, "from"), to: qsDateTime(ctx.query, "to"),
+      from: qsDateTime(ctx.query, "from"), to: qsDateTime(ctx.query, "to"), search: qs(ctx.query, "q", 60), date,
     });
     return respond.list(items, meta);
   },
@@ -183,8 +185,10 @@ export const OrderController = {
     ctx.limit(RateRules.HANDOVER_VERIFY);
     const v = new Validator(await ctx.body());
     const code = v.string("code", { required: true, max: 2 });
+    const orderNumber = v.string("orderNumber", { max: 4 });
+    if (orderNumber && !/^\d{1,4}$/.test(orderNumber)) throw Errors.validation([{ field: "orderNumber", message: "orderNumber must be the daily number, for example 06" }]);
     v.done();
-    return respond.updated(await OrderService.completeWithCode(ctx.actor, ctx.id(), code, ctx.meta), "Collected. Order complete.");
+    return respond.updated(await OrderService.completeWithCode(ctx.actor, ctx.id(), code, ctx.meta, orderNumber), "Collected. Order complete.");
   },
   /** Delivery orders: the vendor marks it delivered (e.g. the delivery guy phoned in). */
   async delivered(ctx: VendorContext) {

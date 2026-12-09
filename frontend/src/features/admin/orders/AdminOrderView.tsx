@@ -4,6 +4,7 @@ import Link from "next/link";
 import type { Route } from "next";
 import { useState } from "react";
 import { OrderTimeline } from "@/components/shared/OrderTimeline";
+import { OrderNumber } from "@/components/shared/OrderNumber";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -71,7 +72,7 @@ export function AdminOrderView({ id }: { id: string }) {
 
   return (
     <AdminPage
-      title={`Order ${o.code}`}
+      title="Order details"
       description={`${o.vendor.name} · placed ${formatDateTime(o.timestamps.createdAt)}`}
       actions={
         <Link
@@ -83,6 +84,12 @@ export function AdminOrderView({ id }: { id: string }) {
       }
     >
       <div className="flex flex-wrap items-center gap-2">
+        <OrderNumber
+          orderNumber={o.orderNumber}
+          orderNumberDate={o.orderNumberDate}
+          reference={o.code}
+          size="md"
+        />
         <StatusBadge kind="order" status={o.status} />
         <StatusBadge kind="orderPayment" status={o.paymentStatus} />
         {o.handoverLocked ? (

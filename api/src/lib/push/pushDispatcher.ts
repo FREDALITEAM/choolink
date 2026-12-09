@@ -1,11 +1,16 @@
 import { getDataSource } from "@/database/data-source";
 import { rowsOf } from "@/lib/money/money";
+import { runAfterResponse } from "@/lib/runAfterResponse";
 import { PushService } from "./push.service";
 import { PushSendError } from "./pushProvider";
 
-const BACKOFF_SECONDS = [30, 120, 600, 1800, 3600];
+// The first retry is quick (most failures are a blip), later ones back off. A Retry-After from the push service always wins.
+const BACKOFF_SECONDS = [5, 30, 120, 600, 1800];
 const STUCK_AFTER_SECONDS = 120;
-const CONCURRENCY = 10;
+const CONCURRENCY = 20;
+/** Web push payloads must fit in ~4 KB once encrypted; stay well below so a long body or big `data` can never make the push service reject it. */
+const MAX_PAYLOAD_BYTES = 3000;
+const DEFAULT_BUDGET_MS = 25_000;
 const MAX_FAILURES_BEFORE_DEACTIVATE = 10;
 
 export interface PushDispatchResult { claimed: number; sent: number; requeued: number; failed: number; skipped: number; deactivated: number; reaped: number }
@@ -51,25 +56,46 @@ const SQL_CLAIM = `
  *     TRANSIENT retries with back-off (honouring Retry-After).
  * While push is misconfigured (no VAPID keys) rows simply wait in the queue and in-app notifications still work.
  */
-export async function dispatchQueuedPush(opts: { limit?: number } = {}): Promise<PushDispatchResult> {
+export async function dispatchQueuedPush(opts: { limit?: number; budgetMs?: number } = {}): Promise<PushDispatchResult> {
   const result: PushDispatchResult = { claimed: 0, sent: 0, requeued: 0, failed: 0, skipped: 0, deactivated: 0, reaped: 0 };
   if (!PushService.canDeliver()) return result;
   const db = await getDataSource();
+  const limit = opts.limit ?? 200;
+  const deadline = Date.now() + (opts.budgetMs ?? DEFAULT_BUDGET_MS);
 
   result.reaped = await reapStuck();
 
-  const rows = (await db.query(SQL_CLAIM, [opts.limit ?? 200])) as Claimed[];
-  result.claimed = rows.length;
-
+  // Claim a small chunk, send it, then claim again. Rows are only marked SENDING when they are about to be sent (never parked behind a
+  // long queue, so the stuck-row reaper cannot hand them to another worker and cause a duplicate), and every chunk is re-ranked, so a
+  // new high-priority message (order accepted, ready, new order for a vendor) jumps ahead of anything older and less urgent.
   const provider = PushService.provider();
-  for (let i = 0; i < rows.length; i += CONCURRENCY) {
-    const outcomes = await Promise.all(rows.slice(i, i + CONCURRENCY).map((r) => processOne(r, provider)));
-    for (const o of outcomes) {
-      result[o.kind] += 1;
-      if (o.deactivated) result.deactivated += 1;
+  while (result.claimed < limit && Date.now() < deadline) {
+    const rows = (await db.query(SQL_CLAIM, [Math.min(CONCURRENCY, limit - result.claimed)])) as Claimed[];
+    if (!rows.length) break;
+    result.claimed += rows.length;
+    const settled = await Promise.allSettled(rows.map((r) => processOne(r, provider)));
+    for (const [i, o] of settled.entries()) {
+      if (o.status === "rejected") { // the outcome could not be recorded; the reaper re-queues the row, nothing is lost
+        console.error("push outcome not recorded", rows[i].id, o.reason instanceof Error ? o.reason.message : o.reason);
+        continue;
+      }
+      result[o.value.kind] += 1;
+      if (o.value.deactivated) result.deactivated += 1;
     }
   }
   return result;
+}
+
+/** Push payload, always inside the size limit: if it is too big, `data` is dropped first, then the body is shortened. */
+export function buildPushPayload(row: Pick<Claimed, "id" | "title" | "body" | "url" | "topic" | "urgency" | "data">): string {
+  const make = (body: string, data: Record<string, unknown> | undefined) =>
+    JSON.stringify({ v: 1, id: row.id, title: row.title, body, url: row.url, tag: row.topic ?? undefined, urgency: row.urgency, data });
+  let payload = make(row.body, row.data);
+  if (Buffer.byteLength(payload) <= MAX_PAYLOAD_BYTES) return payload;
+  payload = make(row.body, undefined);
+  let body = row.body;
+  while (Buffer.byteLength(payload) > MAX_PAYLOAD_BYTES && body.length > 20) { body = body.slice(0, Math.floor(body.length * 0.8)); payload = make(body, undefined); }
+  return payload;
 }
 
 async function processOne(row: Claimed, provider: ReturnType<typeof PushService.provider>): Promise<{ kind: "sent" | "requeued" | "failed" | "skipped"; deactivated?: boolean }> {
@@ -86,7 +112,7 @@ async function processOne(row: Claimed, provider: ReturnType<typeof PushService.
   }
 
   const attempt = row.attempt_count + 1;
-  const payload = JSON.stringify({ v: 1, id: row.id, title: row.title, body: row.body, url: row.url, tag: row.topic ?? undefined, urgency: row.urgency, data: row.data });
+  const payload = buildPushPayload(row);
   try {
     await provider.send(
       { endpoint: row.endpoint, p256dh: row.p256dh, auth: row.auth },
@@ -143,10 +169,18 @@ async function reapStuck(): Promise<number> {
   return rows.length;
 }
 
-/** Fire-and-forget dispatch after a business transaction commits. Never throws and never blocks the response. */
+/** Sends what was just queued, right after the business transaction commits, without delaying the response and surviving its end. */
 export function triggerPushDispatch(): void {
   if (!PushService.canDeliver()) return;
-  void dispatchQueuedPush({ limit: 100 }).catch((err) => console.error("triggerPushDispatch failed", err instanceof Error ? err.message : err));
+  runAfterResponse("triggerPushDispatch", () => dispatchQueuedPush({ limit: 100 }));
+}
+
+/** How far behind the queue is (for the cron response and monitoring): rows due now and how long the oldest has been waiting. */
+export async function pushBacklog(): Promise<{ due: number; oldestDueSeconds: number }> {
+  const db = await getDataSource();
+  const r = rowsOf<{ due: number; age: number }>(await db.query(
+    `SELECT count(*)::int AS due, COALESCE(EXTRACT(EPOCH FROM now() - min(next_attempt_at)), 0)::int AS age FROM push_notifications WHERE status = 'QUEUED' AND next_attempt_at <= now()`))[0];
+  return { due: r.due, oldestDueSeconds: Math.max(0, r.age) };
 }
 
 /** Housekeeping: finished rows are kept briefly for support, then removed; dead devices are removed later still. */

@@ -20,8 +20,9 @@ import { workingDaysLabel } from "@/lib/time/workingDays";
 import { PayForMeService } from "@/modules/pay-for-me/payForMe.service";
 import { CommunityService } from "@/modules/community/community.service";
 import { computeServiceFee } from "@/modules/payment/serviceFee";
+import { assignDailyNumber, formatDailyNumber, orderRef, readyPickupSms, ymd } from "./dailyNumber";
 import { addOwnStoreProblem, assertOrderable, priceCart, quoteDto, type CartInput, type PricedCart } from "./pricing";
-import { ACTIVE_PAID_STATUSES, FINAL_STATUSES, addEvent, loadOrder, orderDetail, orderList, transition, type OrderRow, type OrderStatus } from "./order.shared";
+import { ACTIVE_PAID_STATUSES, FINAL_STATUSES, addEvent, label, loadOrder, orderDetail, orderList, transition, type OrderRow, type OrderStatus } from "./order.shared";
 
 export interface DeliveryDetails { town?: string | null; area: string; landmark?: string | null; directions?: string | null; mapUrl?: string | null; latitude?: number | null; longitude?: number | null }
 export interface CreateOrderInput extends CartInput {
@@ -94,7 +95,7 @@ async function smsDeliveryGuy(m: EntityManager, o: OrderRow, phone: string, link
   const where = [o.delivery_area, o.delivery_landmark].filter(Boolean).join(", ");
   await queueSms(m, {
     to: phone, eventType: "DELIVERY_ASSIGNED", orderId: o.id, dedupeKey: `delivery-guy:${o.id}:${reason}:${phone}`,
-    body: `ChooLink delivery from ${o.vendor_name}: order ${o.code} for ${o.recipient_name}, ${o.recipient_phone}.${where ? ` ${where}.` : ""} Details and "Delivered" button: ${link}`,
+    body: `ChooLink delivery from ${o.vendor_name}: order ${orderRef(o)} for ${o.recipient_name}, ${o.recipient_phone}.${where ? ` ${where}.` : ""} Details and "Delivered" button: ${link}`,
   });
 }
 
@@ -327,7 +328,7 @@ export const OrderService = {
 
   /* ─────────────────────────── Vendor side ─────────────────────────── */
 
-  async listForVendor(actor: VendorActor, q: { page: number; limit: number; skip: number; status?: OrderStatus; bucket?: "active" | "history" | "new"; from?: Date; to?: Date }) {
+  async listForVendor(actor: VendorActor, q: { page: number; limit: number; skip: number; status?: OrderStatus; bucket?: "active" | "history" | "new"; from?: Date; to?: Date; search?: string; date?: string }) {
     const db = await getDataSource();
     // Unpaid orders are not the vendor's business yet: they appear once paid.
     const where = [`vendor_id = $1`, `status NOT IN ('AWAITING_PAYMENT','EXPIRED')`, `NOT (status = 'CANCELLED' AND paid_at IS NULL)`];
@@ -338,6 +339,21 @@ export const OrderService = {
     if (q.bucket === "history") where.push(`status IN ('COMPLETED','REJECTED','CANCELLED')`);
     if (q.from) { args.push(q.from); where.push(`paid_at >= $${args.length}`); }
     if (q.to) { args.push(q.to); where.push(`paid_at < $${args.length}`); }
+    // The business day (Africa/Accra) the order belongs to: its daily-number day, or the day it was paid for orders that have no number.
+    if (q.date) { args.push(q.date); where.push(`COALESCE(daily_date, (paid_at AT TIME ZONE 'Africa/Accra')::date) = $${args.length}::date`); }
+    // One search box: daily number ("6" finds 06), otherwise order reference, the name on the order, or a meal in it. Only this vendor's orders are ever searched.
+    const term = q.search?.trim().slice(0, 60);
+    if (term) {
+      if (/^\d{1,4}$/.test(term)) {
+        // Only digits (up to 4): the vendor is typing an order number. Match that number exactly, so "6" does not drag in every reference containing a 6.
+        args.push(parseInt(term, 10));
+        where.push(`daily_number = $${args.length}`);
+      } else {
+        args.push(`%${term.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
+        const like = `$${args.length}`;
+        where.push(`(code ILIKE ${like} OR recipient_name ILIKE ${like} OR EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = orders.id AND oi.meal_name ILIKE ${like}))`);
+      }
+    }
     const w = where.join(" AND ");
     const total = rowsOf<{ n: number }>(await db.query(`SELECT count(*)::int AS n FROM orders WHERE ${w}`, args))[0].n;
     const rows = rowsOf<OrderRow>(await db.query(
@@ -372,9 +388,14 @@ export const OrderService = {
       if (o.status === "AWAITING_ACCEPTANCE" && o.accept_by && new Date(o.accept_by) < new Date(Date.now() - 5_000)) {
         throw appError(ErrorCodes.ORDER_INVALID_STATUS, "The time to accept this order has passed; the payment will be refunded.", 409, "acceptance_window_passed");
       }
-      await transition(m, o, "ACCEPTED", "VENDOR", actor.userId);
-      await writeAuditLog({ actorUserId: actor.userId, vendorId: o.vendor_id, category: AuditCategory.ORDER, action: AuditAction.ORDER_ACCEPTED, entityType: "orders", entityId: o.id, meta }, m);
-      await tellCustomer(m, o, NotificationType.ORDER_ACCEPTED, "Order accepted", `${o.vendor_name} accepted order ${o.code}. Your chop is being prepared!`);
+      // The number is taken in this same transaction, after the status checks: a refused or rolled-back accept never uses one up.
+      if (o.status !== "AWAITING_ACCEPTANCE") throw appError(ErrorCodes.ORDER_INVALID_STATUS, `This order is ${label(o.status)} and cannot be moved to accepted.`, 409, "order_invalid_status");
+      const no = formatDailyNumber(await assignDailyNumber(m, o));
+      await transition(m, o, "ACCEPTED", "VENDOR", actor.userId, `Order number ${no}`);
+      await writeAuditLog({ actorUserId: actor.userId, vendorId: o.vendor_id, category: AuditCategory.ORDER, action: AuditAction.ORDER_ACCEPTED, entityType: "orders", entityId: o.id,
+        summary: `Order ${o.code} accepted as number ${no}`, newValues: { reference: o.code, orderNumber: no, orderNumberDate: ymd(o.daily_date ?? null) }, meta }, m);
+      await tellCustomer(m, o, NotificationType.ORDER_ACCEPTED, `Order accepted. Your order number is ${no}`,
+        `${o.vendor_name} accepted your order. Order number: ${no} (reference ${o.code}). Your chop is being prepared! Quote number ${no} when you collect.`, { urgency: "high" });
     });
   },
 
@@ -422,19 +443,21 @@ export const OrderService = {
 
   markPreparing(actor: VendorActor, orderId: string) {
     return this.vendorAction(actor, orderId, async (m, o) => {
+      await assignDailyNumber(m, o); // orders accepted before daily numbers existed get theirs now; a no-op otherwise
       await transition(m, o, "PREPARING", "VENDOR", actor.userId);
-      await tellCustomer(m, o, NotificationType.ORDER_PREPARING, "Your chop is being prepared!", `${o.vendor_name} has started on order ${o.code}.`);
+      await tellCustomer(m, o, NotificationType.ORDER_PREPARING, "Your chop is being prepared!", `${o.vendor_name} has started on order ${orderRef(o)}.`);
     });
   },
 
   markReady(actor: VendorActor, orderId: string) {
     return this.vendorAction(actor, orderId, async (m, o) => {
+      const no = await assignDailyNumber(m, o); // orders accepted before daily numbers existed get theirs now; a no-op otherwise
       await transition(m, o, "READY", "VENDOR", actor.userId);
       if (o.fulfilment === "PICKUP") {
-        await tellCustomer(m, o, NotificationType.ORDER_READY, "Ready for pickup", `Order ${o.code} is ready at ${o.vendor_name}. Give your 2-digit collection code when you collect it.`,
-          { sms: `ChooLink: order ${o.code} is ready for pickup at ${o.vendor_name}. Your collection code is ${o.handover_code}. Give it to the vendor when you collect your food.`, urgency: "high" });
+        await tellCustomer(m, o, NotificationType.ORDER_READY, "Ready for pickup", `Order number ${formatDailyNumber(no)} (${o.code}) is ready at ${o.vendor_name}. Tell the vendor your order number and give your 2-digit collection code ${o.handover_code} when you collect it.`,
+          { sms: readyPickupSms(o.vendor_name, no, o.handover_code ?? ""), urgency: "high" });
       } else {
-        await tellCustomer(m, o, NotificationType.ORDER_READY, "Order ready", `Order ${o.code} is packed and waiting for the delivery guy.`);
+        await tellCustomer(m, o, NotificationType.ORDER_READY, "Order ready", `Order ${orderRef(o)} is packed and waiting for the delivery guy.`);
       }
     });
   },
@@ -449,11 +472,12 @@ export const OrderService = {
     const link = `${env.frontendUrl}/delivery/${token}`;
     const dto = await this.vendorAction(actor, orderId, async (m, o) => {
       if (o.fulfilment !== "DELIVERY") throw Errors.invalidState("Pickup orders are not sent out for delivery");
+      await assignDailyNumber(m, o);
       await transition(m, o, "OUT_FOR_DELIVERY", "VENDOR", actor.userId, `Delivery guy: ${guy.name} (${guy.phone})`, {
         rider_name: guy.name, rider_phone: guy.phone, rider_token_hash: sha256Hex(token), rider_token_expires_at: new Date(Date.now() + DELIVERY_LINK_HOURS * 3600_000),
       });
-      await tellCustomer(m, o, NotificationType.ORDER_OUT_FOR_DELIVERY, "On the way!", `Order ${o.code} is on its way with ${guy.name} (${guy.phone}). Call them if you need to.`,
-        { sms: `ChooLink: order ${o.code} from ${o.vendor_name} is on the way. Delivery guy: ${guy.name}, ${guy.phone}. Call them if you need to.`, urgency: "high" });
+      await tellCustomer(m, o, NotificationType.ORDER_OUT_FOR_DELIVERY, "On the way!", `Order ${orderRef(o)} is on its way with ${guy.name} (${guy.phone}). Call them if you need to.`,
+        { sms: `ChooLink: order ${orderRef(o)} from ${o.vendor_name} is on the way. Delivery guy: ${guy.name}, ${guy.phone}. Call them if you need to.`, urgency: "high" });
       await smsDeliveryGuy(m, o, guy.phone, link, "dispatch");
     });
     return { order: dto, deliveryLink: link, deliveryLinkToken: token, deliveryLinkExpiresInHours: DELIVERY_LINK_HOURS };
@@ -478,8 +502,8 @@ export const OrderService = {
   },
 
   /** Completes a PICKUP order after checking the customer's 2-digit collection code (attempts are capped, then an administrator must step in). */
-  async completeWithCode(actor: VendorActor, orderId: string, code: string, meta: RequestMeta) {
-    const outcome = await this.verifyCollectionCode(orderId, code, actor, meta);
+  async completeWithCode(actor: VendorActor, orderId: string, code: string, meta: RequestMeta, orderNumber?: string | null) {
+    const outcome = await this.verifyCollectionCode(orderId, code, actor, meta, orderNumber);
     if (!outcome.ok) throw appError(outcome.locked ? ErrorCodes.HANDOVER_LOCKED : ErrorCodes.HANDOVER_CODE_INVALID, outcome.message, outcome.locked ? 423 : 400, outcome.locked ? "handover_locked" : "handover_code_invalid");
     return this.getForVendor(actor, orderId);
   },
@@ -521,14 +545,14 @@ export const OrderService = {
     const o = rowsOf<OrderRow & { vendor_phone: string | null }>(await db.query(
       `SELECT o.*, v.phone AS vendor_phone FROM orders o JOIN vendors v ON v.id = o.vendor_id WHERE o.rider_token_hash = $1 AND o.rider_token_expires_at > now()`, [sha256Hex(token)]))[0];
     if (!o) throw Errors.notFound("Delivery");
-    return { code: o.code, status: o.status, vendorName: o.vendor_name, vendorPhone: o.vendor_phone, deliveryGuyName: o.rider_name,
+    return { code: o.code, orderNumber: o.daily_number === null ? null : formatDailyNumber(o.daily_number), status: o.status, vendorName: o.vendor_name, vendorPhone: o.vendor_phone, deliveryGuyName: o.rider_name,
       buyerName: o.recipient_name, buyerPhone: o.recipient_phone, customerNote: o.customer_note,
       delivery: { town: o.delivery_town, area: o.delivery_area, landmark: o.delivery_landmark, directions: o.delivery_directions, mapUrl: o.delivery_map_url,
         latitude: o.delivery_latitude === null ? null : Number(o.delivery_latitude), longitude: o.delivery_longitude === null ? null : Number(o.delivery_longitude) } };
   },
 
   /** Pickup only. Wrong attempts are counted in their own transaction (so they survive the failed request); success completes the order. */
-  async verifyCollectionCode(orderId: string, code: string, actor: VendorActor, meta: RequestMeta)
+  async verifyCollectionCode(orderId: string, code: string, actor: VendorActor, meta: RequestMeta, orderNumber?: string | null)
     : Promise<{ ok: true } | { ok: false; locked: boolean; message: string }> {
     const db = await getDataSource();
     const max = await PlatformSettingService.value("orders.handover_max_attempts");
@@ -537,6 +561,8 @@ export const OrderService = {
       if (o.vendor_id !== actor.vendor.vendorId) throw Errors.notFound("Order");
       if (o.fulfilment !== "PICKUP") throw appError(ErrorCodes.ORDER_INVALID_STATUS, "Delivery orders have no code. Mark the order delivered instead.", 409, "order_invalid_status");
       if (o.status !== "READY") throw appError(ErrorCodes.ORDER_INVALID_STATUS, "Mark the order ready before handing it over.", 409, "order_invalid_status");
+      // The vendor's screen says which order number it is handing over; if that is not THIS order the code is not even tried (no attempt is counted).
+      if (orderNumber && (o.daily_number === null || parseInt(orderNumber, 10) !== o.daily_number)) throw appError(ErrorCodes.ORDER_INVALID_STATUS, "That order number does not match this order. Open the order again and check the number.", 409, "order_number_mismatch");
       if (o.handover_attempts >= max) return { ok: false as const, locked: true, message: "Too many wrong codes. ChooLink support must confirm this handover." };
       if (!o.handover_code || !/^\d{2}$/.test(code) || code !== o.handover_code) {
         await m.query(`UPDATE orders SET handover_attempts = handover_attempts + 1 WHERE id = $1`, [o.id]);
@@ -545,8 +571,10 @@ export const OrderService = {
         return { ok: false as const, locked: left <= 0, message: left > 0 ? `Wrong code. ${left} attempt${left === 1 ? "" : "s"} left.` : "Too many wrong codes. ChooLink support must confirm this handover." };
       }
       await transition(m, o, "COMPLETED", "VENDOR", actor.userId, "Collected", { handover_verified_at: new Date(), handover_method: "CODE" });
-      await writeAuditLog({ actorUserId: actor.userId, vendorId: o.vendor_id, category: AuditCategory.ORDER, action: AuditAction.ORDER_COMPLETED, entityType: "orders", entityId: o.id, meta }, m);
-      await tellCustomer(m, o, NotificationType.ORDER_COMPLETED, "Collected. Enjoy your chop!", `Order ${o.code} is complete. Thank you for using ChooLink.`);
+      await writeAuditLog({ actorUserId: actor.userId, vendorId: o.vendor_id, category: AuditCategory.ORDER, action: AuditAction.ORDER_COMPLETED, entityType: "orders", entityId: o.id,
+        summary: `Collected: order ${o.code}${o.daily_number !== null ? `, number ${formatDailyNumber(o.daily_number)}` : ""}`,
+        newValues: { reference: o.code, orderNumber: o.daily_number === null ? null : formatDailyNumber(o.daily_number), method: "CODE" }, meta }, m);
+      await tellCustomer(m, o, NotificationType.ORDER_COMPLETED, "Collected. Enjoy your chop!", `Order ${orderRef(o)} is complete. Thank you for using ChooLink.`);
       return { ok: true as const };
     });
     dispatchAfterCommit();

@@ -126,7 +126,7 @@ export const ROUTES = [
   ["PUT", "/vendor/meals/[id]/images/order", "vendor", V, "MenuController.reorderImages", "Reorder photos (first = cover)"],
 
   // ── vendor orders ──
-  ["GET", "/vendor/orders", "vendor", { suspended: true }, "OrderController.vendorList", "Incoming and past orders"],
+  ["GET", "/vendor/orders", "vendor", { suspended: true }, "OrderController.vendorList", "Incoming and past orders. Filters: status, bucket, from/to, date (YYYY-MM-DD business day), q (search: daily number, reference, name on the order, meal)"],
   ["GET", "/vendor/orders/[id]", "vendor", { suspended: true }, "OrderController.vendorGet", "Order detail"],
   ["POST", "/vendor/orders/[id]/accept", "vendor", { verified: true }, "OrderController.accept", "Accept a paid order"],
   ["POST", "/vendor/orders/[id]/reject", "vendor", VS, "OrderController.reject", "Reject a paid order (refunds the customer)"],
@@ -137,7 +137,7 @@ export const ROUTES = [
   ["POST", "/vendor/orders/[id]/dispatch", "vendor", VS, "OrderController.dispatch", "Send out for delivery with the delivery guy's name and phone (both get each other's details by SMS)"],
   ["POST", "/vendor/orders/[id]/attempt-failed", "vendor", VS, "OrderController.attemptFailed", "Record a failed delivery attempt"],
   ["POST", "/vendor/orders/[id]/redispatch", "vendor", VS, "OrderController.redispatch", "Send out again after a failed attempt"],
-  ["POST", "/vendor/orders/[id]/complete", "vendor", VS, "OrderController.complete", "Pickup: complete with the customer's 2-digit collection code"],
+  ["POST", "/vendor/orders/[id]/complete", "vendor", VS, "OrderController.complete", "Pickup: complete with the 2-digit collection code (body: code, optional orderNumber, which must match this order)"],
   ["POST", "/vendor/orders/[id]/delivered", "vendor", VS, "OrderController.delivered", "Delivery: mark the order delivered"],
 
   // ── delivery guy (link from his SMS, no account) ──

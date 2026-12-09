@@ -7,6 +7,7 @@ import type { MyStaffInviteDto } from "@/lib/api/types/vendor";
 import type { MeDto } from "@/lib/api/types/auth";
 import type { CodeSentDto } from "@/lib/api/types/config";
 import { clearUserData } from "@/lib/auth/user-data";
+import { disablePush } from "@/lib/pwa/push";
 import { toast } from "@/lib/toast";
 import { authKeys } from "@/features/auth/keys";
 
@@ -157,6 +158,7 @@ export function useLogoutEverywhere() {
   const queryClient = useQueryClient();
   const mutation = useMutation({
     mutationFn: async () => {
+      void disablePush({ bestEffort: true });
       await api.post<void>("auth/logout-all");
       await sessionApi.post<void>("logout").catch(() => undefined);
     },

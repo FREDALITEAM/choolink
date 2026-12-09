@@ -2,5 +2,5 @@
 import { vendorRoute } from "@/middleware/routes";
 import { OrderController } from "@/modules/order/order.controller";
 
-/** Incoming and past orders */
+/** Incoming and past orders. Filters: status, bucket, from/to, date (YYYY-MM-DD business day), q (search: daily number, reference, name on the order, meal) */
 export const GET = vendorRoute({ allowSuspended: true }, (ctx) => OrderController.vendorList(ctx));

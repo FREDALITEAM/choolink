@@ -13,6 +13,7 @@ import { useVendor } from "../VendorContext";
 import { useVendorOrders } from "../hooks";
 import { useLocalPush, usePushConfig, useRefreshPush } from "@/features/notifications/push";
 import { enablePush } from "@/lib/pwa/push";
+import { useMe } from "@/features/auth/hooks";
 import {
   playChime,
   setOrderAlertsMuted,
@@ -34,6 +35,8 @@ export function NewOrderAlerts() {
   const pushConfig = usePushConfig(live);
   const localPush = useLocalPush();
   const refreshPush = useRefreshPush();
+  const me = useMe();
+  const userId = me.data?.id ?? null;
   const known = useRef<Set<string> | null>(null);
   const [fixing, setFixing] = useState(false);
   const [fixError, setFixError] = useState<string | null>(null);
@@ -50,9 +53,7 @@ export function NewOrderAlerts() {
     if (known.current) {
       const fresh = orders.filter(
         (order) =>
-          order.status === "AWAITING_ACCEPTANCE" &&
-          order.acceptBy &&
-          !known.current?.has(order.id),
+          order.status === "AWAITING_ACCEPTANCE" && order.acceptBy && !known.current?.has(order.id),
       );
       if (fresh.length > 0) {
         if ("vibrate" in navigator) navigator.vibrate([180, 90, 180]);
@@ -87,8 +88,12 @@ export function NewOrderAlerts() {
   }, [activeOrderId, detailOpen]);
 
   useEffect(() => {
-    const badge = navigator as Navigator & { setAppBadge?: (count?: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
-    if (activeOrderId && !detailOpen) void badge.setAppBadge?.(awaiting.length).catch(() => undefined);
+    const badge = navigator as Navigator & {
+      setAppBadge?: (count?: number) => Promise<void>;
+      clearAppBadge?: () => Promise<void>;
+    };
+    if (activeOrderId && !detailOpen)
+      void badge.setAppBadge?.(awaiting.length).catch(() => undefined);
     else void badge.clearAppBadge?.().catch(() => undefined);
   }, [activeOrderId, awaiting.length, detailOpen]);
 
@@ -100,7 +105,7 @@ export function NewOrderAlerts() {
       if (!ok) {
         setFixError("Tap the page again to allow sound, then try turning on alerts.");
       }
-      if (pushConfig.data) await enablePush(pushConfig.data);
+      if (pushConfig.data) await enablePush(pushConfig.data, userId);
       await refetch();
       refreshPush();
     } catch (error) {
@@ -108,7 +113,7 @@ export function NewOrderAlerts() {
     } finally {
       setFixing(false);
     }
-  }, [pushConfig.data, refreshPush, refetch]);
+  }, [userId, pushConfig.data, refreshPush, refetch]);
 
   const isPushOn =
     localPush.data?.supported === true &&
@@ -128,14 +133,18 @@ export function NewOrderAlerts() {
   return (
     <div className="flex flex-col gap-3" aria-live="polite">
       {activeOrder && !detailOpen ? (
-        <Card className="flex w-full flex-col gap-3 border-2 border-gold bg-gold-50 p-4 md:flex-row md:items-center md:justify-between md:p-5">
+        <Card className="bg-gold-50 flex w-full flex-col gap-3 border-2 border-gold p-4 md:flex-row md:items-center md:justify-between md:p-5">
           <div className="flex min-w-0 flex-col gap-1">
-            <p className="text-[13px] font-bold tracking-wide text-navy uppercase">New order waiting</p>
+            <p className="text-[13px] font-bold tracking-wide text-navy uppercase">
+              New order waiting
+            </p>
             <p className="text-[20px] leading-6 font-bold text-navy">
-              {activeOrder.code} <span className="font-semibold">· {formatGhs(activeOrder.totalGhs)}</span>
+              {activeOrder.code}{" "}
+              <span className="font-semibold">· {formatGhs(activeOrder.totalGhs)}</span>
             </p>
             <p className="text-[14px] text-ink">
-              {activeOrder.fulfilment === "DELIVERY" ? "Delivery" : "Pickup"} · Please accept or reject this order.
+              {activeOrder.fulfilment === "DELIVERY" ? "Delivery" : "Pickup"} · Please accept or
+              reject this order.
             </p>
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-2">

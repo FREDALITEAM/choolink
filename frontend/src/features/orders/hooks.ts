@@ -11,6 +11,7 @@ import type {
   PaymentStatusDto,
 } from "@/lib/api/types/order";
 import { toast } from "@/lib/toast";
+import { pollingOptions } from "@/lib/hooks/polling";
 
 export const orderKeys = {
   all: ["orders"] as const,
@@ -60,8 +61,9 @@ export function useOrder(id: string) {
   return useQuery({
     queryKey: orderKeys.detail(id),
     queryFn: async ({ signal }) => (await api.get<OrderDto>(`orders/${id}`, { signal })).data,
-    refetchInterval: (query) =>
-      query.state.data && isActive(query.state.data.status) ? 15_000 : false,
+    ...pollingOptions<OrderDto>(15_000, (query) =>
+      Boolean(query.state.data && isActive(query.state.data.status)),
+    ),
   });
 }
 

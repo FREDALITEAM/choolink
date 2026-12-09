@@ -190,14 +190,6 @@ export function VendorShell({ children }: { children: ReactNode }) {
             </>
           ) : null}
         </nav>
-        <footer className="mt-auto border-t border-line pt-3">
-          <Link
-            href={"/vendor-refund-policy" as Route}
-            className="px-3 text-[13px] font-semibold text-ink-muted underline"
-          >
-            Vendor refund policy
-          </Link>
-        </footer>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -296,15 +288,6 @@ export function VendorShell({ children }: { children: ReactNode }) {
             </li>
           ))}
         </ul>
-        <footer className="border-t border-line py-4">
-          <Link
-            href={"/vendor-refund-policy" as Route}
-            onClick={() => setMoreOpen(false)}
-            className="px-3 text-[14px] font-semibold text-navy underline"
-          >
-            Read the vendor refund policy
-          </Link>
-        </footer>
       </Sheet>
     </div>
   );

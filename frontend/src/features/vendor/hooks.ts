@@ -32,8 +32,8 @@ export const vendorKeys = {
   notificationSettings: (vendorId: string) =>
     [...vendorKeys.all, vendorId, "notification-settings"] as const,
   orders: (vendorId: string) => [...vendorKeys.all, vendorId, "orders"] as const,
-  orderList: (vendorId: string, bucket: OrderBucket, page: number) =>
-    [...vendorKeys.orders(vendorId), "list", bucket, page] as const,
+  orderList: (vendorId: string, bucket: OrderBucket, page: number, q: string, date: string) =>
+    [...vendorKeys.orders(vendorId), "list", bucket, page, q, date] as const,
   order: (vendorId: string, id: string) => [...vendorKeys.orders(vendorId), "detail", id] as const,
   meals: (vendorId: string) => [...vendorKeys.all, vendorId, "meals"] as const,
   meal: (vendorId: string, id: string) => [...vendorKeys.meals(vendorId), id] as const,
@@ -59,7 +59,8 @@ export function useVendorNotificationSettings(vendorId: string) {
   return useQuery({
     queryKey: vendorKeys.notificationSettings(vendorId),
     queryFn: async ({ signal }) =>
-      (await api.get<VendorNotificationSettingsDto>("vendor/notification-settings", { signal })).data,
+      (await api.get<VendorNotificationSettingsDto>("vendor/notification-settings", { signal }))
+        .data,
   });
 }
 
@@ -67,9 +68,11 @@ export function useSetVendorOrderSms(vendorId: string) {
   const queryClient = useQueryClient();
   const mutation = useMutation({
     mutationFn: async (newOrderSms: boolean) =>
-      (await api.patch<VendorNotificationSettingsDto>("vendor/notification-settings", {
-        body: { newOrderSms },
-      })).data,
+      (
+        await api.patch<VendorNotificationSettingsDto>("vendor/notification-settings", {
+          body: { newOrderSms },
+        })
+      ).data,
     onSuccess: (settings) => {
       queryClient.setQueryData(vendorKeys.notificationSettings(vendorId), settings);
       void queryClient.invalidateQueries({ queryKey: vendorKeys.mine(vendorId) });
@@ -212,12 +215,8 @@ export function useResubmit(vendorId: string) {
   return useVendorWrite(
     vendorId,
     async (acceptance?: { acceptRefundPolicy: true; refundPolicyVersion: number }) =>
-      (
-        await api.post<PrivateVendorDto>(
-          "vendor/resubmit",
-          acceptance ? { body: acceptance } : {},
-        )
-      ).data,
+      (await api.post<PrivateVendorDto>("vendor/resubmit", acceptance ? { body: acceptance } : {}))
+        .data,
     "Sent back to ChooLink for review.",
   );
 }
@@ -239,15 +238,29 @@ export function usePayoutBanks(enabled = true) {
  * One bucket of the order board. Polled every 12 seconds while visible, at once on focus, return or reconnect, and more
  * slowly after repeated failures (see pollingOptions). History is not polled.
  */
-export function useVendorOrders(vendorId: string, bucket: OrderBucket, page = 1, enabled = true) {
+export function useVendorOrders(
+  vendorId: string,
+  bucket: OrderBucket,
+  page = 1,
+  enabled = true,
+  filters: { q?: string; date?: string } = {},
+) {
+  const q = filters.q?.trim() ?? "";
+  const date = filters.date ?? "";
   return useQuery({
-    queryKey: vendorKeys.orderList(vendorId, bucket, page),
+    queryKey: vendorKeys.orderList(vendorId, bucket, page, q, date),
     queryFn: ({ signal }) =>
       api.get<VendorOrderDto[]>("vendor/orders", {
-        query: { bucket, page, limit: bucket === "history" ? 20 : 50 },
+        query: {
+          bucket,
+          page,
+          limit: bucket === "history" ? 20 : 50,
+          ...(q ? { q } : {}),
+          ...(date ? { date } : {}),
+        },
         signal,
       }),
-    ...(bucket === "history" ? {} : pollingOptions(12_000)),
+    ...(bucket === "history" ? {} : pollingOptions(bucket === "new" ? 10_000 : 12_000)),
     enabled,
   });
 }
@@ -270,7 +283,7 @@ export type OrderAction =
   | { type: "ready" }
   | { type: "attempt-failed"; note: string }
   | { type: "redispatch" }
-  | { type: "complete"; code: string }
+  | { type: "complete"; code: string; orderNumber?: string }
   | { type: "delivered" };
 
 /** Runs one action on an order, then shows the API's answer (it decides what is allowed) and refreshes the board. */
@@ -278,9 +291,9 @@ export function useOrderAction(vendorId: string, orderId: string) {
   const queryClient = useQueryClient();
   const mutation = useMutation({
     mutationFn: async ({ type, ...body }: OrderAction) =>
-      api.post<VendorOrderDto>(`vendor/orders/${orderId}/${type}`, { body }),
-    onSuccess: ({ data }) => {
-      queryClient.setQueryData(vendorKeys.order(vendorId, orderId), data);
+      (await api.post<VendorOrderDto>(`vendor/orders/${orderId}/${type}`, { body })).data,
+    onSuccess: (order) => {
+      queryClient.setQueryData(vendorKeys.order(vendorId, orderId), order);
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: vendorKeys.orders(vendorId) });
@@ -507,7 +520,8 @@ export function useStaff(vendorId: string) {
 export function useAddStaff(vendorId: string) {
   const queryClient = useQueryClient();
   const mutation = useMutation({
-    mutationFn: async (phone: string) => api.post<StaffListDto>("vendor/staff", { body: { phone } }),
+    mutationFn: async (phone: string) =>
+      api.post<StaffListDto>("vendor/staff", { body: { phone } }),
     onSuccess: ({ data }) => queryClient.setQueryData(vendorKeys.staff(vendorId), data),
   });
   return { mutateAsync: mutation.mutateAsync, isPending: mutation.isPending };

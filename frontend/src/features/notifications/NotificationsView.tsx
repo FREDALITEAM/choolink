@@ -6,8 +6,10 @@ import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorState } from "@/components/ui/ErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { FormAlert } from "@/components/ui/FormAlert";
 import { useMarkRead, useNotifications, useUnreadCount } from "./hooks";
 import { NotificationItems } from "./NotificationList";
+import { PushPrompt } from "./PushPrompt";
 
 type Props = {
   /** Where "Settings" goes: the account's notification settings, or the workspace's order alerts. */
@@ -50,25 +52,40 @@ export function NotificationsView({
           </Button>
         </div>
       </div>
+      <PushPrompt where="account" />
       {query.isPending ? (
         <div aria-busy="true" className="flex flex-col gap-2">
           {Array.from({ length: 5 }, (_, i) => (
             <Skeleton key={i} className="h-18 rounded-xl" />
           ))}
         </div>
-      ) : query.isError ? (
+      ) : items.length === 0 && query.isError ? (
         <ErrorState
           error={query.error}
           onRetry={() => void query.refetch()}
           retrying={query.isFetching}
         />
       ) : items.length === 0 ? (
-        <EmptyState
-          title="No notifications yet"
-          description={emptyDescription}
-        />
+        <EmptyState title="No notifications yet" description={emptyDescription} />
       ) : (
         <>
+          {query.isError ? (
+            <FormAlert tone="info">
+              {query.failureCount >= 2 ? "Reconnecting… " : "Could not refresh notifications. "}
+              Your saved notifications are still shown.{" "}
+              <button
+                type="button"
+                className="font-semibold underline"
+                onClick={() => void query.refetch()}
+              >
+                Try again
+              </button>
+            </FormAlert>
+          ) : query.isFetching && query.failureCount >= 2 ? (
+            <p role="status" className="text-[12px] text-ink-muted">
+              Reconnecting…
+            </p>
+          ) : null}
           <NotificationItems items={items} />
           {query.hasNextPage ? (
             <Button

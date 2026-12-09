@@ -2,5 +2,5 @@
 import { vendorRoute } from "@/middleware/routes";
 import { OrderController } from "@/modules/order/order.controller";
 
-/** Pickup: complete with the customer's 2-digit collection code */
+/** Pickup: complete with the 2-digit collection code (body: code, optional orderNumber, which must match this order) */
 export const POST = vendorRoute({ verifiedVendor: true, allowSuspended: true }, (ctx) => OrderController.complete(ctx));

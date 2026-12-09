@@ -24,7 +24,6 @@ import { sessionApi } from "@/lib/api/client";
 import { formatRelative } from "@/lib/format/dates";
 import { useNowMinute } from "@/lib/hooks/useNowMinute";
 import { cn } from "@/lib/utils";
-import { ThankYouCard } from "@/features/community/ThankYouCard";
 import { useMarkRead, type NotificationDto } from "./hooks";
 
 // one icon per NotificationType in the backend's lib/notifications/types.ts
@@ -86,17 +85,27 @@ export function NotificationItems({
       n.type === "VENDOR_POLICY_UPDATE"
         ? "/vendor/refund-policy"
         : n.type === "VENDOR_DEBT_UPDATE"
-          ? n.url ?? "/vendor/balance"
-        : n.url ??
-          (n.type === "ADMIN_ALERT" && typeof n.data?.refundId === "string"
-            ? `/admin/refunds/${n.data.refundId}`
-            : null);
+          ? (n.url ?? "/vendor/balance")
+          : (n.url ??
+            (n.type === "ADMIN_ALERT" && typeof n.data?.refundId === "string"
+              ? `/admin/refunds/${n.data.refundId}`
+              : null));
     if (!target) return;
+    let safeTarget = "/notifications";
+    if (target.startsWith("/") && !target.startsWith("//")) {
+      try {
+        const url = new URL(target, window.location.origin);
+        if (url.origin === window.location.origin)
+          safeTarget = `${url.pathname}${url.search}${url.hash}`;
+      } catch {
+        safeTarget = "/notifications";
+      }
+    }
     // A vendor notification opens in the workspace it belongs to.
-    if (n.vendorId && target.startsWith("/vendor")) {
+    if (n.vendorId && safeTarget.startsWith("/vendor")) {
       await sessionApi.post("vendor", { body: { vendorId: n.vendorId } }).catch(() => undefined);
     }
-    router.push(target as Route);
+    router.push(safeTarget as Route);
   }
 
   return (
@@ -110,39 +119,8 @@ export function NotificationItems({
             {group.items.map((n) => {
               const Icon = ICONS[n.type] ?? Bell;
               const attentionAlert = n.type === "ADMIN_ALERT" && n.data?.needsAttention === true;
-              const data = n.data;
-              const richThankYou =
-                n.type === "THANK_YOU_RECEIVED" &&
-                data?.kind === "THANK_YOU" &&
-                typeof data.senderName === "string" &&
-                typeof data.message === "string" &&
-                typeof data.meals === "string" &&
-                typeof data.vendorName === "string";
               return (
                 <li key={n.id}>
-                  {richThankYou ? (
-                    <div
-                      role="button"
-                      tabIndex={0}
-                      aria-label={`Thank-you message from ${data.senderName}`}
-                      onClick={() => void open(n)}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter" || event.key === " ") {
-                          event.preventDefault();
-                          void open(n);
-                        }
-                      }}
-                      className="cursor-pointer rounded-xl focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"
-                    >
-                      <ThankYouCard
-                        senderName={data.senderName as string}
-                        message={data.message as string}
-                        meals={data.meals as string}
-                        vendorName={data.vendorName as string}
-                        className={!n.read ? "ring-1 ring-gold/50" : ""}
-                      />
-                    </div>
-                  ) : (
                   <button
                     type="button"
                     onClick={() => void open(n)}
@@ -164,7 +142,7 @@ export function NotificationItems({
                     <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                       <span
                         className={cn(
-                          "text-[15px] leading-5 text-navy",
+                          "line-clamp-2 text-[15px] leading-5 break-words text-navy",
                           n.read ? "font-semibold" : "font-bold",
                         )}
                       >
@@ -189,7 +167,6 @@ export function NotificationItems({
                       <span aria-hidden className="mt-2 size-2.5 shrink-0 rounded-full bg-gold" />
                     ) : null}
                   </button>
-                  )}
                 </li>
               );
             })}

@@ -9,6 +9,7 @@ import { IconButton } from "@/components/ui/IconButton";
 import { errorMessage } from "@/lib/api/errors";
 import { PushSetupError, enablePush } from "@/lib/pwa/push";
 import { toast } from "@/lib/toast";
+import { useMe } from "@/features/auth/hooks";
 import { useLocalPush, usePushConfig, useRefreshPush } from "./push";
 
 const COPY = {
@@ -44,31 +45,36 @@ function subscribeToDismissals(notify: () => void) {
 
 /**
  * A clear card that asks for notification permission only when tapped. Hidden when the browser can't do push, when the
- * API says push can't be delivered right now (in-app and SMS still work), when it is already on, or after "Not now".
+ * API says push can't be delivered right now (in-app and SMS still work), when it is already on, or after a dismissible
+ * prompt has been dismissed. Account notification settings always remain available as the place to enable push.
  */
 export function PushPrompt({ where }: { where: keyof typeof COPY }) {
+  const me = useMe();
   const config = usePushConfig();
   const local = useLocalPush();
   const refresh = useRefreshPush();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const isDismissiblePrompt = where !== "account";
   const dismissed = useSyncExternalStore(
     subscribeToDismissals,
-    () => readDismissed(where),
+    () => isDismissiblePrompt && readDismissed(where),
     () => false,
   );
 
-  if (dismissed && where === "order") return null;
-  if (!local.data?.supported || !config.data?.enabled || !config.data.publicKey) return null;
+  if (dismissed) return null;
+  if (!local.data?.supported) return null;
   if (local.data.subscribed && local.data.permission === "granted") return null;
   if (local.data.permission === "denied" && where === "order") return null;
+  if (local.data.permission !== "denied" && (!config.data?.enabled || !config.data.publicKey))
+    return null;
 
   async function turnOn() {
     if (!config.data) return;
     setPending(true);
     setError(null);
     try {
-      await enablePush(config.data);
+      await enablePush(config.data, me.data?.id ?? null);
       toast.success("Notifications are on for this device.");
       refresh();
     } catch (err) {
@@ -103,22 +109,29 @@ export function PushPrompt({ where }: { where: keyof typeof COPY }) {
           </FormAlert>
         ) : (
           <div className="flex flex-wrap gap-2">
-            <Button
-              size="sm"
-              variant="secondary"
-              loading={pending}
-              loadingLabel="Turning on…"
-              onClick={() => void turnOn()}
-            >
-              Turn on notifications
-            </Button>
-            {where === "order" ? (
+            {config.data?.enabled && config.data.publicKey ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={pending}
+                loadingLabel="Turning on…"
+                onClick={() => void turnOn()}
+              >
+                Turn on notifications
+              </Button>
+            ) : null}
+            {isDismissiblePrompt ? (
               <Button size="sm" variant="ghost" onClick={notNow}>
                 Not now
               </Button>
             ) : null}
           </div>
         )}
+        {local.data.permission === "denied" && isDismissiblePrompt ? (
+          <Button size="sm" variant="ghost" onClick={notNow}>
+            Dismiss
+          </Button>
+        ) : null}
         {error ? (
           <p role="alert" className="text-[13px] font-semibold text-danger">
             {error}

@@ -87,7 +87,7 @@ Vendor endpoints accept `X-Vendor-Id` when the user belongs to several vendors. 
 | POST | `/vendor/meals/{id}/images` | vendor member | Add a photo (multipart: image), max 3 |
 | DELETE | `/vendor/meals/{id}/images/{imageId}` | vendor member | Remove a photo |
 | PUT | `/vendor/meals/{id}/images/order` | vendor member | Reorder photos (first = cover) |
-| GET | `/vendor/orders` | vendor member | Incoming and past orders |
+| GET | `/vendor/orders` | vendor member | Incoming and past orders. Filters: status, bucket, from/to, date (YYYY-MM-DD business day), q (search: daily number, reference, name on the order, meal) |
 | GET | `/vendor/orders/{id}` | vendor member | Order detail |
 | POST | `/vendor/orders/{id}/accept` | vendor member | Accept a paid order |
 | POST | `/vendor/orders/{id}/reject` | vendor member | Reject a paid order (refunds the customer) |
@@ -98,7 +98,7 @@ Vendor endpoints accept `X-Vendor-Id` when the user belongs to several vendors. 
 | POST | `/vendor/orders/{id}/dispatch` | vendor member | Send out for delivery with the delivery guy's name and phone (both get each other's details by SMS) |
 | POST | `/vendor/orders/{id}/attempt-failed` | vendor member | Record a failed delivery attempt |
 | POST | `/vendor/orders/{id}/redispatch` | vendor member | Send out again after a failed attempt |
-| POST | `/vendor/orders/{id}/complete` | vendor member | Pickup: complete with the customer's 2-digit collection code |
+| POST | `/vendor/orders/{id}/complete` | vendor member | Pickup: complete with the 2-digit collection code (body: code, optional orderNumber, which must match this order) |
 | POST | `/vendor/orders/{id}/delivered` | vendor member | Delivery: mark the order delivered |
 | GET | `/delivery/{token}` | none | Delivery guy's page: buyer's name, phone and directions |
 | POST | `/delivery/{token}/delivered` | none | Delivery guy marks the order delivered |

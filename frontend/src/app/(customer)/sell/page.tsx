@@ -173,11 +173,6 @@ export default function SellPage() {
           </Button>
         </Card>
       </section>
-      <footer className="border-t border-line pt-4 text-[14px] text-ink-muted">
-        <Link href={"/vendor-refund-policy" as Route} className="font-semibold text-navy underline">
-          Read the Vendor Refund Policy
-        </Link>
-      </footer>
     </div>
   );
 }

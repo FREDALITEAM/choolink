@@ -83,7 +83,7 @@ export function OrderTimeline({ events, className }: Props) {
               <p className="text-[13px] leading-[18px] font-medium text-ink-muted">
                 <time dateTime={event.at}>{formatDateTime(event.at)}</time>
               </p>
-              {event.note && event.event !== "HANDOVER_CODE_WRONG" ? (
+              {event.note ? (
                 <p className="pt-0.5 text-[13px] leading-[18px] text-ink">{event.note}</p>
               ) : null}
             </div>

@@ -11,6 +11,7 @@ import { api } from "@/lib/api/client";
 import type { ApiResult } from "@/lib/api/types/common";
 import type { UnreadCountDto } from "@/lib/api/types/config";
 import { toast } from "@/lib/toast";
+import { pollingOptions } from "@/lib/hooks/polling";
 
 // mirrors dto() in notification.service.ts
 export type NotificationDto = {
@@ -34,16 +35,18 @@ export const notificationKeys = {
   list: (vendorId?: string) => [...notificationKeys.lists(), vendorId ?? "all"] as const,
 };
 
+const pendingReadIds = new Set<string>();
+let markAllPending = false;
+
 /**
- * The unread badge: refreshed every minute while the tab is visible, and when it regains focus. With `vendorId` it counts
+ * The unread badge: refreshed every 15 seconds while the tab is visible, and when it regains focus. With `vendorId` it counts
  * that workspace's notifications only (the unread-count endpoint is account-wide, so this reads the filtered list's total).
  */
 export function useUnreadCount(enabled: boolean, vendorId?: string) {
-  return useQuery({
+  return useQuery<number>({
     queryKey: vendorId ? [...notificationKeys.unread(), vendorId] : notificationKeys.unread(),
     enabled,
-    refetchInterval: 60_000,
-    refetchOnWindowFocus: true,
+    ...pollingOptions<number>(15_000, () => enabled),
     queryFn: async ({ signal }) =>
       vendorId
         ? ((
@@ -73,6 +76,7 @@ export function useNotifications(enabled = true, vendorId?: string) {
       const page = last.meta?.page ?? 1;
       return last.meta?.totalPages && page < last.meta.totalPages ? page + 1 : undefined;
     },
+    retry: 2,
     refetchOnWindowFocus: true,
   });
 }
@@ -81,15 +85,17 @@ export function useNotifications(enabled = true, vendorId?: string) {
 export function useMarkRead() {
   const queryClient = useQueryClient();
   const mutation = useMutation({
-    mutationFn: async (ids: string[] | "all") =>
-      ids === "all"
-        ? api.post("notifications/read-all")
-        : Promise.all(ids.map((id) => api.post(`notifications/${id}/read`))),
+    mutationFn: async (ids: string[] | "all") => {
+      if (ids === "all") return api.post("notifications/read-all");
+      return Promise.all(ids.map((id) => api.post(`notifications/${id}/read`)));
+    },
     onMutate: async (ids) => {
       await queryClient.cancelQueries({ queryKey: notificationKeys.all });
       // every cached list (the whole account's and a workspace's) shows the change
       const lists = queryClient.getQueriesData<Pages>({ queryKey: notificationKeys.lists() });
-      const unread = queryClient.getQueryData<number>(notificationKeys.unread());
+      const unreadQueries = queryClient.getQueriesData<number>({
+        queryKey: notificationKeys.unread(),
+      });
       const now = new Date().toISOString();
       const marked = new Set<string>();
       for (const [key, list] of lists) {
@@ -106,21 +112,57 @@ export function useMarkRead() {
           })),
         });
       }
-      if (unread !== undefined) {
-        queryClient.setQueryData<number>(
-          notificationKeys.unread(),
-          ids === "all" ? 0 : Math.max(0, unread - (lists.length ? marked.size : ids.length)),
+      for (const [key, unread] of unreadQueries) {
+        if (unread === undefined) continue;
+        const scope = key.at(-1);
+        const matchingLists = lists.filter(([listKey]) =>
+          scope === undefined || scope === "unread"
+            ? listKey.at(-1) === "all"
+            : listKey.at(-1) === scope,
         );
+        const matchedIds = new Set(
+          matchingLists.flatMap(([, list]) =>
+            (list?.pages ?? [])
+              .flatMap((page) => page.data)
+              .filter(
+                (notification) =>
+                  !notification.read && (ids === "all" || ids.includes(notification.id)),
+              )
+              .map((notification) => notification.id),
+          ),
+        );
+        const decrement = matchingLists.length
+          ? matchedIds.size
+          : ids === "all"
+            ? unread
+            : Math.min(unread, ids.length);
+        queryClient.setQueryData<number>(key, ids === "all" ? 0 : Math.max(0, unread - decrement));
       }
-      return { lists, unread };
+      return { lists, unreadQueries, ids };
     },
     onError: (error, _ids, context) => {
       for (const [key, list] of context?.lists ?? []) queryClient.setQueryData(key, list);
-      if (context?.unread !== undefined)
-        queryClient.setQueryData(notificationKeys.unread(), context.unread);
+      for (const [key, unread] of context?.unreadQueries ?? [])
+        queryClient.setQueryData(key, unread);
       toast.error(error);
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: notificationKeys.all }),
+    onSettled: (_data, _error, ids) => {
+      if (ids === "all") markAllPending = false;
+      else ids.forEach((id) => pendingReadIds.delete(id));
+      void queryClient.invalidateQueries({ queryKey: notificationKeys.all });
+    },
   });
-  return { markRead: mutation.mutate, isPending: mutation.isPending };
+  function markRead(ids: string[] | "all") {
+    if (ids === "all") {
+      if (markAllPending) return;
+      markAllPending = true;
+      mutation.mutate(ids);
+      return;
+    }
+    const newIds = ids.filter((id) => !pendingReadIds.has(id));
+    if (!newIds.length) return;
+    newIds.forEach((id) => pendingReadIds.add(id));
+    mutation.mutate(newIds);
+  }
+  return { markRead, isPending: mutation.isPending };
 }
