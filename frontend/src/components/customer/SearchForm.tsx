@@ -46,7 +46,7 @@ export function SearchForm({
         onChange={(event) => setQuery(event.target.value)}
         placeholder="Search meals and vendors"
         autoComplete="off"
-        className="h-11 w-full rounded-lg border border-line bg-white pr-3 pl-10 text-[15px] text-ink placeholder:text-ink-muted focus-visible:border-navy focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-1 focus-visible:outline-none"
+        className="h-11 w-full rounded-lg border border-line bg-white pr-3 pl-10 text-base text-ink placeholder:text-ink-muted focus-visible:border-navy focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-1 focus-visible:outline-none"
       />
     </form>
   );

@@ -18,12 +18,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     slugify(meal.categorySlug ?? "") === slugify(path[0]) &&
     (!town || slugify(meal.town) === slugify(town)),
   ).length ?? 0;
-  if (!category || !count || (town && count < 2)) return { title: "Food not found", robots: { index: false, follow: true } };
+  if (!category) return { title: "Food not found", robots: { index: false, follow: true } };
   const canonical = `${SITE_URL()}${town ? seoPaths.categoryTown(category.slug, town) : seoPaths.category(category.slug)}`;
   return {
     title: town ? `${category.name} in ${town}` : `${category.name} meals in Ghana`,
     description: category.description ?? `Browse live ${category.name} meals from ChooLink vendors${town ? ` in ${town}` : ""}.`,
     alternates: { canonical },
+    ...(!count || (town && count < 2) ? { robots: { index: false, follow: true } } : {}),
   };
 }
 

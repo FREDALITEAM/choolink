@@ -5,6 +5,8 @@ import type { Route } from "next";
 import { notFound } from "next/navigation";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { MealGrid } from "@/components/customer/MealCards";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Button } from "@/components/ui/Button";
 import type { CardDto, HomeDto, StorefrontDto } from "@/lib/api/types/marketplace";
 import { formatGhs } from "@/lib/format/money";
 import { publicGet, publicList } from "@/lib/marketplace/server";
@@ -274,8 +276,6 @@ export async function CategorySeoPage({
       slugify(meal.categorySlug ?? "") === normalized &&
       (!town || slugify(meal.town) === slugify(town)),
   ) ?? [];
-  if (meals.length === 0) notFound();
-  if (town && meals.length < 2) notFound();
   const city = town
     ? index?.places.find((place) => slugify(place.town) === slugify(town))?.town ?? town
     : null;
@@ -305,7 +305,21 @@ export async function CategorySeoPage({
           {" "}Compare the current menu details and prices, then check each vendor’s location and availability before ordering.
         </p>
       </header>
-      <SeoMealCards meals={meals} />
+      {meals.length > 0 ? (
+        <SeoMealCards meals={meals} />
+      ) : (
+        <EmptyState
+          headingLevel={2}
+          title={`${category.name} meals are coming soon`}
+          description={`There aren't any ${category.name.toLowerCase()} meals${city ? ` in ${city}` : ""} on ChooLink just yet. We're adding new dishes all the time, so check back soon.`}
+          action={
+            <Button asChild variant="outline">
+              <Link href={"/explore" as Route}>Explore all meals</Link>
+            </Button>
+          }
+          className="rounded-2xl border border-line bg-white py-12"
+        />
+      )}
       <FaqSection items={faq} />
       <RelatedLinks links={[{ href: "/food-near-me", label: "Find food near you" }, { href: "/cheap-food", label: "Affordable meals" }, { href: "/food-delivery", label: "Food delivery" }]} />
     </main>
