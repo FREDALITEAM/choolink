@@ -80,19 +80,61 @@ async function syncSettlementList(): Promise<{ upserted: number; dropped: number
   return { upserted: all.length, dropped, unmatched };
 }
 
-/** Step 2: which payments are inside each vendor settlement (newest first, a few per run). */
-async function syncSettlementContents(): Promise<{ synced: number }> {
+/**
+ * Paystack's "transactions in this settlement" list comes back EMPTY for subaccount settlements (seen on real data: settlement 12841678,
+ * paid out GH₵23.76, total 0 transactions, with and without the settlement filter). So the contents are worked out here instead, and
+ * only when the numbers prove it: Paystack settles the sales of one day the next day, and a settlement's total_amount is the sum of the
+ * vendor shares (amount minus Paystack's transaction charge) of those sales. The vendor's PAID payments of that day (or of every day
+ * since that subaccount's previous settlement, for weekends and holidays) are accepted ONLY if their vendor shares add up to the
+ * settlement total to the pesewa. Anything else maps nothing, so a payment is never wrongly linked to a payout.
+ */
+async function deriveContents(s: { paystack_id: string; subaccount_code: string | null; settlement_date: Date | null; paystack_created_at: Date | null; total_pesewas: string }): Promise<string[] | null> {
+  if (!s.subaccount_code) return null;
   const db = await getDataSource();
-  const todo = rowsOf<{ paystack_id: string; total_pesewas: string }>(await db.query(
-    `SELECT paystack_id::text, total_pesewas::text FROM paystack_settlements WHERE vendor_id IS NOT NULL AND payments_synced_at IS NULL AND status IN ('pending','success','processing')
+  const dayStart = (d: Date) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  const DAY = 86_400_000;
+  const anchors = [...new Map([s.settlement_date, s.paystack_created_at].filter((d): d is Date => !!d).map((d) => dayStart(new Date(d))).map((d) => [d.getTime(), d] as const)).values()];
+  const windows: [Date, Date][] = [];
+  for (const a of anchors) {
+    windows.push([new Date(a.getTime() - DAY), a]);
+    const prev = rowsOf<{ d: Date }>(await db.query(
+      `SELECT COALESCE(settlement_date, paystack_created_at) AS d FROM paystack_settlements
+        WHERE subaccount_code = $1 AND paystack_id <> $2 AND COALESCE(settlement_date, paystack_created_at) < $3 ORDER BY 1 DESC LIMIT 1`, [s.subaccount_code, s.paystack_id, a]))[0];
+    if (prev) { const from = dayStart(new Date(prev.d)); if (from.getTime() < a.getTime() - DAY) windows.push([from, a]); }
+  }
+  const total = Number(s.total_pesewas);
+  for (const [from, to] of windows) {
+    const rows = rowsOf<{ reference: string; vendor_share_pesewas: number }>(await db.query(
+      `SELECT reference, vendor_share_pesewas FROM payments WHERE subaccount_code = $1 AND status = 'PAID' AND paid_at >= $2 AND paid_at < $3 ORDER BY paid_at`, [s.subaccount_code, from, to]));
+    if (rows.length && rows.reduce((t, r) => t + Number(r.vendor_share_pesewas), 0) === total) return rows.map((r) => r.reference);
+  }
+  return null;
+}
+
+/** Step 2: which payments are inside each vendor settlement (newest first, a few per run). */
+async function syncSettlementContents(): Promise<{ synced: number; derived: number }> {
+  const db = await getDataSource();
+  const todo = rowsOf<{ paystack_id: string; total_pesewas: string; subaccount_code: string | null; settlement_date: Date | null; paystack_created_at: Date | null }>(await db.query(
+    `SELECT paystack_id::text, total_pesewas::text, subaccount_code, settlement_date, paystack_created_at FROM paystack_settlements
+      WHERE vendor_id IS NOT NULL AND payments_synced_at IS NULL AND status IN ('pending','success','processing')
       ORDER BY settlement_date DESC NULLS LAST LIMIT $1`, [PAYMENT_SYNCS_PER_RUN]));
   const c = client();
-  let synced = 0;
+  let synced = 0, derived = 0;
   for (const t of todo) {
     try {
-      const refs = await listSettlementPayments(c, Number(t.paystack_id));
-      // An empty list for a payout that holds money means we did not understand Paystack's answer: do not mark it done, try again next time.
-      if (refs.length === 0 && Number(t.total_pesewas) > 0) { console.error("settlement contents empty for", t.paystack_id); continue; }
+      let refs = await listSettlementPayments(c, Number(t.paystack_id));
+      let fromNumbers = false;
+      if (refs.length === 0 && Number(t.total_pesewas) > 0) {
+        const guess = await deriveContents(t);
+        if (!guess) {
+          // Neither Paystack nor the numbers can say what is inside: try again next run, and stop trying after 14 days (nothing is linked, nobody is charged).
+          const age = Date.now() - new Date(t.settlement_date ?? t.paystack_created_at ?? Date.now()).getTime();
+          if (age > 14 * 86_400_000) await db.query(`UPDATE paystack_settlements SET payments_synced_at = now() WHERE paystack_id = $1`, [t.paystack_id]);
+          else console.error("settlement contents unknown for", t.paystack_id);
+          continue;
+        }
+        refs = guess; fromNumbers = true;
+      }
       await db.transaction(async (m) => {
         for (const ref of refs) {
           await m.query(`INSERT INTO paystack_settlement_payments (settlement_id, reference, payment_id) VALUES ($1, $2::varchar, (SELECT id FROM payments WHERE reference = $2::varchar AND NOT is_duplicate LIMIT 1))
@@ -100,10 +142,10 @@ async function syncSettlementContents(): Promise<{ synced: number }> {
         }
         await m.query(`UPDATE paystack_settlements SET payments_synced_at = now() WHERE paystack_id = $1`, [t.paystack_id]);
       });
-      synced += 1;
+      synced += 1; if (fromNumbers) derived += 1;
     } catch (e) { console.error("settlement contents sync failed", t.paystack_id, e instanceof Error ? e.message : e); }
   }
-  return { synced };
+  return { synced, derived };
 }
 
 /**

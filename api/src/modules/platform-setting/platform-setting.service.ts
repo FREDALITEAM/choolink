@@ -4,6 +4,11 @@ import { Errors } from "@/lib/errors/errors";
 import { writeAuditLog } from "@/lib/audit/writeAuditLog";
 import { AuditAction, AuditCategory } from "@/lib/audit/auditActions";
 import type { Actor, RequestMeta } from "@/lib/auth/actor";
+import { env } from "@/config/env";
+import { actorLabel, emailSuperAdmins } from "@/lib/email/superAdminAlert";
+
+/** Settings that move money: super administrators are e-mailed when one changes. */
+const MONEY_SETTING = /^(commission\.|payments\.|refunds\.|vendor_debt\.(limit_ghs|repay_days))/;
 
 /**
  * Business rules the operator can change without a deployment. Every key has a default, so a fresh database works; a value is stored
@@ -142,6 +147,15 @@ export const PlatformSettingService = {
       await writeAuditLog({ actorUserId: actor.userId, category: AuditCategory.PLATFORM, action: AuditAction.PLATFORM_SETTING_UPDATED, entityType: "platform_setting", summary: `${k} changed`, oldValues: { [k]: before }, newValues: { [k]: value }, meta }, m);
     });
     cache = null;
+    // Money settings: every super administrator is told by e-mail who changed what (most of all when refund approval is switched off).
+    if (MONEY_SETTING.test(k) && JSON.stringify(before) !== JSON.stringify(value)) {
+      const show = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v)).slice(0, 120);
+      const off = k === "refunds.require_approval" && value === false;
+      await emailSuperAdmins({ subject: `${env.appName}: ${off ? "refund approval was switched OFF" : `setting ${k} was changed`}`,
+        title: off ? "Refunds are no longer waiting for approval" : "A money setting was changed",
+        intro: `${actorLabel(actor)} changed ${k} from ${show(before)} to ${show(value)}.${off ? " From now on refunds are sent to Paystack automatically, without an administrator approving them." : ""} If this was not expected, change it back and look at the audit log.`,
+        actionLabel: "Open settings", actionUrl: `${env.frontendUrl}/admin/settings` });
+    }
     return { key: k, value };
   },
 };

@@ -14,6 +14,7 @@ import { resolveImageUrl } from "@/lib/storage/imageUrl";
 import { saveImage } from "@/lib/storage/imageUpload";
 import { LOGO_COMPRESSION } from "@/lib/storage/createWithImages";
 import { EmailService } from "@/lib/email/email.service";
+import { actorLabel, emailSuperAdmins } from "@/lib/email/superAdminAlert";
 import { dispatchAfterCommit, notify } from "@/lib/notifications/notify";
 import { NotificationType } from "@/lib/notifications/types";
 import { slugify, slugWithSuffix } from "@/utils/helpers/slug";
@@ -245,8 +246,9 @@ export const AdminVendorService = {
   /** The vendor paid back money owed after refunds (e.g. by Mobile Money to ChooLink). */
   async recordRecoveryPayment(actor: Actor, id: string, amount: number, note: string, meta: RequestMeta) {
     const db = await getDataSource();
+    let alert: { vendor: string; owedAfter: number } | null = null;
     await db.transaction(async (m) => {
-      await loadVendor(m, id, true);
+      const vend = await loadVendor(m, id, true);
       const due = rowsOf<{ due: string }>(await m.query(
         `SELECT COALESCE(sum(CASE WHEN entry_type = 'VENDOR_RECOVERY_DUE' THEN amount_pesewas ELSE -amount_pesewas END), 0)::text AS due
            FROM ledger_entries WHERE vendor_id = $1 AND entry_type IN ('VENDOR_RECOVERY_DUE','RECOVERY_DEDUCTED','VENDOR_RECOVERY_SETTLED','VENDOR_RECOVERY_WAIVED')`, [id]))[0];
@@ -254,12 +256,19 @@ export const AdminVendorService = {
       await m.query(`INSERT INTO ledger_entries (entry_type, vendor_id, amount_pesewas, note, created_by_user_id) VALUES ('VENDOR_RECOVERY_SETTLED',$1,$2,$3,$4)`, [id, amount, note, actor.userId]);
       await writeAuditLog({ actorUserId: actor.userId, vendorId: id, category: AuditCategory.PAYMENT, action: AuditAction.VENDOR_RECOVERY_SETTLED, entityType: "vendors", entityId: id, summary: `${formatGhs(amount)}: ${note}`, meta }, m);
       const st = await VendorDebtService.onReduced(m, id, `${formatGhs(amount)} repaid by hand`);
+      alert = { vendor: vend.name, owedAfter: Math.max(0, Number(due.due) - amount) };
       const ownerIds = (await m.query(`SELECT user_id FROM vendor_members WHERE vendor_id = $1 AND role = 'OWNER'`, [id]) as { user_id: string }[]).map((r) => r.user_id);
       await notify(m, { type: NotificationType.VENDOR_DEBT_UPDATE, userIds: ownerIds, title: `We received ${formatGhs(amount)}, thank you`,
         body: st && st.owed > 0 ? `ChooLink recorded your repayment of ${formatGhs(amount)}. You still owe ${formatGhs(st.owed)}.` : `ChooLink recorded your repayment of ${formatGhs(amount)}. You owe nothing now.`,
         url: "/vendor/balance", dedupeKey: `debt-repaid:${id}:${Date.now()}` });
     });
     dispatchAfterCommit();
+    if (alert) {
+      const a = alert as { vendor: string; owedAfter: number };
+      await emailSuperAdmins({ subject: `${env.appName}: repayment recorded by hand for ${a.vendor}`, title: "A repayment was recorded by hand",
+        intro: `${actorLabel(actor)} recorded ${formatGhs(amount)} as repaid by ${a.vendor} (note: ${note}). The vendor now owes ${formatGhs(a.owedAfter)}. No money moves through Paystack when this is recorded, so check that it was really received.`,
+        actionLabel: "Open the vendor", actionUrl: `${env.frontendUrl}/admin/vendors/${id}` });
+    }
     return VendorDebtService.adminList({ vendorId: id });
   },
 
@@ -270,8 +279,9 @@ export const AdminVendorService = {
    */
   async waiveDebt(actor: Actor, id: string, amount: number | null, reason: string, meta: RequestMeta) {
     const db = await getDataSource();
+    let alert: { vendor: string; take: number; due: number } | null = null;
     await db.transaction(async (m) => {
-      await loadVendor(m, id, true);
+      const vend = await loadVendor(m, id, true);
       const due = Math.max(0, Number(rowsOf<{ due: string }>(await m.query(
         `SELECT COALESCE(sum(CASE WHEN entry_type = 'VENDOR_RECOVERY_DUE' THEN amount_pesewas ELSE -amount_pesewas END), 0)::text AS due
            FROM ledger_entries WHERE vendor_id = $1 AND entry_type IN ('VENDOR_RECOVERY_DUE','RECOVERY_DEDUCTED','VENDOR_RECOVERY_SETTLED','VENDOR_RECOVERY_WAIVED')`, [id]))[0].due));
@@ -282,12 +292,19 @@ export const AdminVendorService = {
       await writeAuditLog({ actorUserId: actor.userId, vendorId: id, category: AuditCategory.PAYMENT, action: AuditAction.VENDOR_DEBT_WAIVED, entityType: "vendors", entityId: id,
         summary: `Waived ${formatGhs(take)} of ${formatGhs(due)} owed: ${reason}`, oldValues: { owed: due }, newValues: { owed: due - take, waived: take, reason }, meta }, m);
       await VendorDebtService.onReduced(m, id, `${formatGhs(take)} waived by ChooLink`);
+      alert = { vendor: vend.name, take, due };
       const ownerIds = (await m.query(`SELECT user_id FROM vendor_members WHERE vendor_id = $1 AND role = 'OWNER'`, [id]) as { user_id: string }[]).map((r) => r.user_id);
       await notify(m, { type: NotificationType.VENDOR_DEBT_UPDATE, userIds: ownerIds, title: `${formatGhs(take)} removed from what you owe`,
         body: due - take > 0 ? `ChooLink cancelled ${formatGhs(take)} of what you owed after a refund. You still owe ${formatGhs(due - take)}.` : `ChooLink cancelled the ${formatGhs(take)} you owed after a refund. You owe nothing now.`,
         url: "/vendor/balance", dedupeKey: `debt-waived:${id}:${Date.now()}` });
     });
     dispatchAfterCommit();
+    if (alert) {
+      const a = alert as { vendor: string; take: number; due: number };
+      await emailSuperAdmins({ subject: `${env.appName}: ${formatGhs(a.take)} of ${a.vendor}'s debt was waived`, title: "A vendor's debt was waived",
+        intro: `${actorLabel(actor)} waived ${formatGhs(a.take)} of the ${formatGhs(a.due)} that ${a.vendor} owed. Reason given: ${reason}. ${a.due - a.take > 0 ? `${a.vendor} still owes ${formatGhs(a.due - a.take)}.` : `${a.vendor} now owes nothing.`} ChooLink gives up this money, so check that the reason is right.`,
+        actionLabel: "Open the vendor", actionUrl: `${env.frontendUrl}/admin/vendors/${id}` });
+    }
     return VendorDebtService.status(id);
   },
 

@@ -63,6 +63,28 @@ async function adminEmails(m: EntityManager, ids: string[]): Promise<string[]> {
   const rows = (await m.query(`SELECT email FROM users WHERE id = ANY($1::uuid[]) AND email IS NOT NULL`, [ids])) as { email: string }[];
   return [...new Set(rows.map((r) => r.email))];
 }
+/**
+ * Before a refund is marked "paid by hand": is Paystack still holding (or already done with) a refund of ours for it? If so, paying
+ * by hand as well would refund the customer twice. Returns the reason to refuse, or null when it is safe. Only a refund that never
+ * reached Paystack, or one Paystack reports as failed, may be paid by hand. If Paystack cannot be asked, it refuses rather than guess.
+ */
+async function blockedByPaystack(r: { id: string; paystack_refund_id: string | null; send_started_at: Date | null; reference: string; paystack_transaction_id: string | null }): Promise<string | null> {
+  if (!env.paystackSecretKey) return null;
+  if (!r.paystack_refund_id && !r.send_started_at) return null;
+  try {
+    let status: string | null = null;
+    if (r.paystack_refund_id) status = String((await fetchRefund(client(), r.paystack_refund_id)).status);
+    else {
+      const list = await listRefundsForTransaction(client(), r.paystack_transaction_id ?? r.reference);
+      const ours = list.find((x) => typeof x.merchant_note === "string" && x.merchant_note.includes(r.id));
+      status = ours ? String(ours.status) : null;
+    }
+    if (status === null || status === "failed") return null;
+    return `Paystack already has a refund for this payment (status: ${status}). Paying by hand as well would refund the customer twice. Let Paystack finish it, or cancel it on the Paystack dashboard first.`;
+  } catch {
+    return "ChooLink could not check Paystack to see whether this refund was already sent, so it cannot be marked as paid by hand yet. Check the Paystack dashboard, then try again.";
+  }
+}
 const refundAdmins = (m: EntityManager) => adminIdsWith(m, [Permission.PAYMENTS_MANAGE]);
 const sendAll = async (to: string[], p: Parameters<typeof EmailService.sendNotice>[1]) => { for (const e of to) await EmailService.sendNotice(e, p); };
 
@@ -265,7 +287,7 @@ export const RefundService = {
         return;
       }
       if (existing) {
-        await db.query(`UPDATE refunds SET status = 'PROCESSING', paystack_refund_id = $2, last_error = NULL, next_attempt_at = now() + interval '30 minutes' WHERE id = $1`, [claimed.id, existing.id]);
+        await db.query(`UPDATE refunds SET status = CASE WHEN status IN ('COMPLETED','NEEDS_ATTENTION') THEN status ELSE 'PROCESSING' END, paystack_refund_id = COALESCE(paystack_refund_id, $2), last_error = NULL, next_attempt_at = now() + interval '30 minutes' WHERE id = $1`, [claimed.id, existing.id]);
         if (existing.status === "processed") await this.complete(claimed.id);
         else if (existing.status === "failed") await this.markNeedsAttention(claimed.id, "Paystack reported the refund as failed");
         return;
@@ -276,7 +298,8 @@ export const RefundService = {
       await db.query(`UPDATE refunds SET send_started_at = now() WHERE id = $1`, [claimed.id]);
       const res = await createRefund(client(), { transaction: claimed.reference, amount: claimed.amount_pesewas, currency: "GHS",
         customer_note: claimed.reason.slice(0, 100), merchant_note: note });
-      await db.query(`UPDATE refunds SET status = 'PROCESSING', paystack_refund_id = $2, last_error = NULL, next_attempt_at = now() + interval '30 minutes' WHERE id = $1`, [claimed.id, res.id]);
+      // The webhook can land before this line (Paystack is fast): it may already have saved the id and completed the refund. Never move a COMPLETED refund back.
+      await db.query(`UPDATE refunds SET status = CASE WHEN status IN ('COMPLETED','NEEDS_ATTENTION') THEN status ELSE 'PROCESSING' END, paystack_refund_id = COALESCE(paystack_refund_id, $2), last_error = NULL, next_attempt_at = now() + interval '30 minutes' WHERE id = $1`, [claimed.id, res.id]);
       if (res.status === "processed") await this.complete(claimed.id);
       await writeAuditLog({ category: AuditCategory.PAYMENT, action: AuditAction.REFUND_RETRIED, entityType: "refunds", entityId: claimed.id, summary: `Refund sent to Paystack (attempt ${claimed.attempts})` });
     } catch (err) {
@@ -302,7 +325,10 @@ export const RefundService = {
     if (pre && pre.status !== "COMPLETED" && !pre.paystack_refund_id) deduction = { status: "manual", amountPesewas: null, deductedPesewas: 0, fullyDeducted: false, refundedAt: null };
     if (pre && pre.status !== "COMPLETED" && pre.paystack_refund_id && env.paystackSecretKey) {
       try { deduction = parseRefundDeduction(await fetchRefund(client(), pre.paystack_refund_id)); } catch { deduction = null; }
+      // Paystack's refund failed and the administrator paid the customer by hand: nothing was taken from payouts.
+      if (deduction && deduction.status === "failed") deduction = { status: "manual", amountPesewas: null, deductedPesewas: 0, fullyDeducted: false, refundedAt: null };
     }
+    let mismatch: { code: string; ours: number; theirs: number; id: string } | null = null;
     await db.transaction(async (m) => {
       const r = rowsOf<RefundRow>(await m.query(`SELECT * FROM refunds WHERE id = $1 FOR UPDATE`, [refundId]))[0];
       if (!r || r.status === "COMPLETED") return;
@@ -325,6 +351,13 @@ export const RefundService = {
         [r.id, deduction?.deductedPesewas ?? null, deduction?.fullyDeducted ?? null, deduction?.status ?? null, decision.status, decision.debtNow, decision.note.slice(0, 300)]);
       // The vendor is told what will be taken from their next payments (only when something is really owed); a store owing too much stops taking orders.
       await VendorDebtService.onRefundCharged(m, { vendorId: o.vendor_id, orderCode: o.code, refundId: r.id, charged: decision.debtNow });
+      // Paystack refunded a different amount than the one we asked for: the customer was not given back what the books say. Booked as ours; people must look.
+      if (deduction && deduction.status !== "manual" && deduction.amountPesewas !== null && deduction.amountPesewas !== r.amount_pesewas) {
+        mismatch = { code: o.code, ours: r.amount_pesewas, theirs: deduction.amountPesewas, id: r.id };
+        await notify(m, { type: NotificationType.ADMIN_ALERT, userIds: await refundAdmins(m), title: `Check refund of ${o.code}: amount differs`,
+          body: `ChooLink asked Paystack to refund ${formatGhs(r.amount_pesewas)}, but Paystack's record says ${formatGhs(deduction.amountPesewas)}. Open the refund on the Paystack dashboard and compare.`,
+          url: `/admin/refunds/${r.id}`, dedupeKey: `refund-amount:${r.id}`, data: { refundId: r.id, orderId: o.id, needsAttention: true }, push: { urgency: "high" } });
+      }
       if (decision.status === "NEEDS_REVIEW") {
         await notify(m, { type: NotificationType.ADMIN_ALERT, userIds: await refundAdmins(m), title: `Check refund of ${o.code}: Paystack's deduction unknown`,
           body: `The ${formatGhs(r.amount_pesewas)} refund went back to the payer, but Paystack has not said how much it took back from payouts, so ${formatGhs(vendorPart)} was NOT charged to the vendor yet. It is re-checked automatically; look at the Paystack dashboard if it stays like this.`,
@@ -342,6 +375,10 @@ export const RefundService = {
         sms: p.payer_phone ? { to: [p.payer_phone], orderId: o.id, body: `ChooLink: your ${formatGhs(r.amount_pesewas)} for order ${o.code} has been refunded to the account you paid with.` } : undefined });
     });
     dispatchAfterCommit();
+    const mm = mismatch as { code: string; ours: number; theirs: number; id: string } | null;
+    if (mm) await this.emailAdmins({ subject: `${env.appName}: refund amount differs for order ${mm.code}`, title: "A refund amount differs from Paystack",
+      intro: `ChooLink asked Paystack to refund ${formatGhs(mm.ours)} for order ${mm.code}, but Paystack's record says ${formatGhs(mm.theirs)}. The refund is recorded as ${formatGhs(mm.ours)}. Compare it on the Paystack dashboard and correct the customer or the books.`,
+      actionLabel: "Open the refund", actionUrl: adminLink(mm.id) });
   },
 
   /** Sending failed for good (or Paystack reported a failure): administrators are alerted at once, in the app, by push and by e-mail. */
@@ -381,7 +418,25 @@ export const RefundService = {
       `SELECT r.id FROM refunds r JOIN payments p ON p.id = r.payment_id
         WHERE (r.paystack_refund_id::text = $1::text) OR ($2::text IS NOT NULL AND p.reference = $2 AND r.status = 'PROCESSING')
         ORDER BY (r.paystack_refund_id::text = $1::text) DESC, r.created_at LIMIT 1`, [prId === undefined || prId === null ? null : String(prId), txRef]))[0];
-    if (!r) return;
+    if (!r) {
+      // The webhook can arrive while we are still saving Paystack's answer (the refund was sent, its id is not stored yet, status still REQUESTED).
+      // Match it only when it is unambiguous: one sent refund of that payment with no Paystack id yet. Otherwise the 1-hour poll still finishes it.
+      if (txRef && prId !== undefined && prId !== null && /^\d{1,18}$/.test(String(prId))) {
+        const early = rowsOf<{ id: string }>(await db.query(
+          `SELECT r.id FROM refunds r JOIN payments p ON p.id = r.payment_id
+            WHERE p.reference = $1 AND r.status = 'REQUESTED' AND r.send_started_at IS NOT NULL AND r.paystack_refund_id IS NULL`, [txRef]));
+        if (early.length === 1) {
+          const saved = rowsOf<{ id: string }>(await db.query(
+            `UPDATE refunds SET paystack_refund_id = $2::bigint WHERE id = $1 AND status = 'REQUESTED' AND paystack_refund_id IS NULL
+                AND NOT EXISTS (SELECT 1 FROM refunds x WHERE x.paystack_refund_id = $2::bigint) RETURNING id`, [early[0].id, String(prId)]));
+          if (saved.length) {
+            if (event === "refund.processed") await this.complete(saved[0].id);
+            else if (event === "refund.failed") await this.markNeedsAttention(saved[0].id, "Paystack reported the refund as failed");
+          }
+        }
+      }
+      return;
+    }
     if (event === "refund.processed") await this.complete(r.id);
     else if (event === "refund.failed") await this.markNeedsAttention(r.id, "Paystack reported the refund as failed");
   },
@@ -466,6 +521,12 @@ export const RefundService = {
   /** Administrator: the refund was paid back by hand outside Paystack (e.g. a MoMo transfer): record it as completed. */
   async markCompletedManually(refundId: string, userId: string, note: string) {
     const db = await getDataSource();
+    const cur = rowsOf<{ id: string; status: string; paystack_refund_id: string | null; send_started_at: Date | null; reference: string; paystack_transaction_id: string | null }>(await db.query(
+      `SELECT r.id, r.status, r.paystack_refund_id, r.send_started_at, p.reference, p.paystack_transaction_id FROM refunds r JOIN payments p ON p.id = r.payment_id WHERE r.id = $1`, [refundId]))[0];
+    if (!cur) throw Errors.notFound("Refund");
+    if (!["PENDING_APPROVAL", "NEEDS_ATTENTION", "FAILED"].includes(cur.status)) throw Errors.invalidState("Only a refund that is waiting for approval, failed or needs attention can be marked as done by hand");
+    const blocked = await blockedByPaystack(cur);
+    if (blocked) throw Errors.invalidState(blocked);
     const r = rowsOf<{ id: string }>(await db.query(
       `UPDATE refunds SET last_error = left($2, 300), approved_by_user_id = COALESCE(approved_by_user_id, $3), approved_at = COALESCE(approved_at, now())
         WHERE id = $1 AND status IN ('PENDING_APPROVAL','NEEDS_ATTENTION','FAILED') RETURNING id`, [refundId, `Completed manually: ${note}`, userId]));
