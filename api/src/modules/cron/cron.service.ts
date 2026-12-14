@@ -7,14 +7,15 @@ import { writeAuditLog } from "@/lib/audit/writeAuditLog";
 import { AuditAction, AuditCategory } from "@/lib/audit/auditActions";
 import { OrderService } from "@/modules/order/order.service";
 import { PaymentService } from "@/modules/payment/payment.service";
+import { PaystackSyncService } from "@/modules/payment/paystackSync.service";
 import { RefundService } from "@/modules/payment/refund.service";
 
 /**
  * Background jobs. Order matters in `tick`: payments are settled first (so a just-paid order is never expired), then time-outs,
  * then refunds created by those time-outs are sent, then the outboxes are flushed.
  */
-export type JobName = "payments-reconcile" | "acceptance-timeout" | "expire-unpaid" | "refunds" | "vendor-debt" | "sms-dispatch" | "push-dispatch" | "storage-cleanup" | "purge";
-export const JOB_NAMES: readonly JobName[] = ["payments-reconcile", "acceptance-timeout", "expire-unpaid", "refunds", "vendor-debt", "sms-dispatch", "push-dispatch", "storage-cleanup", "purge"];
+export type JobName = "payments-reconcile" | "acceptance-timeout" | "expire-unpaid" | "refunds" | "vendor-debt" | "paystack-sync" | "sms-dispatch" | "push-dispatch" | "storage-cleanup" | "purge";
+export const JOB_NAMES: readonly JobName[] = ["payments-reconcile", "acceptance-timeout", "expire-unpaid", "refunds", "vendor-debt", "paystack-sync", "sms-dispatch", "push-dispatch", "storage-cleanup", "purge"];
 
 const count = (r: unknown) => (Array.isArray(r) ? Number(r[1] ?? 0) : 0); // pg driver returns [rows, affected] for DELETE/UPDATE
 
@@ -65,6 +66,7 @@ export const CronService = {
       case "expire-unpaid": return { ...(await OrderService.expireUnpaid()) };
       case "refunds": return { ...(await RefundService.runDue()) };
       case "vendor-debt": return { ...(await VendorDebtService.runDue()) };
+      case "paystack-sync": return { ...(await PaystackSyncService.run()) };
       case "sms-dispatch": return { ...(await dispatchQueuedSms({ limit: 200 })), backlog: await smsBacklog() };
       case "push-dispatch": return { ...(await dispatchQueuedPush({ limit: 500 })), backlog: await pushBacklog() };
       case "storage-cleanup": return { ...(await flushStorageDeletes(150)) };

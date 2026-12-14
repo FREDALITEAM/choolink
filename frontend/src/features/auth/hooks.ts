@@ -162,6 +162,7 @@ export function useLogout() {
       queryClient.clear();
       queryClient.setQueryData(authKeys.me(), null);
       toast.success("You're signed out.");
+      if (typeof window !== "undefined") window.location.replace("/login");
     },
     onError: (error) => toast.error(error),
   });

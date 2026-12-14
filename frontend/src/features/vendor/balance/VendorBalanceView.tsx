@@ -7,7 +7,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { useSetting } from "@/lib/config/ConfigProvider";
 import type { VendorDebtBalanceDto } from "@/lib/api/types/vendor";
 import { formatDate, formatDateTime } from "@/lib/format/dates";
-import { formatGhs } from "@/lib/format/money";
+import { formatGhs, ghsToPesewas } from "@/lib/format/money";
 import { formatPhone } from "@/lib/format/phone";
 import { useVendor } from "../VendorContext";
 import { useVendorBalance } from "../hooks";
@@ -16,6 +16,7 @@ function historyText(entry: VendorDebtBalanceDto["history"][number]) {
   if (entry.type === "CHARGED")
     return `Charged for order ${entry.orderCode ?? "—"}`;
   if (entry.type === "TAKEN_FROM_PAYMENT") return "Taken from a payment";
+  if (entry.type === "WAIVED") return "ChooLink cancelled this";
   return "You repaid";
 }
 
@@ -49,7 +50,8 @@ export function VendorBalanceView() {
     );
 
   const data = balance.data;
-  const owed = Number(data.owedGhs) > 0;
+  const owedPesewas = ghsToPesewas(data.owedGhs);
+  const owed = owedPesewas !== null && owedPesewas > 0;
   const instructions = data.repayInstructions?.trim();
   const support = [supportPhone && formatPhone(supportPhone), supportEmail].filter(Boolean).join(" · ");
 
@@ -58,7 +60,7 @@ export function VendorBalanceView() {
       <header className="flex flex-col gap-1">
         <h1 className="text-[26px] leading-8 font-extrabold text-navy">What you owe</h1>
         <p className="text-[15px] leading-[22px] text-ink-muted">
-          Your share of refunded orders is taken from your next payments.
+          This is money still owed to ChooLink after refund deductions.
         </p>
       </header>
       <Card className={`flex flex-col gap-3 p-5 md:p-7 ${data.onHold ? "border-danger/40 bg-danger-50" : "border-gold/40 bg-gold-100/30"}`}>

@@ -90,7 +90,12 @@ export function AdminOrderView({ id }: { id: string }) {
           reference={o.code}
           size="md"
         />
-        <StatusBadge kind="order" status={o.status} />
+        <StatusBadge
+          kind="order"
+          status={o.status}
+          timedOut={o.timedOut === true}
+          statusLabel={o.statusLabel}
+        />
         <StatusBadge kind="orderPayment" status={o.paymentStatus} />
         {o.handoverLocked ? (
           <span className="text-[15px] font-semibold text-danger">Collection locked</span>
@@ -125,9 +130,11 @@ export function AdminOrderView({ id }: { id: string }) {
       ) : null}
       {o.rejectionReason || o.cancellationReason ? (
         <FormAlert tone="info">
-          {o.rejectionReason
-            ? `Rejected: ${o.rejectionReason}`
-            : `Cancelled${o.cancelledBy ? ` by ${o.cancelledBy.toLowerCase()}` : ""}: ${o.cancellationReason}`}
+          {o.status === "REJECTED" && o.timedOut === true
+            ? "The vendor did not accept this order in time."
+            : o.rejectionReason
+              ? `Rejected: ${o.rejectionReason}`
+              : `Cancelled${o.cancelledBy ? ` by ${o.cancelledBy.toLowerCase()}` : ""}: ${o.cancellationReason}`}
         </FormAlert>
       ) : null}
 
@@ -295,7 +302,11 @@ export function AdminOrderView({ id }: { id: string }) {
 
       <Card className="p-4 md:p-5">
         <h2 className="mb-3 text-[18px] leading-6 font-bold text-navy">Timeline</h2>
-        <OrderTimeline events={o.timeline} />
+        <OrderTimeline
+          events={o.timeline}
+          timedOut={o.timedOut === true}
+          statusLabel={o.statusLabel}
+        />
       </Card>
 
       <ActionDialog

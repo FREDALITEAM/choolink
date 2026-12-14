@@ -13,6 +13,7 @@ import {
   FolderTree,
   History,
   LayoutDashboard,
+  Landmark,
   Menu,
   MessagesSquare,
   Receipt,
@@ -65,6 +66,12 @@ const ITEMS: Item[] = [
     label: "Payments",
     icon: Receipt,
     perm: Permission.PAYMENTS_VIEW,
+  },
+  {
+    href: "/admin/payouts" as Route,
+    label: "Payouts",
+    icon: Landmark,
+    perm: Permission.PAYMENTS_MANAGE,
   },
   {
     href: "/admin/refunds" as Route,

@@ -130,6 +130,21 @@ export const AdminController = {
     return respond.ok(await VendorService.adminSetOrderSmsBlock(ctx.actor.userId, ctx.id(), blocked!, blocked ? reason ?? null : null, ctx.meta),
       blocked ? "New-order SMS stopped for this store" : "New-order SMS allowed again for this store");
   },
+  async waiveDebt(ctx: AuthedContext) {
+    const v = new Validator(await ctx.body());
+    const amount = v.money("amountGhs", { required: false });
+    const reason = v.string("reason", { required: true, min: 5, max: 250, format: "sentence" });
+    v.done();
+    const pesewas = amount === undefined || amount === null ? null : ghsToPesewas(amount);
+    if (pesewas !== null && pesewas <= 0) throw Errors.validation([{ field: "amountGhs", message: "amountGhs must be more than 0" }]);
+    return respond.ok(await AdminVendorService.waiveDebt(ctx.actor, ctx.id(), pesewas, reason!, ctx.meta), "Debt waived");
+  },
+  async setTestVendor(ctx: AuthedContext) {
+    const v = new Validator(await ctx.body());
+    const isTest = v.boolean("isTestVendor", { required: true });
+    v.done();
+    return respond.ok(await AdminVendorService.setTestVendor(ctx.actor, ctx.id(), isTest!, ctx.meta), isTest ? "Marked as a test store" : "No longer a test store");
+  },
   async recordRecoveryPayment(ctx: AuthedContext) {
     const v = new Validator(await ctx.body());
     const amount = v.money("amountGhs", { required: true });

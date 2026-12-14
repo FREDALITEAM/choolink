@@ -16,6 +16,7 @@ import type {
   VendorDebtBalanceDto,
   VendorOrderDto,
   VendorProfileInput,
+  VendorPayoutsDto,
   ZoneInput,
 } from "@/lib/api/types/vendor";
 import type { HourRangeDto } from "@/lib/format/hours";
@@ -29,6 +30,8 @@ export const vendorKeys = {
   all: ["vendor"] as const,
   mine: (vendorId: string) => [...vendorKeys.all, vendorId, "mine"] as const,
   balance: (vendorId: string) => [...vendorKeys.all, vendorId, "balance"] as const,
+  payouts: (vendorId: string, range: AnalyticsRange) =>
+    [...vendorKeys.all, vendorId, "payouts", range] as const,
   notificationSettings: (vendorId: string) =>
     [...vendorKeys.all, vendorId, "notification-settings"] as const,
   orders: (vendorId: string) => [...vendorKeys.all, vendorId, "orders"] as const,
@@ -91,6 +94,20 @@ export function useMyVendor(vendorId: string, refreshMs?: number) {
     queryFn: async ({ signal }) => (await api.get<PrivateVendorDto>("vendor", { signal })).data,
     staleTime: 15_000,
     ...(refreshMs ? pollingOptions(refreshMs) : {}),
+  });
+}
+
+export function useVendorPayouts(vendorId: string, range: AnalyticsRange, enabled = true) {
+  return useQuery({
+    queryKey: vendorKeys.payouts(vendorId, range),
+    queryFn: async ({ signal }) =>
+      (
+        await api.get<VendorPayoutsDto>("vendor/payouts", {
+          query: { period: range.period, from: range.from, to: range.to },
+          signal,
+        })
+      ).data,
+    enabled,
   });
 }
 

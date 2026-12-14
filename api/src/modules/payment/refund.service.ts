@@ -6,8 +6,10 @@ import { ErrorCodes } from "@/lib/errors/errorCodes";
 import { writeAuditLog } from "@/lib/audit/writeAuditLog";
 import { AuditAction, AuditCategory } from "@/lib/audit/auditActions";
 import { buildPaginationMeta } from "@/lib/http/pagination";
-import { formatGhs, pesewasToGhs, proportional, rowsOf } from "@/lib/money/money";
-import { PaystackApiError, PaystackClient, createRefund, fetchRefund, listRefundsForTransaction } from "@/lib/paystack";
+import { formatGhs, pesewasToGhs, rowsOf } from "@/lib/money/money";
+import { PaystackApiError, PaystackClient, createRefund, fetchRefund, listRefundsForTransaction, parseRefundDeduction } from "@/lib/paystack";
+import type { RefundDeduction } from "@/lib/paystack";
+import { decideRefundDebt, splitRefund } from "./refundDebt";
 import { adminIdsWith, dispatchAfterCommit, notify } from "@/lib/notifications/notify";
 import { NotificationType } from "@/lib/notifications/types";
 import { EmailService } from "@/lib/email/email.service";
@@ -25,7 +27,7 @@ interface RefundRow {
   id: string; order_id: string; payment_id: string; amount_pesewas: number; reason: string; initiated_by: Initiator; initiated_by_user_id: string | null;
   status: RefundStatus; paystack_refund_id: string | null; attempts: number; last_error: string | null;
   due_by: Date | null; approved_by_user_id: string | null; approved_at: Date | null; alerts_sent_at: Date | null; last_reminded_at: Date | null;
-  send_started_at: Date | null; completed_at: Date | null; created_at: Date;
+  send_started_at: Date | null; completed_at: Date | null; created_at: Date; fee_kept_pesewas: number; vendor_fee_pesewas: number;
 }
 interface PayRef {
   /** amount_pesewas is what the payer was charged (order total + service fee). */
@@ -96,18 +98,21 @@ export const RefundService = {
       `SELECT * FROM payments WHERE order_id = $1 AND status = 'PAID' AND NOT is_duplicate FOR UPDATE`, [input.order.id]))[0];
     if (!payment || payment.status !== "PAID") throw appError(ErrorCodes.REFUND_NOT_ALLOWED, "There is no completed payment to refund on this order.", 409, "refund_not_allowed");
     const already = rowsOf<{ s: string }>(await m.query(
-      `SELECT COALESCE(sum(amount_pesewas), 0)::text AS s FROM refunds WHERE payment_id = $1 AND status <> 'FAILED'`, [payment.id]))[0].s;
+      `SELECT COALESCE(sum(amount_pesewas + fee_kept_pesewas), 0)::text AS s FROM refunds WHERE payment_id = $1 AND status <> 'FAILED'`, [payment.id]))[0].s;
     const left = payment.amount_pesewas - Number(already);
-    const amount = input.amount ?? left;
+    // Refund-fee setting: only for a refund of the whole payment where the customer paid a Paystack fee on top. The goods are always refunded in full.
+    const fees = input.amount === undefined && Number(already) === 0 && !payment.is_duplicate ? await this.feePlan(m, payment, input.initiatedBy) : { customerKeeps: 0, vendorFee: 0 };
+    const feeKept = fees.customerKeeps;
+    const amount = input.amount ?? left - feeKept;
     if (amount <= 0 || amount > left) throw appError(ErrorCodes.REFUND_NOT_ALLOWED, `At most ${formatGhs(Math.max(0, left))} can still be refunded on this payment.`, 409, "refund_not_allowed");
 
     const workingDays = await PlatformSettingService.value("refunds.working_days", m);
     const requiresApproval = await PlatformSettingService.value("refunds.require_approval", m);
     const dueBy = addWorkingDays(new Date(), workingDays);
     const r = rowsOf<RefundRow>(await m.query(
-      `INSERT INTO refunds (order_id, payment_id, amount_pesewas, reason, initiated_by, initiated_by_user_id, status, due_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-      [input.order.id, payment.id, amount, input.reason.slice(0, 300), input.initiatedBy, input.userId, requiresApproval ? "PENDING_APPROVAL" : "REQUESTED", dueBy]))[0];
+      `INSERT INTO refunds (order_id, payment_id, amount_pesewas, reason, initiated_by, initiated_by_user_id, status, due_by, fee_kept_pesewas, vendor_fee_pesewas, vendor_fee_status)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+      [input.order.id, payment.id, amount, input.reason.slice(0, 300), input.initiatedBy, input.userId, requiresApproval ? "PENDING_APPROVAL" : "REQUESTED", dueBy, feeKept, fees.vendorFee, fees.vendorFee > 0 ? "PENDING" : null]))[0];
     if (input.markOrder !== false) await m.query(`UPDATE orders SET payment_status = 'REFUND_PENDING' WHERE id = $1`, [input.order.id]);
     await writeAuditLog({ actorUserId: input.userId, vendorId: input.order.vendor_id, category: AuditCategory.PAYMENT, action: AuditAction.REFUND_CREATED, entityType: "refunds", entityId: r.id,
       summary: `Refund of ${formatGhs(amount)} for order ${input.order.code}: ${input.reason}`, newValues: { amount, initiatedBy: input.initiatedBy, status: r.status, dueBy } }, m);
@@ -123,13 +128,34 @@ export const RefundService = {
     const smsTo = payment.payer_phone && !(input.skipPayerNotice && payment.payer_phone === input.order.recipient_phone) ? payment.payer_phone : null;
     const inAppTo = payment.payer_user_id && !input.skipPayerNotice ? [payment.payer_user_id] : [];
     if (inAppTo.length || smsTo) {
-      const body = `Order ${input.order.code}: ${input.reason}. The ChooLink team will refund your ${formatGhs(amount)} to the account you paid with within ${when}.`;
-      const sms = `ChooLink: order ${input.order.code} ${smsReason(input.reason)}. Your ${formatGhs(amount)} will be refunded to the account you paid with within ${when}.`;
+      const body = `Order ${input.order.code}: ${input.reason}. The ChooLink team will refund ${formatGhs(amount)} to the account you paid with within ${when}.${feeKept > 0 ? ` The ${formatGhs(feeKept)} payment processing fee is not refundable.` : ""}`;
+      const sms = `ChooLink: order ${input.order.code} ${smsReason(input.reason)}. ${formatGhs(amount)} will be refunded to the account you paid with within ${when}.${feeKept > 0 ? ` The ${formatGhs(feeKept)} processing fee is not refundable.` : ""}`;
       await notify(m, { type: NotificationType.REFUND_UPDATE, userIds: inAppTo, title: "Your money will be refunded", body,
         url: payment.payer_user_id && payment.payer_user_id === input.order.customer_user_id ? `/orders/${input.order.id}` : `/payments/${payment.reference}`,
         dedupeKey: `refund-created:${r.id}`, data: { refundId: r.id, dueBy }, sms: smsTo ? { to: [smsTo], orderId: input.order.id, body: sms } : undefined });
     }
     return { ...r, workingDays, dueBy, requiresApproval };
+  },
+
+  /**
+   * Who bears Paystack's fee (which Paystack never returns on a refund), by the `refunds.customer_fee_policy` setting. Only for a refund of a
+   * whole payment, never for the goods or delivery money, which always go back in full.
+   *  AUTO (fair: whoever caused it pays): the customer cancelled -> the customer keeps no more than Paystack's cost, out of the fee they paid;
+   *       the vendor caused it (rejected, cancelled, no answer in time) -> the vendor bears Paystack's cost (charged later, only if Paystack has not
+   *       already taken it from their payout: see PaystackSyncService); an administrator's decision -> ChooLink bears it.
+   *  FULL: ChooLink always bears it.  KEEP_PAYSTACK_COST / KEEP_FEE: the customer always bears it (out of the fee they paid, if they paid one).
+   */
+  async feePlan(m: EntityManager, payment: { id: string; amount_pesewas: number; service_fee_pesewas: number; vendor_share_pesewas?: number }, by: Initiator): Promise<{ customerKeeps: number; vendorFee: number }> {
+    const policy = (await PlatformSettingService.value("refunds.customer_fee_policy", m)) as string;
+    const fee = payment.service_fee_pesewas;
+    const real = Number(rowsOf<{ t: string }>(await m.query(`SELECT COALESCE(sum(amount_pesewas), 0)::text AS t FROM ledger_entries WHERE payment_id = $1 AND entry_type = 'PROVIDER_FEE'`, [payment.id]))[0].t);
+    const cost = real > 0 ? real : Math.round((payment.amount_pesewas * 195) / 10_000); // Paystack's local-card rate when its real fee is not recorded
+    const customerKeeps = (mode: string) => (fee > 0 ? (mode === "KEEP_FEE" ? fee : Math.min(fee, cost)) : 0);
+    if (policy === "KEEP_FEE" || policy === "KEEP_PAYSTACK_COST") return { customerKeeps: customerKeeps(policy), vendorFee: 0 };
+    if (policy !== "AUTO") return { customerKeeps: 0, vendorFee: 0 };
+    if (by === "CUSTOMER") return { customerKeeps: customerKeeps("KEEP_PAYSTACK_COST"), vendorFee: 0 };
+    if (by === "VENDOR" || by === "SYSTEM") return { customerKeeps: 0, vendorFee: Math.max(0, Math.min(cost, payment.vendor_share_pesewas ?? cost)) };
+    return { customerKeeps: 0, vendorFee: 0 };
   },
 
   /** E-mail every administrator who manages payments (for money problems outside a refund row). Never throws. */
@@ -204,6 +230,8 @@ export const RefundService = {
     }
     await writeAuditLog({ actorUserId: userId, category: AuditCategory.PAYMENT, action: AuditAction.REFUND_APPROVED, entityType: "refunds", entityId: r.id,
       summary: `Refund of ${formatGhs(r.amount_pesewas)} for ${r.code} approved`, oldValues: { status: "PENDING_APPROVAL" }, newValues: { status: "REQUESTED" } });
+    // The "Refund to approve" alert is done: clear it for every administrator so nobody keeps seeing it as unread work.
+    await db.query(`UPDATE notifications SET read_at = now() WHERE type = 'ADMIN_ALERT' AND read_at IS NULL AND data->>'refundId' = $1 AND (data->>'needsAttention')::boolean IS TRUE AND dedupe_key = $2`, [r.id, `refund-new:${r.id}`]);
     await this.process(r.id);
     return this.get(r.id);
   },
@@ -266,6 +294,15 @@ export const RefundService = {
   /** The money is back with the payer: ledger entries, order and contribution states, notifications. Runs once per refund. */
   async complete(refundId: string): Promise<void> {
     const db = await getDataSource();
+    // What Paystack says it took back from payouts decides whether the vendor owes anything (see decideRefundDebt). Asked BEFORE the
+    // transaction (a network call must not hold row locks). If Paystack cannot answer, nobody is charged and an administrator is told.
+    let deduction: RefundDeduction | null = null;
+    const pre = rowsOf<{ paystack_refund_id: string | null; status: string }>(await db.query(`SELECT paystack_refund_id, status FROM refunds WHERE id = $1`, [refundId]))[0];
+    // A refund paid by hand (never sent to Paystack) took nothing out of payouts: the vendor's share is owed, exactly as before.
+    if (pre && pre.status !== "COMPLETED" && !pre.paystack_refund_id) deduction = { status: "manual", amountPesewas: null, deductedPesewas: 0, fullyDeducted: false, refundedAt: null };
+    if (pre && pre.status !== "COMPLETED" && pre.paystack_refund_id && env.paystackSecretKey) {
+      try { deduction = parseRefundDeduction(await fetchRefund(client(), pre.paystack_refund_id)); } catch { deduction = null; }
+    }
     await db.transaction(async (m) => {
       const r = rowsOf<RefundRow>(await m.query(`SELECT * FROM refunds WHERE id = $1 FOR UPDATE`, [refundId]))[0];
       if (!r || r.status === "COMPLETED") return;
@@ -273,25 +310,28 @@ export const RefundService = {
       const o = rowsOf<{ id: string; code: string; vendor_id: string; customer_user_id: string; status: string }>(await m.query(`SELECT id, code, vendor_id, customer_user_id, status FROM orders WHERE id = $1 FOR UPDATE`, [r.order_id]))[0];
       await m.query(`UPDATE refunds SET status = 'COMPLETED', completed_at = now(), last_error = NULL WHERE id = $1`, [r.id]);
       // A refund hands back what the payer was charged. If the customer paid the Paystack fee, part of it is that service fee, which was
-      // ChooLink's alone (never the vendor's): it is given back by ChooLink and never becomes money the vendor owes. The rest is the order
-      // itself and is split between commission, recovery and the vendor exactly as before. Without a service fee this is the old maths.
-      const goodsTotal = p.amount_pesewas - p.service_fee_pesewas;
-      const feePart = proportional(p.service_fee_pesewas, r.amount_pesewas, p.amount_pesewas);
-      const goodsPart = r.amount_pesewas - feePart;
-      const commissionPart = proportional(p.commission_pesewas, goodsPart, goodsTotal);
-      const recoveryPart = proportional(p.recovery_pesewas, goodsPart, goodsTotal);
-      const vendorPart = Math.max(0, goodsPart - commissionPart - recoveryPart);
+      // ChooLink's alone (never the vendor's). The rest is the order itself: commission, recovery of an older debt, and the vendor's share.
+      const { feePart, commissionPart, recoveryPart, vendorPart } = splitRefund(p, r.amount_pesewas, r.fee_kept_pesewas);
+      const decision = decideRefundDebt({ feePart, goodsPart: r.amount_pesewas - feePart, commissionPart, recoveryPart, vendorPart }, r.amount_pesewas, deduction);
       const entry = (type: string, amount: number, note?: string) => amount > 0 || type === "REFUND"
         ? m.query(`INSERT INTO ledger_entries (entry_type, vendor_id, order_id, payment_id, refund_id, amount_pesewas, note) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`,
           [type, o.vendor_id, o.id, p.id, r.id, amount, note ?? null]) : Promise.resolve();
       await entry("REFUND", r.amount_pesewas);
       await entry("COMMISSION_REVERSED", commissionPart);
       await entry("SERVICE_FEE_REVERSED", feePart, "Paystack fee paid by the customer, given back with the refund");
-      await entry("VENDOR_RECOVERY_DUE", vendorPart + recoveryPart, "Vendor share of a refund, already settled to the vendor; taken back from future payments");
-      // The vendor is told what will be taken from their next payments; a store owing too much (or for too long) stops taking orders.
-      await VendorDebtService.onRefundCharged(m, { vendorId: o.vendor_id, orderCode: o.code, refundId: r.id, charged: vendorPart + recoveryPart });
+      await entry("VENDOR_RECOVERY_DUE", decision.debtNow, `Refund debt: ${decision.note}`.slice(0, 200));
+      await m.query(`UPDATE refunds SET paystack_deducted_pesewas = $2, paystack_fully_deducted = $3, paystack_status = $4, paystack_checked_at = now(),
+                       debt_status = $5, debt_pesewas = $6, debt_note = $7 WHERE id = $1`,
+        [r.id, deduction?.deductedPesewas ?? null, deduction?.fullyDeducted ?? null, deduction?.status ?? null, decision.status, decision.debtNow, decision.note.slice(0, 300)]);
+      // The vendor is told what will be taken from their next payments (only when something is really owed); a store owing too much stops taking orders.
+      await VendorDebtService.onRefundCharged(m, { vendorId: o.vendor_id, orderCode: o.code, refundId: r.id, charged: decision.debtNow });
+      if (decision.status === "NEEDS_REVIEW") {
+        await notify(m, { type: NotificationType.ADMIN_ALERT, userIds: await refundAdmins(m), title: `Check refund of ${o.code}: Paystack's deduction unknown`,
+          body: `The ${formatGhs(r.amount_pesewas)} refund went back to the payer, but Paystack has not said how much it took back from payouts, so ${formatGhs(vendorPart)} was NOT charged to the vendor yet. It is re-checked automatically; look at the Paystack dashboard if it stays like this.`,
+          url: `/admin/refunds/${r.id}`, dedupeKey: `refund-review:${r.id}`, data: { refundId: r.id, orderId: o.id, needsAttention: true } });
+      }
       if (!p.is_duplicate) {
-        const totals = rowsOf<{ refunded: string }>(await m.query(`SELECT COALESCE(sum(amount_pesewas), 0)::text AS refunded FROM refunds WHERE payment_id = $1 AND status = 'COMPLETED'`, [p.id]))[0];
+        const totals = rowsOf<{ refunded: string }>(await m.query(`SELECT COALESCE(sum(amount_pesewas + fee_kept_pesewas), 0)::text AS refunded FROM refunds WHERE payment_id = $1 AND status = 'COMPLETED'`, [p.id]))[0];
         await m.query(`UPDATE orders SET payment_status = $2 WHERE id = $1`, [o.id, Number(totals.refunded) >= p.amount_pesewas ? "REFUNDED" : "PARTIALLY_REFUNDED"]);
         await m.query(`UPDATE contributions SET status = 'REFUNDED' WHERE payment_id = $1`, [p.id]);
       }

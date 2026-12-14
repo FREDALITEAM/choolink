@@ -36,7 +36,7 @@ export interface VendorRow {
   commission_rate_bps_override: number | null; manual_status: string; accepting_orders: boolean; pickup_enabled: boolean; delivery_enabled: boolean;
   pickup_instructions: string | null; avg_prep_minutes: number; refund_policy_version: number | null; refund_policy_accepted_at: Date | null;
   debt_since: Date | null; debt_hold_at: Date | null; debt_hold_reason: string | null;
-  new_order_sms: boolean; new_order_sms_blocked_at: Date | null; new_order_sms_blocked_reason: string | null; created_at: Date; updated_at: Date;
+  new_order_sms: boolean; new_order_sms_blocked_at: Date | null; new_order_sms_blocked_reason: string | null; is_test_vendor?: boolean; created_at: Date; updated_at: Date;
 }
 
 export interface ZoneRow { id: string; name: string; description: string | null; fee_pesewas: number; min_order_pesewas: number; is_active: boolean; sort_order: number }

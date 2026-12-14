@@ -260,7 +260,12 @@ export function OrderView({ id }: { id: string }) {
             reference={o.code}
             size="sm"
           />
-          <StatusBadge kind="order" status={o.status} />
+          <StatusBadge
+            kind="order"
+            status={o.status}
+            timedOut={o.timedOut === true}
+            statusLabel={o.statusLabel}
+          />
         </div>
         <h1 aria-live="polite" className="text-[22px] leading-7 font-bold text-navy">
           {copy.title}
@@ -475,7 +480,11 @@ export function OrderView({ id }: { id: string }) {
       {paid ? (
         <Card className="p-4 md:p-5">
           <h2 className="mb-3 text-[18px] leading-6 font-bold text-navy">Progress</h2>
-          <OrderTimeline events={o.timeline} />
+          <OrderTimeline
+            events={o.timeline}
+            timedOut={o.timedOut === true}
+            statusLabel={o.statusLabel}
+          />
         </Card>
       ) : null}
 

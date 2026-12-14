@@ -36,7 +36,7 @@ export type VendorDebtBalanceDto = {
   repayDays: number;
   repayInstructions: string | null;
   history: {
-    type: "CHARGED" | "TAKEN_FROM_PAYMENT" | "REPAID";
+    type: "CHARGED" | "TAKEN_FROM_PAYMENT" | "REPAID" | "WAIVED";
     amountGhs: string;
     orderCode: string | null;
     note: string | null;
@@ -152,19 +152,82 @@ export type DispatchResultDto = {
 
 export type AnalyticsPeriod = "today" | "week" | "month" | "last30" | "custom";
 
+export type VendorPayoutStatus =
+  | "PENDING_PAYOUT"
+  | "PAID_OUT"
+  | "PAYOUT_BLOCKED"
+  | "PAYOUT_FAILED";
+
+export type VendorPayoutRefundDeductionDto = {
+  orderCode: string;
+  refundedGhs: string;
+  takenFromPayoutGhs: string;
+  at: string;
+};
+
+export type VendorPayoutSettlementDto = {
+  settlementId: string;
+  status: VendorPayoutStatus;
+  statusLabel: "Pending payout" | "Paid out" | "Payout blocked" | "Payout failed";
+  amountGhs: string;
+  salesGhs: string;
+  deductionsGhs: string;
+  settlementDate: string | null;
+  expectedDate: string | null;
+  paidOutAt: string | null;
+  blockedReason: string | null;
+  refundDeductions: VendorPayoutRefundDeductionDto[];
+  extraPaystackFeeGhs: string;
+  deductionNote: string | null;
+};
+
+export type VendorPayoutsDto = {
+  source: string;
+  updatedAt: string | null;
+  isStale: boolean;
+  note: string;
+  period: { from: string; to: string };
+  totals: {
+    paidOutGhs: string;
+    pendingGhs: string;
+    refundDeductionsGhs: string;
+    extraPaystackFeesGhs: string;
+  };
+  waitingForPayout: {
+    statusLabel: "Waiting for payout";
+    amountGhs: string | null;
+    orders: number;
+  };
+  pending: VendorPayoutSettlementDto[];
+  paidOut: VendorPayoutSettlementDto[];
+  failed: VendorPayoutSettlementDto[];
+};
+
+export type VendorPayoutPlatformTotalsDto = {
+  source: string;
+  updatedAt: string | null;
+  isStale: boolean;
+  paidOutToVendorsGhs: string;
+  pendingPayoutsToVendorsGhs: string;
+  refundDeductionsFromVendorsGhs: string;
+};
+
 // mirrors AnalyticsService.vendor() in analytics.service.ts (GET /vendor/analytics)
 export type VendorAnalyticsDto = {
   period: { from: string; to: string; label: string };
   orders: { total: number; completed: number; pending: number; rejectedOrCancelled: number };
   money: {
     grossSalesGhs: string;
+    standingOrders: number;
     commissionGhs: string;
     refundsGhs: string;
+    refundedOrders: number;
     commissionReturnedOnRefundsGhs: string;
     netEarningsGhs: string;
     settledToYourAccountGhs: string;
     recoveredFromPaymentsGhs: string;
     owedToChooLinkNowGhs: string;
+    payouts: VendorPayoutPlatformTotalsDto;
     notes: string;
   };
   daily: { day: string; orders: number; grossGhs: string }[];

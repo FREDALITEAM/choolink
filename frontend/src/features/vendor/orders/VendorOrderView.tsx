@@ -380,7 +380,12 @@ export function VendorOrderView({ id }: { id: string }) {
               <span className="rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] leading-4 font-bold tracking-[0.12em] text-gold uppercase">
                 Order details
               </span>
-              <StatusBadge kind="order" status={order.status} />
+              <StatusBadge
+                kind="order"
+                status={order.status}
+                timedOut={order.timedOut === true}
+                statusLabel={order.statusLabel}
+              />
             </div>
             <div className="flex flex-col gap-2">
               <h1 id="vendor-order-title" className="sr-only">
@@ -395,7 +400,9 @@ export function VendorOrderView({ id }: { id: string }) {
                 tone="dark"
               />
               <p aria-live="polite" className="text-[16px] leading-6 font-semibold text-white/90">
-                {VENDOR_STATUS_TEXT[order.status]}
+                {order.status === "REJECTED" && order.timedOut === true
+                  ? (order.statusLabel ?? "Time up")
+                  : VENDOR_STATUS_TEXT[order.status]}
                 {order.timestamps.paidAt ? (
                   <span className="font-normal text-white/70">
                     {" "}
@@ -441,8 +448,9 @@ export function VendorOrderView({ id }: { id: string }) {
 
       {order.status === "REJECTED" ? (
         <FormAlert tone="info">
-          Rejected{order.rejectionReason ? `: ${order.rejectionReason}` : ""}. ChooLink returns the
-          payment to the customer&apos;s original account by the promised date.
+          {order.timedOut === true
+            ? "This order was not accepted in time and has been refunded to the customer."
+            : `Rejected${order.rejectionReason ? `: ${order.rejectionReason}` : ""}. ChooLink returns the payment to the customer's original account by the promised date.`}
         </FormAlert>
       ) : null}
       {order.status === "CANCELLED" ? (
@@ -498,7 +506,11 @@ export function VendorOrderView({ id }: { id: string }) {
                 Updates and important events
               </p>
             </div>
-            <OrderTimeline events={order.timeline} />
+            <OrderTimeline
+              events={order.timeline}
+              timedOut={order.timedOut === true}
+              statusLabel={order.statusLabel}
+            />
           </Card>
         </div>
         <div className="flex min-w-0 flex-col gap-5 lg:sticky lg:top-5 lg:gap-6">

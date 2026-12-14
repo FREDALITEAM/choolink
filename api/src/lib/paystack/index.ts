@@ -4,6 +4,8 @@
 export { PaystackClient } from "./client";
 export { initializeTransaction, verifyTransaction, verifyTransactionMatches } from "./transactions";
 export { verifyWebhookSignature, parseAndVerifyWebhook } from "./webhook";
+export { parseSettlement, parseRefundDeduction, listSettlements, listSettlementPayments } from "./settlements";
+export type { SettlementRow, RefundDeduction } from "./settlements";
 export { toSubunit, fromSubunit } from "./currency";
 export { createSubaccount, updateSubaccount, listBanks, createRefund, fetchRefund, listRefundsForTransaction } from "./subaccounts";
 export type {

@@ -59,6 +59,8 @@ export const AuditAction = {
   VENDOR_STAFF_REMOVED: "vendor.staff_remove",
   VENDOR_IMAGE_CHANGED: "vendor.image_change",
   VENDOR_RECOVERY_SETTLED: "vendor.recovery_settled",
+  VENDOR_DEBT_WAIVED: "vendor.debt_waived",
+  VENDOR_TEST_FLAG_CHANGED: "vendor.test_flag_change",
   VENDOR_DEBT_HOLD: "vendor.debt_hold",
   VENDOR_DEBT_HOLD_LIFTED: "vendor.debt_hold_lifted",
   // menu & catalogue

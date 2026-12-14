@@ -31,6 +31,8 @@ import { useAdminGet, useAdminWrite } from "../data";
 import { DEFAULT_PERIOD, PeriodPicker, periodQuery, type PeriodState } from "../PeriodPicker";
 import { ActionDialog, AdminPage, DetailList, FormProblem } from "../ui";
 import { RecordRepayment } from "./RecordRepayment";
+import { PayoutSettlement } from "@/features/vendor/payouts/PayoutsView";
+import type { VendorPayoutsDto } from "@/lib/api/types/vendor";
 
 type Decision = "approve" | "request-changes" | "reject" | "suspend" | "reactivate";
 type DialogKind =
@@ -40,7 +42,8 @@ type DialogKind =
   | "repayment"
   | "order-sms"
   | "payout-approve"
-  | "payout-reject";
+  | "payout-reject"
+  | "test-store";
 
 const DECISIONS: Record<
   Decision,
@@ -143,6 +146,44 @@ function Menu({ vendor }: { vendor: AdminVendorDto }) {
       <Button asChild variant="link" className="w-fit">
         <Link href={`/vendors/${vendor.slug}` as Route}>Open the public storefront</Link>
       </Button>
+    </div>
+  );
+}
+
+function VendorPayouts({ vendorId }: { vendorId: string }) {
+  const [period, setPeriod] = useState<PeriodState>(DEFAULT_PERIOD);
+  const q = periodQuery(period);
+  const data = useAdminGet<VendorPayoutsDto>(
+    `admin/vendors/${vendorId}/payouts`,
+    q ?? undefined,
+    q !== null,
+  );
+  return (
+    <div className="flex flex-col gap-4">
+      <PeriodPicker value={period} onChange={setPeriod} />
+      {data.isPending ? <Skeleton className="h-48 rounded-xl" /> : null}
+      {data.isError ? <ErrorState error={data.error} onRetry={() => void data.refetch()} /> : null}
+      {data.data ? (
+        <>
+          <p className="text-[13px] text-ink-muted">
+            As reported by Paystack. Updated {data.data.updatedAt ? formatDateTime(data.data.updatedAt) : "-"}
+          </p>
+          {data.data.isStale ? (
+            <p className="rounded-lg border border-warning/40 bg-warning-50 px-3 py-2 text-[13px] text-navy">
+              Showing the last known figures (updated {data.data.updatedAt ? formatDateTime(data.data.updatedAt) : "-"})
+            </p>
+          ) : null}
+          <div className="grid grid-cols-2 gap-3">
+            <StatCard label="Paid out" value={formatGhs(data.data.totals.paidOutGhs)} />
+            <StatCard label="Pending payout" value={formatGhs(data.data.totals.pendingGhs)} />
+          </div>
+          <ul className="flex flex-col gap-3">
+            {[...data.data.pending, ...data.data.failed, ...data.data.paidOut].map((item) => (
+              <PayoutSettlement key={item.settlementId} item={item} />
+            ))}
+          </ul>
+        </>
+      ) : null}
     </div>
   );
 }
@@ -280,6 +321,31 @@ export function VendorReview({ id }: { id: string }) {
               }}
             />
           </div>
+        </Card>
+      ) : null}
+      {can(Permission.PAYMENTS_MANAGE) ? (
+        <Card className="flex items-center justify-between gap-4 p-4 md:p-5">
+          <div>
+            <h2 className="text-[18px] leading-6 font-bold text-navy">Test store</h2>
+            <p className="mt-1 text-[14px] text-ink-muted">
+              {v.isTestVendor ? "This store is hidden from payout problem alerts." : "This is a normal store."}
+            </p>
+          </div>
+          <Switch
+            checked={v.isTestVendor}
+            aria-label="Test store"
+            onCheckedChange={(isTest) => {
+              if (isTest) setDialog("test-store");
+              else {
+                void write.mutateAsync({
+                  method: "patch",
+                  path: `admin/vendors/${v.id}/test-vendor`,
+                  body: { isTestVendor: false },
+                  fallback: "Store is no longer marked as a test store.",
+                });
+              }
+            }}
+          />
         </Card>
       ) : null}
       <Card className="flex flex-col gap-2 p-4 md:p-5">
@@ -545,12 +611,17 @@ export function VendorReview({ id }: { id: string }) {
         </div>
       ) : null}
 
-      {can(Permission.ANALYTICS_VIEW) ? (
+      {can(Permission.ANALYTICS_VIEW) || can(Permission.PAYMENTS_VIEW) ? (
         <Tabs
           label="Vendor sections"
           items={[
             { value: "details", label: "Details", content: details },
-            { value: "analytics", label: "Analytics", content: <Analytics vendorId={v.id} /> },
+            ...(can(Permission.ANALYTICS_VIEW)
+              ? [{ value: "analytics", label: "Analytics", content: <Analytics vendorId={v.id} /> }]
+              : []),
+            ...(can(Permission.PAYMENTS_VIEW)
+              ? [{ value: "payouts", label: "Payouts", content: <VendorPayouts vendorId={v.id} /> }]
+              : []),
           ]}
         />
       ) : (
@@ -648,6 +719,22 @@ export function VendorReview({ id }: { id: string }) {
             path: `admin/vendors/${v.id}/order-sms`,
             body: smsBlocked ? { blocked: true, reason } : { blocked: false },
             fallback: smsBlocked ? "Order SMS turned off." : "Order SMS turned on.",
+          })
+        }
+      />
+      <ActionDialog
+        open={dialog === "test-store"}
+        onOpenChange={(open) => setDialog(open ? "test-store" : null)}
+        title="Mark this store as a test store?"
+        description="Test-store payout problems will be hidden from payout alerts."
+        confirmLabel="Mark as test store"
+        destructive
+        onConfirm={() =>
+          write.mutateAsync({
+            method: "patch",
+            path: `admin/vendors/${v.id}/test-vendor`,
+            body: { isTestVendor: true },
+            fallback: "Store marked as a test store.",
           })
         }
       />

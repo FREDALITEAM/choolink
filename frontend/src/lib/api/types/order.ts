@@ -166,6 +166,9 @@ export type OrderSummaryDto = {
     completedAt: string | null;
     cancelledAt: string | null;
   };
+  rejectionKind?: "TIMEOUT" | "VENDOR" | null;
+  timedOut?: boolean;
+  statusLabel?: "Time up" | null;
   rejectionReason: string | null;
   cancellationReason: string | null;
   cancelledBy: string | null;

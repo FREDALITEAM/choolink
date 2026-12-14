@@ -78,7 +78,7 @@ function Current({ vendor }: { vendor: PrivateVendorDto }) {
       ) : null}
       {p.status === "ACTIVE" ? (
         <FormAlert tone="success">
-          Active. Your share of each paid order is settled here, normally the next working day.
+          Active. Payouts are sent here, normally the next working day.
         </FormAlert>
       ) : null}
     </Card>
@@ -238,8 +238,8 @@ export function PayoutSettings() {
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-5">
       <VendorPageHeader
-        title="Payout"
-        description="Manage where your share of paid orders is settled. Your account details stay private."
+        title="Payout account"
+        description="Manage where payouts are sent. Your account details stay private."
       />
       {query.isPending ? (
         <Skeleton className="h-48 rounded-xl" />

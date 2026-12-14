@@ -14,7 +14,11 @@ import { Popover } from "@/components/ui/Popover";
 import { BFF_BASE, buildQuery } from "@/lib/api/client";
 import type { AnalyticsPeriod, VendorAnalyticsDto } from "@/lib/api/types/vendor";
 import { formatDate } from "@/lib/format/dates";
-import { formatGhs } from "@/lib/format/money";
+import { formatGhs, ghsToPesewas } from "@/lib/format/money";
+
+function displayGhs(value: string | null | undefined) {
+  return value == null || value.trim() === "" ? "-" : formatGhs(value);
+}
 import { cn } from "@/lib/utils";
 import { useVendor } from "../VendorContext";
 import { useVendorAnalytics, type AnalyticsRange } from "../hooks";
@@ -30,39 +34,26 @@ const PERIODS: { value: AnalyticsPeriod; label: string }[] = [
 type Money = VendorAnalyticsDto["money"];
 
 /** Wording follows the definitions at the top of the backend's analytics.service.ts. */
-const KPIS: { key: keyof Omit<Money, "notes">; label: string; definition: string }[] = [
+const KPIS: { key: keyof Omit<Money, "notes" | "payouts">; label: string; definition: string }[] = [
   {
     key: "grossSalesGhs",
-    label: "Gross sales",
-    definition: "Order totals (food and delivery) of orders paid in this period.",
+    label: "Sales",
+    definition: "Orders that stand in this period. Rejected, timed-out, cancelled and refunded orders are not included.",
   },
   {
     key: "commissionGhs",
     label: "ChooLink commission",
-    definition: "ChooLink's commission on those orders.",
-  },
-  {
-    key: "refundsGhs",
-    label: "Refunds",
-    definition: "Money returned to customers in this period (completed refunds).",
+    definition: "ChooLink's commission on sales that stand.",
   },
   {
     key: "netEarningsGhs",
-    label: "Net earnings",
-    definition:
-      "Gross sales − commission − refunds + commission given back on refunds. What you keep.",
+    label: "Your earnings",
+    definition: "Sales minus ChooLink commission.",
   },
   {
-    key: "settledToYourAccountGhs",
-    label: "Settled to your account",
-    definition:
-      "What Paystack paid to your payout account for payments in this period, after any recovery.",
-  },
-  {
-    key: "owedToChooLinkNowGhs",
-    label: "Owed to ChooLink now",
-    definition:
-      "Refunds of orders already settled to you, still to be taken from your next payments.",
+    key: "refundsGhs",
+    label: "Refunded / not completed",
+    definition: "The food amount of orders that did not stand. Customer fees are not included.",
   },
 ];
 
@@ -191,7 +182,13 @@ export function AnalyticsView() {
               <div key={kpi.key} className="relative">
                 <StatCard
                   label={kpi.label}
-                  value={data ? formatGhs(data.money[kpi.key]) : undefined}
+                  value={
+                    data
+                      ? kpi.key === "refundsGhs"
+                        ? `${data.money.refundedOrders} order${data.money.refundedOrders === 1 ? "" : "s"}, ${displayGhs(data.money.refundsGhs)}`
+                        : displayGhs(data.money[kpi.key] as string)
+                      : undefined
+                  }
                   loading={!data}
                   className={cn(
                     "h-full pr-10",
@@ -207,6 +204,16 @@ export function AnalyticsView() {
               </div>
             ))}
           </div>
+          {data && (ghsToPesewas(data.money.owedToChooLinkNowGhs) ?? 0) > 0 ? (
+            <Card className="border-warning/20 bg-warning-50 p-4 md:p-5">
+              <p className="text-[13px] font-bold tracking-wide text-ink-muted uppercase">
+                You owe ChooLink
+              </p>
+              <p className="mt-1 text-[24px] font-extrabold text-navy tabular-nums">
+                {displayGhs(data.money.owedToChooLinkNowGhs)}
+              </p>
+            </Card>
+          ) : null}
           {data && data.money.recoveredFromPaymentsGhs !== "0.00" ? (
             <p className="text-[15px] text-ink-muted">
               {formatGhs(data.money.recoveredFromPaymentsGhs)} was taken from your payments in this

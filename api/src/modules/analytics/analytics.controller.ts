@@ -7,6 +7,8 @@ import { writeAuditLog } from "@/lib/audit/writeAuditLog";
 import { AuditAction, AuditCategory } from "@/lib/audit/auditActions";
 import type { AuthedContext, VendorContext } from "@/middleware/routes";
 import { AnalyticsService, rangeFrom } from "./analytics.service";
+import { PayoutsService } from "@/modules/payment/payouts.service";
+import { PaystackSyncService } from "@/modules/payment/paystackSync.service";
 
 const range = (q: URLSearchParams) => rangeFrom(qs(q, "period", 10), qsDateTime(q, "from"), qsDateTime(q, "to"));
 const stamp = (d: Date) => d.toISOString().slice(0, 10);
@@ -20,6 +22,12 @@ export const AnalyticsController = {
     await writeAuditLog({ actorUserId: ctx.actor.userId, vendorId: ctx.actor.vendor.vendorId, category: AuditCategory.PLATFORM, action: AuditAction.REPORT_EXPORTED, summary: `Vendor orders ${stamp(r.from)}..${stamp(r.to)}`, meta: ctx.meta });
     return csvResponse(`choolink-orders-${ctx.actor.vendor.slug}-${stamp(r.from)}.csv`, csv);
   },
+  /** The store's real payout statuses, as reported by Paystack (?period=…, same as analytics). */
+  async vendorPayouts(ctx: VendorContext) { const r = range(ctx.query); return respond.ok(await PayoutsService.forVendor(ctx.actor.vendor.vendorId, r.from, r.to)); },
+  async adminVendorPayouts(ctx: AuthedContext) { const r = range(ctx.query); return respond.ok(await PayoutsService.forVendor(ctx.id(), r.from, r.to)); },
+  async adminPayouts(_ctx: AuthedContext) { return respond.ok(await PayoutsService.adminOverview()); },
+  /** Refresh the copy of Paystack's payouts now (normally done every 15 minutes by the cron job). */
+  async adminPayoutsSync(_ctx: AuthedContext) { return respond.ok(await PaystackSyncService.run({ force: true }), "Paystack payouts refreshed"); },
   async platform(ctx: AuthedContext) { return respond.ok(await AnalyticsService.platform(range(ctx.query))); },
   /** Vendors who owe after refunds, held stores first (?onHold=true, ?overdue=true, ?vendorId=). */
   async vendorBalances(ctx: AuthedContext) {

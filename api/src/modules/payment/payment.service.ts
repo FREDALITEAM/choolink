@@ -73,7 +73,7 @@ export async function loadPaymentByReference(m: EntityManager | Awaited<ReturnTy
 export async function outstandingRecovery(m: EntityManager, vendorId: string): Promise<number> {
   const r = rowsOf<{ due: string }>(await m.query(
     `SELECT (COALESCE((SELECT sum(CASE WHEN entry_type = 'VENDOR_RECOVERY_DUE' THEN amount_pesewas ELSE -amount_pesewas END)
-                         FROM ledger_entries WHERE vendor_id = $1 AND entry_type IN ('VENDOR_RECOVERY_DUE','RECOVERY_DEDUCTED','VENDOR_RECOVERY_SETTLED')), 0)
+                         FROM ledger_entries WHERE vendor_id = $1 AND entry_type IN ('VENDOR_RECOVERY_DUE','RECOVERY_DEDUCTED','VENDOR_RECOVERY_SETTLED','VENDOR_RECOVERY_WAIVED')), 0)
            - COALESCE((SELECT sum(recovery_pesewas) FROM payments p JOIN orders o ON o.id = p.order_id
                         WHERE o.vendor_id = $1 AND p.status = 'PENDING' AND p.created_at > now() - interval '48 hours'), 0))::text AS due`, [vendorId]))[0];
   return Math.max(0, Number(r?.due ?? 0));

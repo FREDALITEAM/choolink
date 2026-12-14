@@ -33,14 +33,20 @@ const GROUPS: { prefix: string; title: string; extraPrefixes?: string[] }[] = [
 
 /** Settings that change what people pay, so saving them asks for confirmation. */
 const confirmsChange = (s: SettingDto) =>
-  s.type === "percent" || s.type === "ghs" || s.key === "payments.paystack_fee_payer";
+  s.type === "percent" ||
+  s.type === "ghs" ||
+  s.key === "payments.paystack_fee_payer" ||
+  s.key === "refunds.customer_fee_policy";
 
 const label = (key: string) => {
   const name = (key.split(".")[1] ?? key).replace(/_(percent|ghs)$/, "");
   return name.charAt(0).toUpperCase() + name.slice(1).replace(/_/g, " ");
 };
 
-const settingLabel = (setting: SettingDto) => setting.label ?? label(setting.key);
+const settingLabel = (setting: SettingDto) =>
+  setting.key === "refunds.customer_fee_policy"
+    ? "Refund of the customer's Paystack fee"
+    : (setting.label ?? label(setting.key));
 
 /** How a value reads in a sentence: "7.5%", "GH₵1.50", or as typed. */
 function shown(setting: SettingDto, value: string): string {
@@ -273,9 +279,11 @@ function SettingRow({
 function SettingGroup({
   group,
   items,
+  refundFeeSetting,
 }: {
   group: (typeof GROUPS)[number];
   items: SettingDto[];
+  refundFeeSetting?: SettingDto;
 }) {
   const payerSetting = items.find((setting) => setting.key === "payments.paystack_fee_payer");
   const feeSetting = items.find((setting) => setting.key === "payments.customer_fee_percent");
@@ -284,20 +292,29 @@ function SettingGroup({
     <Card className="flex flex-col px-4 md:px-5">
       <h2 className="pt-4 text-[18px] leading-6 font-bold text-navy">{group.title}</h2>
       <ul className="flex flex-col divide-y divide-line">
-        {items.map((setting) =>
-          setting.key === "payments.paystack_fee_payer" && feeSetting ? (
-            <PaystackFeeSettings
-              key={`${setting.key}:${String(setting.value)}:${String(feeSetting.value)}`}
-              payerSetting={setting}
-              feeSetting={feeSetting}
-            />
-          ) : setting.key === "payments.customer_fee_percent" && payerSetting ? null : (
+        {items.map((setting) => {
+          if (setting.key === "payments.paystack_fee_payer" && feeSetting) {
+            return (
+              <div key={`${setting.key}:${String(setting.value)}:${String(feeSetting.value)}`}>
+                <PaystackFeeSettings payerSetting={setting} feeSetting={feeSetting} />
+                {group.prefix === "commission." && refundFeeSetting ? (
+                  <SettingRow
+                    key={`${refundFeeSetting.key}:${String(refundFeeSetting.value)}`}
+                    setting={refundFeeSetting}
+                  />
+                ) : null}
+              </div>
+            );
+          }
+          if (setting.key === "payments.customer_fee_percent" && payerSetting) return null;
+          if (setting.key === "refunds.customer_fee_policy" && group.prefix !== "commission.") return null;
+          return (
             <SettingRow
               key={`${setting.key}:${String(setting.value)}`}
               setting={setting}
             />
-          ),
-        )}
+          );
+        })}
       </ul>
     </Card>
   );
@@ -413,15 +430,27 @@ export function SettingsView() {
           retrying={query.isFetching}
         />
       ) : (
-        GROUPS.map((g) => {
-          const items = query.data.filter(
-            (s) =>
-              s.key.startsWith(g.prefix) ||
-              g.extraPrefixes?.some((prefix) => s.key.startsWith(prefix)),
+        (() => {
+          const refundFeeSetting = query.data.find(
+            (setting) => setting.key === "refunds.customer_fee_policy",
           );
-          if (!items.length) return null;
-          return <SettingGroup key={g.prefix} group={g} items={items} />;
-        })
+          return GROUPS.map((g) => {
+            const items = query.data.filter(
+              (s) =>
+                s.key.startsWith(g.prefix) ||
+                g.extraPrefixes?.some((prefix) => s.key.startsWith(prefix)),
+            );
+            if (!items.length) return null;
+            return (
+              <SettingGroup
+                key={g.prefix}
+                group={g}
+                items={items}
+                refundFeeSetting={refundFeeSetting}
+              />
+            );
+          });
+        })()
       )}
       <section aria-labelledby="health" className="flex flex-col gap-3">
         <h2 id="health" className="text-[18px] leading-6 font-bold text-navy">

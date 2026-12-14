@@ -52,7 +52,8 @@ const MAIN: Item[] = [
 ];
 const MORE: Item[] = [
   { href: "/vendor/analytics" as Route, label: "Analytics", icon: BarChart3 },
-  { href: "/vendor/settings/payout" as Route, label: "Payout", icon: Landmark, ownerOnly: true },
+  { href: "/vendor/payouts" as Route, label: "Payouts", icon: Landmark, ownerOnly: true },
+  { href: "/vendor/settings/payout" as Route, label: "Payout account", icon: Landmark, ownerOnly: true },
   { href: "/vendor/balance" as Route, label: "What you owe", icon: HandCoins, ownerOnly: true },
   { href: "/vendor/settings/staff" as Route, label: "Staff", icon: Users, ownerOnly: true },
   {

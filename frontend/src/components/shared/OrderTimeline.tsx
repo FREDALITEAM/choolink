@@ -3,7 +3,12 @@ import type { OrderEventDto } from "@/lib/api/types/marketplace";
 import { formatDateTime } from "@/lib/format/dates";
 import { cn } from "@/lib/utils";
 
-type Props = { events: readonly OrderEventDto[]; className?: string };
+type Props = {
+  events: readonly OrderEventDto[];
+  timedOut?: boolean;
+  statusLabel?: string | null;
+  className?: string;
+};
 
 // Order events are the order statuses plus the ones below (see addEvent() in order.shared.ts).
 const LABELS: Record<string, string> = {
@@ -29,14 +34,15 @@ const LABELS: Record<string, string> = {
 
 const BAD_ENDINGS = new Set(["REJECTED", "CANCELLED", "EXPIRED"]);
 
-function label(event: string) {
+function label(event: string, timedOut: boolean, statusLabel?: string | null) {
+  if (event === "REJECTED" && timedOut) return statusLabel ?? "Time up";
   if (LABELS[event]) return LABELS[event];
   const text = event.toLowerCase().replace(/_/g, " ");
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 /** Vertical steps from the order's `timeline`. Done steps are success dots; the latest one gets the gold dot. */
-export function OrderTimeline({ events, className }: Props) {
+export function OrderTimeline({ events, timedOut = false, statusLabel, className }: Props) {
   const lastIndex = events.length - 1;
   const finished =
     events.length > 0 &&
@@ -46,7 +52,8 @@ export function OrderTimeline({ events, className }: Props) {
     <ol aria-label="Order progress" className={cn("flex flex-col", className)}>
       {events.map((event, index) => {
         const current = index === lastIndex && !finished;
-        const bad = BAD_ENDINGS.has(event.event);
+        const timedOutEvent = timedOut && event.event === "REJECTED";
+        const bad = BAD_ENDINGS.has(event.event) && !timedOutEvent;
         return (
           <li
             key={`${event.event}-${event.at}-${index}`}
@@ -61,8 +68,9 @@ export function OrderTimeline({ events, className }: Props) {
               className={cn(
                 "z-10 mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full",
                 current && "bg-gold ring-4 ring-gold-100",
-                !current && !bad && "bg-success text-white",
+                !current && !bad && !timedOutEvent && "bg-success text-white",
                 !current && bad && "bg-danger text-white",
+                !current && timedOutEvent && "bg-warning text-navy",
               )}
             >
               {current ? (
@@ -78,7 +86,7 @@ export function OrderTimeline({ events, className }: Props) {
                   current ? "font-bold text-navy" : "font-semibold text-ink",
                 )}
               >
-                {label(event.event)}
+                {label(event.event, timedOut, statusLabel)}
               </p>
               <p className="text-[13px] leading-[18px] font-medium text-ink-muted">
                 <time dateTime={event.at}>{formatDateTime(event.at)}</time>

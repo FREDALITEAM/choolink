@@ -16,7 +16,7 @@ interface DebtRow { id: string; name: string; debt_since: Date | null; debt_hold
 
 /** Ledger balance of what a vendor owes after refunds: refunds charged, minus taken back from payments, minus repaid by hand. */
 const OWED_SQL = `SELECT COALESCE(sum(CASE WHEN entry_type = 'VENDOR_RECOVERY_DUE' THEN amount_pesewas ELSE -amount_pesewas END), 0)::text AS owed
-                    FROM ledger_entries WHERE vendor_id = $1 AND entry_type IN ('VENDOR_RECOVERY_DUE','RECOVERY_DEDUCTED','VENDOR_RECOVERY_SETTLED')`;
+                    FROM ledger_entries WHERE vendor_id = $1 AND entry_type IN ('VENDOR_RECOVERY_DUE','RECOVERY_DEDUCTED','VENDOR_RECOVERY_SETTLED','VENDOR_RECOVERY_WAIVED')`;
 const REMIND_EVERY_DAYS = 3;
 const DAY = 86_400_000;
 
@@ -98,7 +98,7 @@ export const VendorDebtService = {
     const s = await settings(m);
     const by = st.repayBy ? formatDay(st.repayBy) : null;
     await notify(m, { type: NotificationType.VENDOR_DEBT_UPDATE, userIds: ownerRows.map((o) => o.user_id), title: `${formatGhs(input.charged)} will be taken from your next payments`,
-      body: `Order ${input.orderCode} was refunded to the payer. Your share of it (${formatGhs(input.charged)}) had already been paid to you, so it will be taken from your next ChooLink payments. You now owe ${formatGhs(st.owed)}${by ? `; if new orders have not cleared it by ${by}, please pay it back yourself.${howToPay(s.instructions)}` : "."}`,
+      body: `Order ${input.orderCode} was refunded to the payer. ${formatGhs(input.charged)} of it could not be taken back by Paystack from your payouts, so it will be taken from your next ChooLink payments. You now owe ${formatGhs(st.owed)}${by ? `; if new orders have not cleared it by ${by}, please pay it back yourself.${howToPay(s.instructions)}` : "."}`,
       url: "/vendor/balance", dedupeKey: `debt-charged:${input.refundId}` });
   },
 
@@ -115,14 +115,14 @@ export const VendorDebtService = {
     const s = await settings();
     const history = rowsOf<{ entry_type: string; amount_pesewas: number; note: string | null; created_at: Date; order_code: string | null }>(await db.query(
       `SELECT l.entry_type, l.amount_pesewas, l.note, l.created_at, o.code AS order_code FROM ledger_entries l LEFT JOIN orders o ON o.id = l.order_id
-        WHERE l.vendor_id = $1 AND l.entry_type IN ('VENDOR_RECOVERY_DUE','RECOVERY_DEDUCTED','VENDOR_RECOVERY_SETTLED') ORDER BY l.created_at DESC LIMIT 50`, [vendorId]));
+        WHERE l.vendor_id = $1 AND l.entry_type IN ('VENDOR_RECOVERY_DUE','RECOVERY_DEDUCTED','VENDOR_RECOVERY_SETTLED','VENDOR_RECOVERY_WAIVED') ORDER BY l.created_at DESC LIMIT 50`, [vendorId]));
     const due = repayBy(v?.debt_since ?? null, s.days);
     return {
       owedGhs: pesewasToGhs(amount), owedSince: v?.debt_since ?? null, repayBy: amount > 0 ? due : null, overdue: amount > 0 && !!due && due <= new Date(),
       onHold: !!v?.debt_hold_at, holdReason: v?.debt_hold_reason ?? null, heldSince: v?.debt_hold_at ?? null,
       limitGhs: s.limit > 0 ? pesewasToGhs(s.limit) : null, repayDays: s.days, repayInstructions: s.instructions,
       history: history.map((h) => ({
-        type: h.entry_type === "VENDOR_RECOVERY_DUE" ? "CHARGED" : h.entry_type === "RECOVERY_DEDUCTED" ? "TAKEN_FROM_PAYMENT" : "REPAID",
+        type: h.entry_type === "VENDOR_RECOVERY_DUE" ? "CHARGED" : h.entry_type === "RECOVERY_DEDUCTED" ? "TAKEN_FROM_PAYMENT" : h.entry_type === "VENDOR_RECOVERY_WAIVED" ? "WAIVED" : "REPAID",
         amountGhs: pesewasToGhs(h.amount_pesewas), orderCode: h.order_code, note: h.note, at: h.created_at,
       })),
     };
@@ -137,7 +137,7 @@ export const VendorDebtService = {
       `WITH bal AS (
          SELECT vendor_id, sum(CASE WHEN entry_type = 'VENDOR_RECOVERY_DUE' THEN amount_pesewas ELSE -amount_pesewas END) AS owed,
                 max(created_at) FILTER (WHERE entry_type <> 'VENDOR_RECOVERY_DUE') AS last_reduced_at
-           FROM ledger_entries WHERE entry_type IN ('VENDOR_RECOVERY_DUE','RECOVERY_DEDUCTED','VENDOR_RECOVERY_SETTLED') GROUP BY vendor_id)
+           FROM ledger_entries WHERE entry_type IN ('VENDOR_RECOVERY_DUE','RECOVERY_DEDUCTED','VENDOR_RECOVERY_SETTLED','VENDOR_RECOVERY_WAIVED') GROUP BY vendor_id)
        SELECT v.id, v.name, v.status, v.phone, bal.owed::text AS owed, v.debt_since, v.debt_hold_at, v.debt_hold_reason, v.debt_reminded_at, bal.last_reduced_at,
               (SELECT NULLIF(trim(COALESCE(u.first_name, '') || ' ' || COALESCE(u.last_name, '')), '') FROM vendor_members vm JOIN users u ON u.id = vm.user_id WHERE vm.vendor_id = v.id AND vm.role = 'OWNER' LIMIT 1) AS owner_name,
               (SELECT u.phone FROM vendor_members vm JOIN users u ON u.id = vm.user_id WHERE vm.vendor_id = v.id AND vm.role = 'OWNER' LIMIT 1) AS owner_phone

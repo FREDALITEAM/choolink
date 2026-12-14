@@ -74,6 +74,7 @@ Vendor endpoints accept `X-Vendor-Id` when the user belongs to several vendors. 
 | DELETE | `/vendor/staff/invites/{id}` | vendor member (owner) | Cancel an invitation |
 | DELETE | `/vendor/staff/{id}` | vendor member (owner) | Remove a staff member |
 | GET | `/vendor/analytics` | vendor member | Sales analytics (?period=today|week|month|last30, or custom with from/to) |
+| GET | `/vendor/payouts` | vendor member (owner) | Real payout statuses from Paystack: waiting / pending (expected date) / paid out / refund deductions / blocked, with updatedAt (?period=…) |
 | GET | `/vendor/analytics/orders.csv` | vendor member (owner) | Orders export (CSV) |
 | GET | `/vendor/meals` | vendor member | Menu |
 | POST | `/vendor/meals` | vendor member | Add a meal with extras |
@@ -132,6 +133,9 @@ Vendor endpoints accept `X-Vendor-Id` when the user belongs to several vendors. 
 | POST | `/push/test` | signed in | Send a test push to my devices |
 | GET | `/admin/push/health` | administrator: SETTINGS_MANAGE | Push delivery health |
 | GET | `/admin/analytics` | administrator: ANALYTICS_VIEW | Platform analytics |
+| GET | `/admin/payouts` | administrator: PAYMENTS_MANAGE | Payouts needing attention (blocked / failed / pending) and refunds awaiting Paystack's deduction figures |
+| POST | `/admin/payouts/sync` | administrator: PAYMENTS_MANAGE | Refresh the copy of Paystack's payouts now |
+| GET | `/admin/vendors/{id}/payouts` | administrator: PAYMENTS_MANAGE | One vendor's payout statuses (?period=…) |
 | GET | `/admin/analytics/vendors/{id}` | administrator: ANALYTICS_VIEW | One vendor's analytics |
 | GET | `/admin/reports/orders.csv` | administrator: REPORTS_EXPORT | All orders (CSV) |
 | GET | `/admin/reports/commission.csv` | administrator: REPORTS_EXPORT | Commission by vendor (CSV) |
@@ -156,6 +160,8 @@ Vendor endpoints accept `X-Vendor-Id` when the user belongs to several vendors. 
 | POST | `/admin/vendors/{id}/reactivate` | administrator: VENDORS_MANAGE | Lift a suspension |
 | POST | `/admin/vendors/{id}/payout/retry` | administrator: VENDORS_MANAGE | Retry the Paystack subaccount setup |
 | PUT | `/admin/vendors/{id}/commission` | administrator: VENDORS_MANAGE, SETTINGS_MANAGE | Vendor-specific commission (null = platform rate) |
+| POST | `/admin/vendors/{id}/waive-debt` | administrator: PAYMENTS_MANAGE | Forgive money a vendor owes after a refund ({ amountGhs?, reason }); omit amountGhs to forgive all of it. Not a repayment: no thank-you is sent |
+| PATCH | `/admin/vendors/{id}/test-vendor` | administrator: VENDORS_MANAGE | Mark a store as a test store ({ isTestVendor }): its payout problems are not alerted |
 | POST | `/admin/vendors/{id}/recovery-payments` | administrator: PAYMENTS_MANAGE | Record money a vendor paid back ({ amountGhs, note }); reopens a paused store once cleared |
 | GET | `/admin/categories` | administrator: CATALOG_MANAGE | Categories |
 | POST | `/admin/categories` | administrator: CATALOG_MANAGE | Add a category |

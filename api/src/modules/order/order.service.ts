@@ -401,7 +401,7 @@ export const OrderService = {
 
   reject(actor: VendorActor, orderId: string, reason: string, meta: RequestMeta) {
     return this.vendorAction(actor, orderId, async (m, o) => {
-      await transition(m, o, "REJECTED", "VENDOR", actor.userId, reason, { rejection_reason: reason });
+      await transition(m, o, "REJECTED", "VENDOR", actor.userId, reason, { rejection_reason: reason, rejection_kind: "VENDOR" });
       const refund = await refundIfPaid(m, o, `Rejected by ${o.vendor_name}: ${reason}`, "VENDOR", actor.userId);
       await writeAuditLog({ actorUserId: actor.userId, vendorId: o.vendor_id, category: AuditCategory.ORDER, action: AuditAction.ORDER_REJECTED, entityType: "orders", entityId: o.id, summary: reason, meta }, m);
       await tellCustomer(m, o, NotificationType.ORDER_REJECTED, "Order rejected", `${o.vendor_name} rejected order ${o.code} (${reason}).${refundLine(refund, o)}`,
@@ -680,7 +680,7 @@ export const OrderService = {
       await db.transaction(async (m) => {
         const o = await loadOrder(m, id, true);
         if (o.status !== "AWAITING_ACCEPTANCE" || !o.accept_by || new Date(o.accept_by) >= new Date()) return;
-        await transition(m, o, "REJECTED", "SYSTEM", null, "The vendor did not respond in time", { rejection_reason: "The vendor did not respond in time" });
+        await transition(m, o, "REJECTED", "SYSTEM", null, "The vendor did not respond in time", { rejection_reason: "The vendor did not respond in time", rejection_kind: "TIMEOUT" });
         const refund = await refundIfPaid(m, o, "The vendor did not accept the order in time", "SYSTEM", null);
         refundId = refund?.id ?? null;
         await tellCustomer(m, o, NotificationType.ORDER_REJECTED, "Order not accepted in time", `${o.vendor_name} did not respond to order ${o.code} in time.${refundLine(refund, o)}`,

@@ -74,6 +74,12 @@ export function statusCopy(order: OrderDto): { title: string; body: string } {
     case "COMPLETED":
       return { title: "Completed. Enjoy your chop!", body: "Thanks for ordering with ChooLink." };
     case "REJECTED":
+      if (order.timedOut === true) {
+        return {
+          title: "Time up",
+          body: "The vendor did not accept your order in time. Your money is being refunded.",
+        };
+      }
       return {
         title: "The vendor couldn't take this order",
         body: order.rejectionReason

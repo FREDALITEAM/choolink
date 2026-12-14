@@ -112,7 +112,12 @@ export function BoardCard({ order }: { order: VendorOrderDto }) {
           reference={order.code}
           size="md"
         />
-        <StatusBadge kind="order" status={order.status} />
+        <StatusBadge
+          kind="order"
+          status={order.status}
+          timedOut={order.timedOut === true}
+          statusLabel={order.statusLabel}
+        />
       </div>
       <Link
         href={orderHref(order.id)}
@@ -127,7 +132,9 @@ export function BoardCard({ order }: { order: VendorOrderDto }) {
               <span className="text-[12px] text-ink-muted">Number given when you accept</span>
             ) : null}
             <span className="text-[13px] leading-[18px] text-ink-muted">
-              {VENDOR_STATUS_TEXT[order.status]}
+              {order.status === "REJECTED" && order.timedOut === true
+                ? (order.statusLabel ?? "Time up")
+                : VENDOR_STATUS_TEXT[order.status]}
               {paid && now !== null ? ` · paid ${formatRelative(paid, new Date(now))}` : ""}
             </span>
           </div>
@@ -349,7 +356,14 @@ function History({ q, date }: { q: string; date: string }) {
     {
       key: "status",
       header: "Status",
-      cell: (o) => <StatusBadge kind="order" status={o.status} />,
+      cell: (o) => (
+        <StatusBadge
+          kind="order"
+          status={o.status}
+          timedOut={o.timedOut === true}
+          statusLabel={o.statusLabel}
+        />
+      ),
     },
     { key: "total", header: "Total", cell: (o) => formatGhs(o.totalGhs), align: "right" },
     {

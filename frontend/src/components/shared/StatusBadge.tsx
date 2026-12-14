@@ -1,13 +1,24 @@
+import { Clock3 } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { statusInfo, type StatusKind } from "@/lib/format/status";
 
-type Props = { kind: StatusKind; status: string; className?: string };
+type Props = {
+  kind: StatusKind;
+  status: string;
+  timedOut?: boolean;
+  statusLabel?: string | null;
+  className?: string;
+};
 
 /** One mapping from every backend status to a label and tone: `lib/format/status.ts`. */
-export function StatusBadge({ kind, status, className }: Props) {
-  const { label, tone } = statusInfo(kind, status);
+export function StatusBadge({ kind, status, timedOut, statusLabel, className }: Props) {
+  const timedOutOrder = kind === "order" && status === "REJECTED" && timedOut === true;
+  const { label, tone } = timedOutOrder
+    ? { label: statusLabel ?? "Time up", tone: "warning" as const }
+    : statusInfo(kind, status);
   return (
     <Badge tone={tone} className={className}>
+      {timedOutOrder ? <Clock3 size={12} strokeWidth={2} aria-hidden /> : null}
       {label}
     </Badge>
   );

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import type { Route } from "next";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { Home, LogOut, MailOpen, Package, ShieldCheck, Store, User } from "lucide-react";
 import { Avatar } from "@/components/ui/Avatar";
 import { Button } from "@/components/ui/Button";
@@ -16,7 +16,6 @@ const icon = { size: 18, strokeWidth: 1.75, "aria-hidden": true } as const;
 
 /** The signed-in person's menu, or Sign in / Create account for a visitor. */
 export function AccountMenu() {
-  const router = useRouter();
   const pathname = usePathname();
   const me = useMe();
   const logout = useLogout();
@@ -84,7 +83,7 @@ export function AccountMenu() {
     {
       label: "Sign out",
       icon: <LogOut {...icon} />,
-      onSelect: () => logout.mutate(undefined, { onSuccess: () => router.replace("/") }),
+      onSelect: () => logout.mutate(undefined),
     },
   );
 

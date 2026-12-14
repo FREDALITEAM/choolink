@@ -195,20 +195,29 @@ function Analytics({ data }: { data: PlatformAnalyticsDto }) {
           {formatDate(new Date(new Date(data.period.to).getTime() - 1))}
         </h2>
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-          <StatCard label="Customer payments" value={formatGhs(m.customerPaymentsGhs)} />
           <StatCard label="Gross transaction value" value={formatGhs(m.grossTransactionValueGhs)} />
-          <StatCard label="Commission" value={formatGhs(m.commissionGhs)} />
           <StatCard
-            label="Platform revenue"
-            value={formatGhs(m.platformRevenueGhs)}
-            caption={`Paystack fees ${formatGhs(m.paystackFeesGhs)}`}
+            label="Not completed (food)"
+            value={formatGhs(m.notStandingGhs)}
+            caption={`${m.notStandingOrders} order${m.notStandingOrders === 1 ? "" : "s"}`}
           />
+          <StatCard label="Returned to payers (incl. customer fees)" value={formatGhs(m.refundsGhs)} />
+          <StatCard label="Vendor share allocated (not a payout)" value={formatGhs(m.vendorShareAllocatedGhs)} />
           <StatCard
-            label="Refunds"
-            value={formatGhs(m.refundsGhs)}
-            caption={`Owed by vendors ${formatGhs(m.owedByVendorsGhs)}`}
+            label="Paid out to vendors (Paystack)"
+            value={formatGhs(m.settledToVendorsGhs)}
           />
+          <StatCard label="Pending payouts" value={formatGhs(m.payouts.pendingPayoutsToVendorsGhs)} />
+          <StatCard label="Refund deductions" value={formatGhs(m.payouts.refundDeductionsFromVendorsGhs)} />
         </div>
+        <p className="text-[13px] leading-[18px] text-ink-muted">
+          Updated {m.payouts.updatedAt ? formatDateTime(m.payouts.updatedAt) : "-"}
+        </p>
+        {m.payouts.isStale ? (
+          <p className="text-[13px] font-semibold text-warning">
+            Showing the last known figures (updated {m.payouts.updatedAt ? formatDateTime(m.payouts.updatedAt) : "-"})
+          </p>
+        ) : null}
         <p className="text-[13px] leading-[18px] text-ink-muted">{m.notes}</p>
       </section>
       <div className="grid gap-5 lg:grid-cols-2">

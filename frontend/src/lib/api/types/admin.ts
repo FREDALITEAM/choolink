@@ -1,6 +1,11 @@
 import type { CommunityRequestDto } from "./community";
 import type { RefundDto } from "./order";
-import type { PayoutStatus, PrivateVendorDto, VendorOrderDto } from "./vendor";
+import type {
+  PayoutStatus,
+  PrivateVendorDto,
+  VendorOrderDto,
+  VendorPayoutPlatformTotalsDto,
+} from "./vendor";
 import type { VendorStatus } from "./auth";
 
 // mirrors userDto() in admin.service.ts
@@ -56,6 +61,7 @@ export type AdminVendorListItem = {
   commissionRatePercent: number | null;
   createdAt: string;
   verifiedAt: string | null;
+  isTestVendor: boolean;
 };
 
 // mirrors AdminVendorService.get()
@@ -64,6 +70,7 @@ export type AdminVendorDto = Omit<PrivateVendorDto, "refundPolicy"> & {
   subaccountCode: string | null;
   refundPolicyAcceptedVersion: number | null;
   refundPolicyAcceptedAt: string | null;
+  isTestVendor: boolean;
   members: {
     role: "OWNER" | "STAFF";
     userId: string;
@@ -193,6 +200,37 @@ export type AdminVendorRefundPolicyDto = {
 export type AdminVendorRefundPoliciesDto = {
   items: AdminVendorRefundPolicyDto[];
   vendorsYetToAcceptCurrent: number;
+};
+
+export type AdminPayoutBlockedDto = {
+  settlementId: string;
+  vendorId: string;
+  vendorName: string;
+  isTestVendor: boolean;
+  status: "pending" | "failed";
+  amountGhs: string;
+  deductionsGhs: string;
+  settlementDate: string | null;
+  expectedDate: string | null;
+  blockedReason: string | null;
+  subaccountActive: boolean;
+  subaccountVerified: boolean;
+};
+
+export type AdminPayoutsDto = {
+  source: string;
+  updatedAt: string | null;
+  isStale: boolean;
+  lastError: string | null;
+  blocked: AdminPayoutBlockedDto[];
+  pending: AdminPayoutBlockedDto[];
+  refundsAwaitingPaystackFigures: {
+    refundId: string;
+    orderCode: string;
+    vendorName: string;
+    amountGhs: string;
+    completedAt: string;
+  }[];
 };
 
 export type AdminVendorBalanceItemDto = {
@@ -361,12 +399,16 @@ export type PlatformAnalyticsDto = {
     customerPaymentsGhs: string;
     grossTransactionValueGhs: string;
     refundsGhs: string;
+    notStandingGhs: string;
+    notStandingOrders: number;
+    vendorShareAllocatedGhs: string;
     duplicatePaymentsRefundedGhs: string;
     commissionGhs: string;
     commissionReversedGhs: string;
     paystackFeesGhs: string;
     platformRevenueGhs: string;
     settledToVendorsGhs: string;
+    payouts: VendorPayoutPlatformTotalsDto;
     owedByVendorsGhs: string;
     notes: string;
   };

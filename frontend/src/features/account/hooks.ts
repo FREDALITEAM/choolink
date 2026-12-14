@@ -167,6 +167,7 @@ export function useLogoutEverywhere() {
       queryClient.clear();
       queryClient.setQueryData(authKeys.me(), null);
       toast.success("You're signed out on every device.");
+      if (typeof window !== "undefined") window.location.replace("/login");
     },
     onError: (error) => toast.error(error),
   });

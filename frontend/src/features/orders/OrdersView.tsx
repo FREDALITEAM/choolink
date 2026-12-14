@@ -109,7 +109,12 @@ function OrderList({
                   <p className="line-clamp-1 text-[14px] leading-5 font-bold text-navy sm:text-[15px]">
                     {order.vendor.name}
                   </p>
-                  <StatusBadge kind="order" status={order.status} />
+                  <StatusBadge
+                    kind="order"
+                    status={order.status}
+                    timedOut={order.timedOut === true}
+                    statusLabel={order.statusLabel}
+                  />
                 </div>
                 <p className="line-clamp-2 text-[14px] leading-5 font-semibold text-ink sm:text-[15px]">
                   {itemsSummary(order)}

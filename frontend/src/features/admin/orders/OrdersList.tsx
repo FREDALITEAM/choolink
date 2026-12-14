@@ -81,7 +81,14 @@ export function OrdersList() {
     {
       key: "status",
       header: "Status",
-      cell: (o) => <StatusBadge kind="order" status={o.status} />,
+      cell: (o) => (
+        <StatusBadge
+          kind="order"
+          status={o.status}
+          timedOut={o.timedOut === true}
+          statusLabel={o.statusLabel}
+        />
+      ),
     },
     {
       key: "payment",

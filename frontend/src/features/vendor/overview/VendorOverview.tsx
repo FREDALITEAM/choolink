@@ -29,8 +29,9 @@ import { SafeMarkdown } from "@/components/ui/SafeMarkdown";
 import { ApiError, errorMessage } from "@/lib/api/errors";
 import type { PrivateVendorDto } from "@/lib/api/types/vendor";
 import { formatDate } from "@/lib/format/dates";
-import { formatGhs } from "@/lib/format/money";
+import { formatGhs, ghsToPesewas } from "@/lib/format/money";
 import { AvailabilityControls } from "../StoreStatusControl";
+import { PayoutsDashboardCard } from "../payouts/PayoutsView";
 import { useVendor } from "../VendorContext";
 import {
   useMeals,
@@ -350,19 +351,32 @@ function Today() {
               className="border-success/20 bg-success-50"
             />
             <StatCard
-              label="Gross sales"
+              label="Sales"
               value={money ? formatGhs(money.grossSalesGhs) : undefined}
               loading={!money}
               className="border-gold/30 bg-gold-100/60"
             />
             <StatCard
-              label="Net earnings"
+              label="Your earnings"
               value={money ? formatGhs(money.netEarningsGhs) : undefined}
               loading={!money}
               className="border-navy-100 bg-white"
             />
+            <StatCard
+              label="Refunded / not completed"
+              value={
+                money
+                  ? `${money.refundedOrders} order${money.refundedOrders === 1 ? "" : "s"}, ${formatGhs(money.refundsGhs)}`
+                  : undefined
+              }
+              loading={!money}
+              className="border-line bg-white"
+            />
           </div>
         )}
+        {active.role === "OWNER" && money?.payouts ? (
+          <PayoutsDashboardCard payouts={money.payouts} />
+        ) : null}
       </section>
       <section aria-labelledby="waiting" className="flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2">
@@ -483,7 +497,7 @@ export function VendorOverview() {
         />
       ) : (
         <>
-          {active.role === "OWNER" && balance.data && Number(balance.data.owedGhs) > 0 ? (
+          {active.role === "OWNER" && balance.data && (ghsToPesewas(balance.data.owedGhs) ?? 0) > 0 ? (
             <Link
               href={"/vendor/balance" as Route}
               className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/40 bg-warning-50 px-4 py-3 text-[15px] font-semibold text-navy hover:border-warning focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"

@@ -109,6 +109,7 @@ export const ROUTES = [
   ["DELETE", "/vendor/staff/invites/[id]", "vendor", VO, "VendorController.cancelStaffInvite", "Cancel an invitation"],
   ["DELETE", "/vendor/staff/[id]", "vendor", VO, "VendorController.removeStaff", "Remove a staff member"],
   ["GET", "/vendor/analytics", "vendor", V, "AnalyticsController.vendor", "Sales analytics (?period=today|week|month|last30, or custom with from/to)"],
+  ["GET", "/vendor/payouts", "vendor", VO, "AnalyticsController.vendorPayouts", "Real payout statuses from Paystack: waiting / pending (expected date) / paid out / refund deductions / blocked, with updatedAt (?period=…)"],
   ["GET", "/vendor/analytics/orders.csv", "vendor", VO, "AnalyticsController.vendorOrdersCsv", "Orders export (CSV)"],
 
   // ── vendor menu ──
@@ -181,6 +182,9 @@ export const ROUTES = [
   // ── admin ──
   ["GET", "/admin/push/health", "admin", A("SETTINGS_MANAGE"), "NotificationController.health", "Push delivery health"],
   ["GET", "/admin/analytics", "admin", A("ANALYTICS_VIEW"), "AnalyticsController.platform", "Platform analytics"],
+  ["GET", "/admin/payouts", "admin", A("PAYMENTS_MANAGE"), "AnalyticsController.adminPayouts", "Payouts needing attention (blocked / failed / pending) and refunds awaiting Paystack's deduction figures"],
+  ["POST", "/admin/payouts/sync", "admin", A("PAYMENTS_MANAGE"), "AnalyticsController.adminPayoutsSync", "Refresh the copy of Paystack's payouts now"],
+  ["GET", "/admin/vendors/[id]/payouts", "admin", A("PAYMENTS_MANAGE"), "AnalyticsController.adminVendorPayouts", "One vendor's payout statuses (?period=…)"],
   ["GET", "/admin/analytics/vendors/[id]", "admin", A("ANALYTICS_VIEW"), "AnalyticsController.adminVendorAnalytics", "One vendor's analytics"],
   ["GET", "/admin/reports/orders.csv", "admin", A("REPORTS_EXPORT"), "AnalyticsController.ordersCsv", "All orders (CSV)"],
   ["GET", "/admin/reports/commission.csv", "admin", A("REPORTS_EXPORT"), "AnalyticsController.commissionCsv", "Commission by vendor (CSV)"],
@@ -207,6 +211,8 @@ export const ROUTES = [
   ["POST", "/admin/vendors/[id]/reactivate", "admin", A("VENDORS_MANAGE"), "AdminController.reactivateVendor", "Lift a suspension"],
   ["POST", "/admin/vendors/[id]/payout/retry", "admin", A("VENDORS_MANAGE"), "AdminController.retryPayout", "Retry the Paystack subaccount setup"],
   ["PUT", "/admin/vendors/[id]/commission", "admin", A("VENDORS_MANAGE", "SETTINGS_MANAGE"), "AdminController.setCommission", "Vendor-specific commission (null = platform rate)"],
+  ["POST", "/admin/vendors/[id]/waive-debt", "admin", A("PAYMENTS_MANAGE"), "AdminController.waiveDebt", "Forgive money a vendor owes after a refund ({ amountGhs?, reason }); omit amountGhs to forgive all of it. Not a repayment: no thank-you is sent"],
+  ["PATCH", "/admin/vendors/[id]/test-vendor", "admin", A("VENDORS_MANAGE"), "AdminController.setTestVendor", "Mark a store as a test store ({ isTestVendor }): its payout problems are not alerted"],
   ["POST", "/admin/vendors/[id]/recovery-payments", "admin", A("PAYMENTS_MANAGE"), "AdminController.recordRecoveryPayment", "Record money a vendor paid back ({ amountGhs, note }); reopens a paused store once cleared"],
 
   ["GET", "/admin/categories", "admin", A("CATALOG_MANAGE"), "AdminController.categories", "Categories"],

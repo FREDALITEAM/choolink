@@ -126,6 +126,8 @@ Sign-in: customers and vendors use **Ghana phone + password** (phone verified by
 
 **Money vendors owe after refunds.** A refund of an order whose vendor share Paystack had already paid out becomes a debt (`VENDOR_RECOVERY_DUE`). It is taken back automatically from the vendor's next payments, and the owners are told each time (in-app, push). `vendors.debt_since` marks when they started owing. The store is **paused for new orders** (customers just see "paused") while it owes at least `vendor_debt.limit_ghs` (default GH₵100, 0 = off) or still owes `vendor_debt.repay_days` after `debt_since` (default 7). The `vendor-debt` job re-checks every owing vendor, reminds owners every 3 days (in-app, push, SMS, e-mail, with `vendor_debt.repay_instructions`), and e-mails admins when stores get paused. An admin records money paid back by hand (`POST /admin/vendors/{id}/recovery-payments`); the store reopens by itself once it is below the limit and not overdue. Vendors see everything at `GET /vendor/balance`; admins at `GET /admin/vendor-balances?onHold=true|overdue=true`. Vendors cannot close their store themselves, so nobody can leave while owing; a debt remains owed if a vendor stops selling (policy v2, section 5).
 
+**When a refund really becomes a debt (policy v3).** Paystack takes a refund back out of the vendor's and ChooLink's *next payouts* itself. So when a refund completes, the API reads Paystack's refund record (`fully_deducted`, `deducted_amount`; `deducted_amount` is the total across both sides): *fully deducted* → the vendor owes nothing; *not fully* → the vendor owes only the missing part (refund − deducted), never more than their own share; *Paystack gave no answer* → nobody is charged, an admin is alerted (`refund-review:{id}`), and the `paystack-sync` job decides it as soon as Paystack answers (never twice). A refund paid by hand (`completed-manually`) took nothing from payouts, so the vendor's share is owed. Money that an earlier debt repayment had taken from the payment (`recovery`) is always owed again. Stored on the refund: `paystack_deducted_pesewas`, `paystack_fully_deducted`, `debt_status` (NONE | CHARGED | NEEDS_REVIEW), `debt_pesewas`, `debt_note`. An admin can forgive a debt with `POST /admin/vendors/{id}/waive-debt` (`{ amountGhs?, reason }`, omit the amount for all): a `VENDOR_RECOVERY_WAIVED` ledger entry, an audit entry, and a neutral notice to the vendor (not the repayment "thank you"). Test stores are flagged with `PATCH /admin/vendors/{id}/test-vendor` so their payout problems are not alerted.
+
 **Images (kept small to save storage).** A vendor has two images: the **logo** and the storefront **cover photo**. The logo is also the vendor owner's profile picture: owners cannot upload a personal photo, and applying to sell erases any earlier one. Customers and staff keep their own profile photo. Every upload is converted to WebP.
 
 **Menu.** Meals have up to 3 photos. Each photo is stored as exactly ONE object in storage (max 1200px WebP, ~180 KB), and `url` and `cardUrl` in the API point to the same file. Uploading the same photo to the same meal again returns the existing one (idempotent, sha256 `content_hash`), and the limit is enforced under a per-meal lock. Replaced or removed images are erased through the retrying `storage_delete_queue`. Migration 0011 collapses old two-copy photos and queues the redundant small copies for deletion, optional extras (add-ons with a max quantity), availability toggles. Editing extras archives removed ones so past orders keep their snapshot. Prices are snapshotted into the order at checkout.
@@ -141,7 +143,7 @@ AWAITING_PAYMENT ──paid──► AWAITING_ACCEPTANCE ──accept──► A
       ▼                         ▼ (refund)                                                         │ failed attempt ▲ redispatch
    EXPIRED                   REJECTED            CANCELLED (customer before acceptance, vendor, admin – refund when paid)
 ```
-- The vendor has `orders.acceptance_minutes` (default **10**) to accept; after that the order is rejected and refunded automatically.
+- The vendor has `orders.acceptance_minutes` (default **10**) to accept; after that the order is rejected and refunded automatically. It ends as `REJECTED` like a vendor rejection (same refund rules), but order objects carry `rejectionKind` (`TIMEOUT` or `VENDOR`), `timedOut` and `statusLabel` (`"Time up"` for a time-out, otherwise `null`) so screens can say **Time up** instead of Rejected.
 - Unpaid SELF orders expire after `orders.unpaid_expiry_minutes` (30); Pay for Me after `pay_for_me.expiry_minutes` (60); community after `community.expiry_hours` (24).
 - After acceptance the customer can only *request* cancellation; the vendor approves (refund) or declines.
 - **Notification delivery (SMS and push).** Every message is first written to a database outbox in the same transaction as the business change (nothing is lost if the server dies), then sent right after commit through Next's `after()` so the send survives the end of the HTTP response, and again by the cron tick as a safety net. Workers claim small chunks (20 push, 10 SMS) with `FOR UPDATE SKIP LOCKED`, so parallel workers never send a row twice, rows are marked SENDING only when about to be sent (the stuck-row reaper can never duplicate a message that is merely waiting), and each chunk is re-ranked so high-urgency messages (order accepted, ready, new order for the vendor, OTP codes) go first. First retry after 5 seconds, then 30 s, 2 min, 10 min, 30 min (a Retry-After from the push service wins). Push payloads are trimmed to stay under the 4 KB web-push limit. A dead device is deactivated, never retried forever.
@@ -163,6 +165,7 @@ AWAITING_PAYMENT ──paid──► AWAITING_ACCEPTANCE ──accept──► A
   - It is worked out inside the payment-start transaction from the settings in force at that moment and stored on the payment (`service_fee_pesewas`, `service_fee_bps`); `payments.amount_pesewas` is what Paystack charges (total + fee), and that is what verify-on-return, the webhook and the reconcile job check. A payment page already open keeps the amount it was opened with when the setting changes.
   - Shown to the payer as `serviceFeeGhs`, `serviceFeePercent` (null when there is no fee) and `payableTotalGhs`: in `POST /orders/quote`, the order detail (customer and admin), the Pay for Me page (`order`), the community request detail, and the payment objects (`amountGhs` = charged in total, `orderAmountGhs`, `serviceFeeGhs`). Vendors never see it.
   - Refunds give back everything the payer was charged, service fee included. The fee part is ChooLink's (`SERVICE_FEE_REVERSED`); the vendor never owes any of it. Paystack does not return its own fee on a refund, so ChooLink bears it, as when it pays the fee itself.
+  - **Who bears Paystack's fee on a refund** (`refunds.customer_fee_policy`; Paystack never returns its own fee; whole-payment refunds only; food and delivery are always refunded in full). `AUTO` (default, "whoever caused it pays"): customer cancelled → the customer keeps no more than Paystack's real fee on that payment (ledger `PROVIDER_FEE`, else 1.95%), out of the fee they paid (`refunds.fee_kept_pesewas`); vendor caused it (rejected, cancelled, no answer in time) → the customer gets everything and the vendor bears Paystack's cost (`refunds.vendor_fee_pesewas`, capped at their share), charged by `paystack-sync` only for the part Paystack did NOT already take from their payout (settlement deductions − the vendor's refunded shares = extra Paystack took; if it cannot be read, e.g. the refund came after that payout was created, nothing is charged, status `REVIEW`, admin alerted); an administrator's decision → ChooLink bears it. `FULL`: ChooLink always bears it. `KEEP_PAYSTACK_COST` / `KEEP_FEE`: the customer always bears it. The payer is told when a processing fee is not refundable; the vendor sees the charge in their balance history (note "Paystack fee on a refund the store caused"). Untested against live Paystack: how Paystack splits a partial refund between ChooLink's and the vendor's payout; do one real GH₵2 test refund.
 - **Commission** = `commission.rate_percent` (typed as a percentage: 10 = 10%) of the **food subtotal**, at least `commission.min_ghs` (in cedis), never more than the subtotal. **Delivery fees go to the vendor in full.** A vendor-specific rate (also a percentage) can be set by an administrator; it applies to new orders only.
 - Payment is confirmed by the webhook (`charge.success`, signature verified) **and** by verify-on-return (`GET /payments/{reference}`); both are idempotent. A reconcile job re-checks pending payments. Amount, currency and subaccount are verified before an order is marked paid.
 - **One paid payment per order** (database unique index). A second successful charge is recorded as a duplicate and refunded automatically.
@@ -194,6 +197,7 @@ After commit the dispatchers send them; the cron jobs retry failures (back-off, 
 | `expire-unpaid` | expires unpaid orders, Pay for Me links and community requests |
 | `refunds` | sends missed refund e-mails, the daily due/late reminder to admins, then approved refunds to Paystack, and polls processing ones (never sends a refund waiting for approval) |
 | `vendor-debt` | re-decides store pauses for money owed after refunds, reminds owing vendors every 3 days, e-mails admins when stores get paused |
+| `paystack-sync` | every 15 min (throttled): copies Paystack's settlement list (main account and subaccounts) and the payments inside them into `paystack_settlements` / `paystack_settlement_payments`, decides refund debts Paystack had not answered yet, alerts admins once about payouts stuck > 3 working days, failed, or aimed at an inactive/unverified account (not for test stores). Read-only toward Paystack; on failure the last copy is kept and shown as old (`isStale`) |
 | `sms-dispatch` / `push-dispatch` | sends the outboxes (also report `backlog`: rows due now and the age of the oldest, so a stalled queue is visible) |
 | `storage-cleanup` | deletes replaced/removed images from storage |
 | `purge` | old tokens, sessions, OTPs, read notifications, OTP SMS text, view stats, dead push devices |
@@ -202,16 +206,17 @@ Run one job: `POST /api/v1/cron/{job}`. Recommended schedule: every **1 minute**
 
 ## 9. Analytics definitions
 
-All figures come from orders, payments and the ledger – nothing is estimated.
+All sales figures come from orders, payments and the ledger – nothing is estimated – on the cohort of orders paid in the period. Payout figures come from Paystack's own settlement data (kept up to date by `paystack-sync`).
 
 | Figure | Definition |
 |---|---|
-| Gross sales | order totals (food + delivery) of orders **paid** in the period; duplicates never count |
-| Commission | ChooLink's commission on those orders |
-| Refunds | money returned to payers in the period (completed refunds, excluding duplicate-payment refunds) |
-| Net earnings (vendor) | gross sales − commission − refunds + commission given back on refunds |
-| Settled to vendor | what Paystack paid the vendor for payments in the period (after recovery deductions) |
-| Platform revenue | commission − commission reversed + service fees paid by customers − service fees given back on refunds − Paystack fees (ChooLink's real income, not transaction value) |
+| Gross sales | totals (food + delivery) of orders **paid** in the period **that stand**: rejected, timed-out, cancelled and expired orders count 0, refunded food is taken off (the customer fee never is); duplicates never count |
+| Commission | ChooLink's commission on those standing sales (commission given back on refunds already taken off) |
+| Refunds (dashboard) | the FOOD amount of paid orders that did not stand, shown separately, never including the customer fee (`refundedOrders` counts them) |
+| Net earnings (vendor) | gross sales − commission |
+| Paid out | what Paystack reports it paid to the vendor (settlement `success`, amount after deductions), from the synced copy; `settledToYourAccountGhs` / `settledToVendorsGhs` are the old names of it. `payouts` has pending, waiting, deductions and the extra Paystack fee, with `updatedAt` |
+| Vendor share allocated (admin) | the vendor share written to the ledger when customers paid; NOT a payout |
+| Platform revenue | commission kept + service fees paid by customers − service fees given back on refunds − Paystack fees (ChooLink's real income, not transaction value) |
 | Best-selling / popular | needs at least 3 completed orders for the meal; "Trending" needs `marketplace.trending_min_orders` paid orders in 48 h, otherwise the section shows meals picked by ChooLink |
 
 Periods: `?period=today|week|month|last30` (default `month`), or `?period=custom&from=…&to=…` (ISO, at most 366 days). CSV exports: vendor orders, all orders, commission by vendor.
@@ -226,6 +231,7 @@ Changed by administrators with `PUT /admin/settings/{key}` (validated, audited, 
 | `commission.min_ghs` | 0 | minimum commission per order, in cedis |
 | `payments.paystack_fee_payer` | PLATFORM | who pays the Paystack fee: `PLATFORM` (payer pays exactly the order total) or `CUSTOMER` (service fee added) |
 | `payments.customer_fee_percent` | 1.95 | used only when the customer pays: percentage of the order total added to the charge (0–20, up to 2 decimals) |
+| `refunds.customer_fee_policy` | AUTO | what happens to the customer-paid Paystack fee on a refund: `AUTO`, `FULL`, `KEEP_PAYSTACK_COST`, `KEEP_FEE` (section 6) |
 | `orders.acceptance_minutes` | 10 | time a vendor has to accept |
 | `orders.unpaid_expiry_minutes` | 30 | time to pay a SELF order |
 | `orders.handover_max_attempts` | 3 | wrong 2-digit collection codes (pickup) before it locks |
@@ -242,7 +248,7 @@ Changed by administrators with `PUT /admin/settings/{key}` (validated, audited, 
 
 ## 11. Endpoints, route generation and Insomnia
 
-- The full endpoint list (183 endpoints) with access rules is in **[docs/API.md](docs/API.md)**.
+- The full endpoint list (189 endpoints) with access rules is in **[docs/API.md](docs/API.md)**.
 - Routes are declared once in `scripts/routes/manifest.mjs`. After adding or changing one run `npm run routes:generate` (rewrites `src/app/api/v1/**/route.ts` and `docs/API.md`) and `npm run insomnia:generate`.
 - `insomnia/ChooLink.insomnia.json` imports into Insomnia. Fill the Base Environment locally (phones, passwords, `cronSecret`) – it ships empty, never commit real credentials. Send the three Login requests; ids and tokens then chain automatically (vendor id, meal, extra, zone, order, payment reference, rider token, handover code…).
 

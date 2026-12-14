@@ -11,6 +11,8 @@ import { ErrorState } from "@/components/ui/ErrorState";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Card } from "@/components/ui/Card";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { MoneyInput } from "@/components/ui/MoneyInput";
+import { FormField } from "@/components/ui/FormField";
 import { Switch } from "@/components/ui/Switch";
 import type {
   AdminPaymentDto,
@@ -21,13 +23,13 @@ import type {
 import { Permission, hasPermission } from "@/lib/auth/permissions";
 import { formatDateTime } from "@/lib/format/dates";
 import { formatDate } from "@/lib/format/dates";
-import { formatGhs } from "@/lib/format/money";
+import { formatGhs, ghsToPesewas, toMoneyString } from "@/lib/format/money";
 import { formatPhone } from "@/lib/format/phone";
 import { toast } from "@/lib/toast";
 import { RecordRepayment } from "@/features/admin/vendors/RecordRepayment";
 import { useAdmin } from "../AdminContext";
 import { useAdminGet, useAdminList, useAdminWrite } from "../data";
-import { ActionDialog, AdminPage, AdminTable, FilterSelect, Filters, useUrlFilters } from "../ui";
+import { ActionDialog, AdminPage, AdminTable, FilterSelect, Filters, FormProblem, useUrlFilters } from "../ui";
 
 const orderLink = (orderId: string, code: string | null) => (
   <Link className="font-semibold text-navy underline" href={`/admin/orders/${orderId}` as Route}>
@@ -385,6 +387,59 @@ export function RefundsList() {
 
 /* ------------------------------------------------------------- balances */
 
+function WaiveDebt({ balance }: { balance: AdminVendorBalanceItemDto }) {
+  const write = useAdminWrite();
+  const [open, setOpen] = useState(false);
+  const [amount, setAmount] = useState("");
+
+  return (
+    <>
+      <Button variant="outline" onClick={() => setOpen(true)}>Waive debt</Button>
+      <ActionDialog
+        open={open}
+        onOpenChange={setOpen}
+        title="Waive vendor debt?"
+        description="This cancels money the vendor owes ChooLink. It is not a repayment."
+        confirmLabel="Waive debt"
+        destructive
+        note={{ label: "Reason", min: 5, max: 300, placeholder: "Why this debt is being cancelled" }}
+        onConfirm={async (reason) => {
+          const trimmed = amount.trim();
+          const body: { reason: string; amountGhs?: string } = { reason: reason ?? "" };
+          if (trimmed) {
+            const amountGhs = toMoneyString(trimmed);
+            const pesewas = amountGhs ? ghsToPesewas(amountGhs) : null;
+            const maxPesewas = ghsToPesewas(balance.owedGhs);
+            if (!amountGhs || pesewas === null || pesewas <= 0) throw new FormProblem("Enter an amount above GH₵0.00.");
+            if (maxPesewas === null || pesewas > maxPesewas) throw new FormProblem(`The amount cannot exceed ${formatGhs(balance.owedGhs)}.`);
+            body.amountGhs = amountGhs;
+          }
+          await write.mutateAsync({
+            method: "post",
+            path: `admin/vendors/${balance.vendorId}/waive-debt`,
+            body,
+            fallback: "Debt waived.",
+          });
+          setAmount("");
+        }}
+      >
+        <FormField
+          label="Amount (optional)"
+          help={`Empty waives all of it. Maximum ${formatGhs(balance.owedGhs)}.`}
+        >
+          {(control) => (
+            <MoneyInput
+              {...control}
+              value={amount}
+              onChange={(event) => setAmount(event.target.value)}
+            />
+          )}
+        </FormField>
+      </ActionDialog>
+    </>
+  );
+}
+
 export function BalancesView() {
   const me = useAdmin();
   const { values, set } = useUrlFilters(["onHold", "overdue", "vendorId"] as const);
@@ -435,7 +490,12 @@ export function BalancesView() {
           )}
         </span>
         <span className="text-[14px]">{balance.lastRemindedAt ? formatDateTime(balance.lastRemindedAt) : "—"}</span>
-        {canRecord ? <RecordRepayment balance={balance} /> : null}
+        {canRecord && (ghsToPesewas(balance.owedGhs) ?? 0) > 0 ? (
+          <div className="flex flex-wrap gap-2 lg:justify-end">
+            <RecordRepayment balance={balance} />
+            <WaiveDebt balance={balance} />
+          </div>
+        ) : null}
       </li>
     );
   }

@@ -168,14 +168,14 @@ export const AdminVendorService = {
     const w = where.length ? `WHERE ${where.join(" AND ")}` : "";
     const total = rowsOf<{ n: number }>(await db.query(`SELECT count(*)::int AS n FROM vendors v ${w}`, args))[0].n;
     const rows = (await db.query(
-      `SELECT v.id, v.name, v.slug, v.phone, v.town, v.area, v.status, v.payout_status, v.logo_key, v.created_at, v.verified_at, v.commission_rate_bps_override,
+      `SELECT v.id, v.name, v.slug, v.phone, v.town, v.area, v.status, v.payout_status, v.logo_key, v.created_at, v.verified_at, v.commission_rate_bps_override, v.is_test_vendor,
               (SELECT count(*)::int FROM meals m WHERE m.vendor_id = v.id AND NOT m.is_archived) AS meals,
               (SELECT count(*)::int FROM orders o WHERE o.vendor_id = v.id AND o.paid_at IS NOT NULL) AS paid_orders
          FROM vendors v ${w} ORDER BY CASE v.status WHEN 'PENDING_REVIEW' THEN 0 WHEN 'CHANGES_REQUESTED' THEN 1 ELSE 2 END, v.created_at DESC
         LIMIT $${args.length + 1} OFFSET $${args.length + 2}`, [...args, q.limit, q.skip])) as Record<string, unknown>[];
     return {
       items: rows.map((v) => ({ id: v.id, name: v.name, slug: v.slug, phone: v.phone, town: v.town, area: v.area, status: v.status, payoutStatus: v.payout_status,
-        logoUrl: resolveImageUrl(v.logo_key as string | null), meals: v.meals, paidOrders: v.paid_orders, commissionRatePercent: bpsToPercent(v.commission_rate_bps_override as number | null), createdAt: v.created_at, verifiedAt: v.verified_at })),
+        logoUrl: resolveImageUrl(v.logo_key as string | null), meals: v.meals, paidOrders: v.paid_orders, commissionRatePercent: bpsToPercent(v.commission_rate_bps_override as number | null), createdAt: v.created_at, verifiedAt: v.verified_at, isTestVendor: !!v.is_test_vendor })),
       meta: buildPaginationMeta(total, q.page, q.limit),
     };
   },
@@ -185,7 +185,7 @@ export const AdminVendorService = {
     const v = await loadVendor(db, id);
     const zones = (await db.query(`SELECT * FROM delivery_zones WHERE vendor_id = $1 ORDER BY sort_order`, [id])) as ZoneRow[];
     const members = (await db.query(`SELECT vm.role, u.id AS "userId", u.first_name AS "firstName", u.last_name AS "lastName", u.phone FROM vendor_members vm JOIN users u ON u.id = vm.user_id WHERE vm.vendor_id = $1`, [id])) as Record<string, unknown>[];
-    return { ...privateVendorDto(v, await loadHours(db, id), zones), commissionRatePercentOverride: bpsToPercent(v.commission_rate_bps_override), subaccountCode: v.paystack_subaccount_code, members };
+    return { ...privateVendorDto(v, await loadHours(db, id), zones), commissionRatePercentOverride: bpsToPercent(v.commission_rate_bps_override), subaccountCode: v.paystack_subaccount_code, isTestVendor: !!v.is_test_vendor, members };
   },
 
   /** Review decisions. Approving also creates the Paystack payout subaccount; the vendor sells once both are done. */
@@ -249,7 +249,7 @@ export const AdminVendorService = {
       await loadVendor(m, id, true);
       const due = rowsOf<{ due: string }>(await m.query(
         `SELECT COALESCE(sum(CASE WHEN entry_type = 'VENDOR_RECOVERY_DUE' THEN amount_pesewas ELSE -amount_pesewas END), 0)::text AS due
-           FROM ledger_entries WHERE vendor_id = $1 AND entry_type IN ('VENDOR_RECOVERY_DUE','RECOVERY_DEDUCTED','VENDOR_RECOVERY_SETTLED')`, [id]))[0];
+           FROM ledger_entries WHERE vendor_id = $1 AND entry_type IN ('VENDOR_RECOVERY_DUE','RECOVERY_DEDUCTED','VENDOR_RECOVERY_SETTLED','VENDOR_RECOVERY_WAIVED')`, [id]))[0];
       if (amount > Number(due.due)) throw Errors.validation([{ field: "amountGhs", message: `The vendor owes ${formatGhs(Math.max(0, Number(due.due)))} at most` }]);
       await m.query(`INSERT INTO ledger_entries (entry_type, vendor_id, amount_pesewas, note, created_by_user_id) VALUES ('VENDOR_RECOVERY_SETTLED',$1,$2,$3,$4)`, [id, amount, note, actor.userId]);
       await writeAuditLog({ actorUserId: actor.userId, vendorId: id, category: AuditCategory.PAYMENT, action: AuditAction.VENDOR_RECOVERY_SETTLED, entityType: "vendors", entityId: id, summary: `${formatGhs(amount)}: ${note}`, meta }, m);
@@ -261,6 +261,47 @@ export const AdminVendorService = {
     });
     dispatchAfterCommit();
     return VendorDebtService.adminList({ vendorId: id });
+  },
+
+  /**
+   * An administrator forgives (part of) what a vendor owes, with a reason that is kept in the audit log and on the ledger entry.
+   * It is NOT a repayment: nothing was received, so no "thank you" is sent. `amount` null forgives everything owed.
+   * The vendor row is locked first (like recordRecoveryPayment), so two administrators cannot forgive the same money twice.
+   */
+  async waiveDebt(actor: Actor, id: string, amount: number | null, reason: string, meta: RequestMeta) {
+    const db = await getDataSource();
+    await db.transaction(async (m) => {
+      await loadVendor(m, id, true);
+      const due = Math.max(0, Number(rowsOf<{ due: string }>(await m.query(
+        `SELECT COALESCE(sum(CASE WHEN entry_type = 'VENDOR_RECOVERY_DUE' THEN amount_pesewas ELSE -amount_pesewas END), 0)::text AS due
+           FROM ledger_entries WHERE vendor_id = $1 AND entry_type IN ('VENDOR_RECOVERY_DUE','RECOVERY_DEDUCTED','VENDOR_RECOVERY_SETTLED','VENDOR_RECOVERY_WAIVED')`, [id]))[0].due));
+      if (due <= 0) throw appError(ErrorCodes.INVALID_STATE, "This vendor owes nothing, so there is nothing to waive.", 409, "nothing_owed");
+      const take = amount ?? due;
+      if (take <= 0 || take > due) throw Errors.validation([{ field: "amountGhs", message: `Between GH₵0.01 and ${formatGhs(due)} can be waived` }]);
+      await m.query(`INSERT INTO ledger_entries (entry_type, vendor_id, amount_pesewas, note, created_by_user_id) VALUES ('VENDOR_RECOVERY_WAIVED',$1,$2,$3,$4)`, [id, take, `Waived: ${reason}`.slice(0, 300), actor.userId]);
+      await writeAuditLog({ actorUserId: actor.userId, vendorId: id, category: AuditCategory.PAYMENT, action: AuditAction.VENDOR_DEBT_WAIVED, entityType: "vendors", entityId: id,
+        summary: `Waived ${formatGhs(take)} of ${formatGhs(due)} owed: ${reason}`, oldValues: { owed: due }, newValues: { owed: due - take, waived: take, reason }, meta }, m);
+      await VendorDebtService.onReduced(m, id, `${formatGhs(take)} waived by ChooLink`);
+      const ownerIds = (await m.query(`SELECT user_id FROM vendor_members WHERE vendor_id = $1 AND role = 'OWNER'`, [id]) as { user_id: string }[]).map((r) => r.user_id);
+      await notify(m, { type: NotificationType.VENDOR_DEBT_UPDATE, userIds: ownerIds, title: `${formatGhs(take)} removed from what you owe`,
+        body: due - take > 0 ? `ChooLink cancelled ${formatGhs(take)} of what you owed after a refund. You still owe ${formatGhs(due - take)}.` : `ChooLink cancelled the ${formatGhs(take)} you owed after a refund. You owe nothing now.`,
+        url: "/vendor/balance", dedupeKey: `debt-waived:${id}:${Date.now()}` });
+    });
+    dispatchAfterCommit();
+    return VendorDebtService.status(id);
+  },
+
+  /** Marks a store as a test store: payout problems of test stores are not alerted to administrators. */
+  async setTestVendor(actor: Actor, id: string, isTest: boolean, meta: RequestMeta) {
+    const db = await getDataSource();
+    await db.transaction(async (m) => {
+      const v = await loadVendor(m, id, true);
+      await m.query(`UPDATE vendors SET is_test_vendor = $2 WHERE id = $1`, [id, isTest]);
+      await writeAuditLog({ actorUserId: actor.userId, vendorId: id, category: AuditCategory.VENDOR, action: AuditAction.VENDOR_TEST_FLAG_CHANGED, entityType: "vendors", entityId: id,
+        summary: isTest ? "Marked as a test store" : "No longer a test store", meta }, m);
+      void v;
+    });
+    return { vendorId: id, isTestVendor: isTest };
   },
 };
 

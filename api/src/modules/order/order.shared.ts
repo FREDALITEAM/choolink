@@ -21,7 +21,7 @@ export interface OrderRow {
   items_subtotal_pesewas: number; delivery_fee_pesewas: number; total_pesewas: number; commission_rate_bps: number; commission_pesewas: number;
   payment_expires_at: Date | null; accept_by: Date | null; paid_at: Date | null; accepted_at: Date | null; preparing_at: Date | null; ready_at: Date | null;
   dispatched_at: Date | null; completed_at: Date | null; rejected_at: Date | null; cancelled_at: Date | null; expired_at: Date | null;
-  rejection_reason: string | null; cancellation_reason: string | null; cancelled_by: string | null;
+  rejection_reason: string | null; rejection_kind: "VENDOR" | "TIMEOUT" | null; cancellation_reason: string | null; cancelled_by: string | null;
   cancellation_requested_at: Date | null; cancellation_request_reason: string | null;
   handover_code: string | null; handover_attempts: number; handover_verified_at: Date | null; handover_method: string | null;
   rider_name: string | null; rider_phone: string | null; rider_token_expires_at: Date | null;
@@ -114,6 +114,7 @@ function baseDto(o: OrderRow, lines: ReturnType<typeof lineDto>[]) {
     paymentExpiresAt: o.status === "AWAITING_PAYMENT" ? o.payment_expires_at : null, acceptBy: o.status === "AWAITING_ACCEPTANCE" ? o.accept_by : null,
     timestamps: { createdAt: o.created_at, paidAt: o.paid_at, acceptedAt: o.accepted_at, preparingAt: o.preparing_at, readyAt: o.ready_at, dispatchedAt: o.dispatched_at,
       completedAt: o.completed_at, rejectedAt: o.rejected_at, cancelledAt: o.cancelled_at, expiredAt: o.expired_at },
+    rejectionKind: o.rejection_kind ?? null, timedOut: o.rejection_kind === "TIMEOUT", statusLabel: o.rejection_kind === "TIMEOUT" ? "Time up" : null,
     rejectionReason: o.rejection_reason, cancellationReason: o.cancellation_reason, cancelledBy: o.cancelled_by,
     cancellationRequest: o.cancellation_requested_at ? { requestedAt: o.cancellation_requested_at, reason: o.cancellation_request_reason } : null,
     handoverVerifiedAt: o.handover_verified_at, rowVersion: o.row_version,
