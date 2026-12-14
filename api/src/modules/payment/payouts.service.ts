@@ -84,13 +84,15 @@ export const PayoutsService = {
     const sum = (list: typeof items, k: "amount" | "deductions" | "extra") => list.reduce((t, i) => t + i._p[k], 0);
     const pending = pendingRaw.map((i) => i.item), paid = paidRaw.map((i) => i.item);
 
-    // "Waiting for payout": paid sales that Paystack has not put into a settlement yet. Only shown when every settlement's contents are known.
-    const unknownContents = settlements.some((s) => !s.payments_synced_at && (s.status === "pending" || s.status === "success"));
+    // "Waiting for payout": sales paid AFTER the newest settlement's cut-off. Paystack puts the sales of day D into the settlement dated D+1, so a
+    // settlement dated D covers everything paid before D 00:00 (UTC, the Ghana day). This does not depend on knowing which payments are inside which
+    // settlement (that list can be late or incomplete), so a sale that was already paid out can never show up here as "waiting".
     let waiting: { amountGhs: string | null; orders: number } = { amountGhs: null, orders: 0 };
-    if (!unknownContents && st.updatedAt) {
+    if (st.updatedAt) {
       const w = rowsOf<{ amount: string; n: number }>(await db.query(
         `SELECT COALESCE(sum(p.vendor_share_pesewas), 0)::text AS amount, count(*)::int AS n FROM payments p JOIN orders o ON o.id = p.order_id
-          WHERE o.vendor_id = $1 AND p.status = 'PAID' AND NOT p.is_duplicate AND p.subaccount_code IS NOT NULL AND p.paid_at >= now() - interval '72 hours'
+          WHERE o.vendor_id = $1 AND p.status = 'PAID' AND NOT p.is_duplicate AND p.subaccount_code IS NOT NULL AND p.paid_at >= COALESCE((SELECT max(date_trunc('day', s.settlement_date AT TIME ZONE 'UTC')) AT TIME ZONE 'UTC' FROM paystack_settlements s WHERE s.vendor_id = $1 AND s.status <> 'failed' AND s.settlement_date IS NOT NULL), now() - interval '72 hours')
+            AND p.paid_at >= now() - interval '10 days'
             AND o.payment_status NOT IN ('REFUNDED','REFUND_PENDING')
             AND NOT EXISTS (SELECT 1 FROM paystack_settlement_payments sp WHERE sp.reference = p.reference)`, [vendorId]))[0];
       waiting = { amountGhs: ghs(w.amount), orders: w.n };

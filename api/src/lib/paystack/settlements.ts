@@ -64,8 +64,8 @@ export async function listSettlementPayments(client: PaystackClient, settlementI
   for (let page = 1; page <= maxPages; page++) {
     const res = await client.get<unknown[]>(`/settlement/${encodeURIComponent(String(settlementId))}/transactions?perPage=100&page=${page}`);
     for (const t of Array.isArray(res.data) ? res.data : []) {
-      const ref = t && typeof t === "object" ? (t as { reference?: unknown }).reference : null;
-      if (typeof ref === "string" && ref) out.add(ref);
+      const ref = transactionReference(t);
+      if (ref) out.add(ref);
     }
     const pc = Number((res.meta as { pageCount?: unknown } | undefined)?.pageCount);
     if (!Number.isFinite(pc) || page >= pc) break;
@@ -92,4 +92,13 @@ export function parseRefundDeduction(raw: unknown): RefundDeduction {
     status: typeof r.status === "string" ? r.status.toLowerCase() : null, amountPesewas: int(r.amount), deductedPesewas: int(r.deducted_amount),
     fullyDeducted: fully, refundedAt: asDate(r.refunded_at),
   };
+}
+
+/** The payment reference of one item of a settlement's transaction list, whichever way Paystack nests it. */
+export function transactionReference(t: unknown): string | null {
+  if (!t || typeof t !== "object") return null;
+  const o = t as Record<string, unknown>;
+  const nested = o.transaction && typeof o.transaction === "object" ? (o.transaction as Record<string, unknown>) : null;
+  for (const v of [o.reference, o.transaction_reference, o.trans_ref, nested?.reference]) if (typeof v === "string" && v.trim()) return v.trim();
+  return null;
 }

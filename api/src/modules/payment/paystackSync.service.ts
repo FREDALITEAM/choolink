@@ -83,14 +83,16 @@ async function syncSettlementList(): Promise<{ upserted: number; dropped: number
 /** Step 2: which payments are inside each vendor settlement (newest first, a few per run). */
 async function syncSettlementContents(): Promise<{ synced: number }> {
   const db = await getDataSource();
-  const todo = rowsOf<{ paystack_id: string }>(await db.query(
-    `SELECT paystack_id::text FROM paystack_settlements WHERE vendor_id IS NOT NULL AND payments_synced_at IS NULL AND status IN ('pending','success','processing')
+  const todo = rowsOf<{ paystack_id: string; total_pesewas: string }>(await db.query(
+    `SELECT paystack_id::text, total_pesewas::text FROM paystack_settlements WHERE vendor_id IS NOT NULL AND payments_synced_at IS NULL AND status IN ('pending','success','processing')
       ORDER BY settlement_date DESC NULLS LAST LIMIT $1`, [PAYMENT_SYNCS_PER_RUN]));
   const c = client();
   let synced = 0;
   for (const t of todo) {
     try {
       const refs = await listSettlementPayments(c, Number(t.paystack_id));
+      // An empty list for a payout that holds money means we did not understand Paystack's answer: do not mark it done, try again next time.
+      if (refs.length === 0 && Number(t.total_pesewas) > 0) { console.error("settlement contents empty for", t.paystack_id); continue; }
       await db.transaction(async (m) => {
         for (const ref of refs) {
           await m.query(`INSERT INTO paystack_settlement_payments (settlement_id, reference, payment_id) VALUES ($1, $2::varchar, (SELECT id FROM payments WHERE reference = $2::varchar AND NOT is_duplicate LIMIT 1))
