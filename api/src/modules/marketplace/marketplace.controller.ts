@@ -30,6 +30,7 @@ export const MarketplaceController = {
       town: qs(ctx.query, "town", 80), minPesewas: qsMoney(ctx.query, "minPriceGhs"), maxPesewas: qsMoney(ctx.query, "maxPriceGhs"),
       availableOnly: qsBool(ctx.query, "availableOnly"), pickup: qsBool(ctx.query, "pickup"), delivery: qsBool(ctx.query, "delivery"),
       sort: sort as MealSearch["sort"],
+      visitor: ctx.meta.ip ?? undefined, seed: (() => { const v = qs(ctx.query, "seed", 40); return v && /^[A-Za-z0-9_-]{1,40}$/.test(v) ? v : undefined; })(),
     };
     const { items, meta } = await MarketplaceService.searchMeals(s);
     return respond.list(items, meta);

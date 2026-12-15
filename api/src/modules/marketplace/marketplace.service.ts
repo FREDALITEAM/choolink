@@ -47,6 +47,27 @@ export interface MealSearch {
   page: number; limit: number; skip: number; q?: string; categoryId?: string; vendorId?: string; town?: string;
   minPesewas?: number; maxPesewas?: number; availableOnly?: boolean; pickup?: boolean; delivery?: boolean;
   sort?: "recommended" | "popular" | "newest" | "price_asc" | "price_desc";
+  /** Who is looking (user id or IP) and an optional client-chosen seed: they only decide which fair order this visitor sees. */
+  visitor?: string; seed?: string;
+}
+
+/**
+ * Fair mix. One order for a visitor for `rotation_hours`, then it changes: the seed is (client seed or visitor) + the current time bucket.
+ * Built in rounds: round 1 is the best orderable meal of EVERY vendor, round 2 the second best of every vendor, and so on, so no vendor
+ * can fill a page. Inside a round the vendors are shuffled by the seed, and a newly verified vendor is pulled earlier (fading over N days).
+ * Meals that cannot be ordered now (closed store, sold out) come after all that can. Deterministic for a given seed (md5), so paging is stable.
+ */
+function fairMixSql(seedParam: string, newDaysParam: string) {
+  const f = (expr: string) => `(('x' || substr(md5(${expr}), 1, 8))::bit(32)::bigint / 4294967295.0)`;
+  return {
+    cols: `, (m.is_available AND ${SQL_CAN_ORDER}) AS fm_ok, ${POPULARITY} AS fm_pop,
+       ${f(`m.id::text || ${seedParam}`)} AS fm_meal, v.verified_at AS fm_verified`,
+    wrap: (inner: string) => `SELECT x.*, row_number() OVER (PARTITION BY x.vendor_id, x.fm_ok ORDER BY x.fm_pop DESC, x.fm_meal, x.id) AS fm_rn FROM (${inner}) x`,
+    order: `fm_ok DESC, fm_rn,
+       (${f(`vendor_id::text || ${seedParam}`)} - CASE WHEN ${newDaysParam}::int > 0 AND fm_verified IS NOT NULL
+          THEN 0.35 * GREATEST(0, 1 - EXTRACT(EPOCH FROM (now() - fm_verified)) / 86400.0 / ${newDaysParam}::int) ELSE 0 END),
+       vendor_id, id`,
+  };
 }
 
 const POPULARITY = `COALESCE((SELECT sum(oi.quantity) FROM order_items oi JOIN orders o ON o.id = oi.order_id
@@ -130,6 +151,8 @@ export const MarketplaceService = {
     if (s.availableOnly) where.push(`m.is_available AND ${SQL_CAN_ORDER}`);
     if (s.pickup) where.push(`v.pickup_enabled`);
     if (s.delivery) where.push(`v.delivery_enabled`);
+    const ranking = (!s.sort || s.sort === "recommended") && !s.vendorId ? String(await PlatformSettingService.value("marketplace.ranking")) : "POPULARITY";
+    const fair = (!s.sort || s.sort === "recommended") && ranking === "FAIR_MIX" && !s.vendorId;
     const order = {
       recommended: `(m.is_available AND ${SQL_CAN_ORDER}) DESC, ${POPULARITY} DESC, m.created_at DESC`,
       popular: `${POPULARITY} DESC, m.created_at DESC`,
@@ -139,7 +162,19 @@ export const MarketplaceService = {
     }[s.sort ?? "recommended"];
     const w = where.join(" AND ");
     const total = rowsOf<{ n: number }>(await db.query(`SELECT count(*)::int AS n FROM ${CARD_FROM} WHERE ${w}`, args))[0].n;
-    const rows = (await db.query(`SELECT ${CARD_COLS} FROM ${CARD_FROM} WHERE ${w} ORDER BY ${order}, m.id LIMIT ${add(s.limit)} OFFSET ${add(s.skip)}`, args)) as CardRow[];
+    let rows: CardRow[];
+    if (fair) {
+      const hours = Number(await PlatformSettingService.value("marketplace.rotation_hours"));
+      const newDays = Number(await PlatformSettingService.value("marketplace.new_vendor_days"));
+      const bucket = Math.floor(Date.now() / (Math.max(1, hours) * 3_600_000));
+      const seedP = `${add(`${s.seed ?? s.visitor ?? ""}:${bucket}`)}::text`;
+      const newP = `${add(newDays)}`;
+      const fm = fairMixSql(seedP, newP);
+      const inner = `SELECT ${CARD_COLS}${fm.cols} FROM ${CARD_FROM} WHERE ${w}`;
+      rows = (await db.query(`SELECT * FROM (${fm.wrap(inner)}) y ORDER BY ${fm.order} LIMIT ${add(s.limit)} OFFSET ${add(s.skip)}`, args)) as CardRow[];
+    } else {
+      rows = (await db.query(`SELECT ${CARD_COLS} FROM ${CARD_FROM} WHERE ${w} ORDER BY ${order}, m.id LIMIT ${add(s.limit)} OFFSET ${add(s.skip)}`, args)) as CardRow[];
+    }
     return { items: rows.map((r) => cardDto(r)), meta: buildPaginationMeta(total, s.page, s.limit) };
   },
 
