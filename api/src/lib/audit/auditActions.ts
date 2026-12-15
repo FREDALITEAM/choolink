@@ -61,6 +61,11 @@ export const AuditAction = {
   VENDOR_RECOVERY_SETTLED: "vendor.recovery_settled",
   VENDOR_DEBT_WAIVED: "vendor.debt_waived",
   VENDOR_TEST_FLAG_CHANGED: "vendor.test_flag_change",
+  REVIEW_CREATED: "review.create",
+  REVIEW_EDITED: "review.edit",
+  REVIEW_REPLIED: "review.reply",
+  REVIEW_HIDDEN: "review.hide",
+  REVIEW_UNHIDDEN: "review.unhide",
   VENDOR_DEBT_HOLD: "vendor.debt_hold",
   VENDOR_DEBT_HOLD_LIFTED: "vendor.debt_hold_lifted",
   // menu & catalogue

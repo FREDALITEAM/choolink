@@ -3,7 +3,7 @@
 import Link from "next/link";
 import type { Route } from "next";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { ArrowRight, Bike, Clock3, PackageCheck, Store } from "lucide-react";
+import { ArrowRight, Bike, Clock3, PackageCheck, Star, Store } from "lucide-react";
 import { FoodImage } from "@/components/shared/FoodImage";
 import { OrderNumber } from "@/components/shared/OrderNumber";
 import { StatusBadge } from "@/components/shared/StatusBadge";
@@ -17,6 +17,7 @@ import type { OrderSummaryDto } from "@/lib/api/types/order";
 import { formatRelative } from "@/lib/format/dates";
 import { formatGhs } from "@/lib/format/money";
 import { useNowMinute } from "@/lib/hooks/useNowMinute";
+import { useSetting } from "@/lib/config/ConfigProvider";
 import { useOrders } from "./hooks";
 
 function itemsSummary(order: OrderSummaryDto) {
@@ -32,10 +33,12 @@ function OrderList({
   active,
   page,
   onPage,
+  reviewsEnabled,
 }: {
   active: boolean;
   page: number;
   onPage: (page: number) => void;
+  reviewsEnabled: boolean;
 }) {
   const orders = useOrders(active, page);
   const now = useNowMinute();
@@ -119,6 +122,12 @@ function OrderList({
                 <p className="line-clamp-2 text-[14px] leading-5 font-semibold text-ink sm:text-[15px]">
                   {itemsSummary(order)}
                 </p>
+                {reviewsEnabled && order.status === "COMPLETED" ? (
+                  <span className="inline-flex items-center gap-1 text-[12px] leading-4 font-bold text-navy">
+                    <Star size={13} fill="currentColor" strokeWidth={1.5} className="text-gold-600" aria-hidden />
+                    Rate your order
+                  </span>
+                ) : null}
                 <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                   <p className="flex min-w-0 items-center gap-1.5 text-[12px] leading-4 font-medium text-ink-muted tabular-nums">
                     <OrderNumber
@@ -161,6 +170,7 @@ export function OrdersView() {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
+  const reviewsEnabled = useSetting("reviews.enabled", false);
   const tab = params.get("tab") === "past" ? "past" : "active";
   const page = Math.max(1, Number(params.get("page")) || 1);
 
@@ -213,7 +223,12 @@ export function OrdersView() {
               label: "Active",
               content:
                 tab === "active" ? (
-                  <OrderList active page={page} onPage={(p) => go("active", p)} />
+                  <OrderList
+                    active
+                    page={page}
+                    onPage={(p) => go("active", p)}
+                    reviewsEnabled={reviewsEnabled}
+                  />
                 ) : null,
             },
             {
@@ -221,7 +236,12 @@ export function OrdersView() {
               label: "Past",
               content:
                 tab === "past" ? (
-                  <OrderList active={false} page={page} onPage={(p) => go("past", p)} />
+                  <OrderList
+                    active={false}
+                    page={page}
+                    onPage={(p) => go("past", p)}
+                    reviewsEnabled={reviewsEnabled}
+                  />
                 ) : null,
             },
           ]}

@@ -1,3 +1,4 @@
+import { ratingDto } from "@/modules/review/rating";
 import type { EntityManager } from "typeorm";
 import { PolicyService } from "@/modules/policy/policy.service";
 import { PlatformSettingService } from "@/modules/platform-setting/platform-setting.service";
@@ -36,7 +37,7 @@ export interface VendorRow {
   commission_rate_bps_override: number | null; manual_status: string; accepting_orders: boolean; pickup_enabled: boolean; delivery_enabled: boolean;
   pickup_instructions: string | null; avg_prep_minutes: number; refund_policy_version: number | null; refund_policy_accepted_at: Date | null;
   debt_since: Date | null; debt_hold_at: Date | null; debt_hold_reason: string | null;
-  new_order_sms: boolean; new_order_sms_blocked_at: Date | null; new_order_sms_blocked_reason: string | null; is_test_vendor?: boolean; created_at: Date; updated_at: Date;
+  new_order_sms: boolean; new_order_sms_blocked_at: Date | null; new_order_sms_blocked_reason: string | null; is_test_vendor?: boolean; rating_count?: number; rating_sum?: number; created_at: Date; updated_at: Date;
 }
 
 export interface ZoneRow { id: string; name: string; description: string | null; fee_pesewas: number; min_order_pesewas: number; is_active: boolean; sort_order: number }
@@ -54,7 +55,7 @@ export function publicVendorDto(v: VendorRow, hours: HourRange[]) {
     location: { region: v.region, town: v.town, area: v.area, landmark: v.landmark, addressLine: v.address_line, digitalAddress: v.digital_address,
       latitude: v.latitude === null ? null : Number(v.latitude), longitude: v.longitude === null ? null : Number(v.longitude) },
     pickupEnabled: v.pickup_enabled, deliveryEnabled: v.delivery_enabled, pickupInstructions: v.pickup_instructions, avgPrepMinutes: v.avg_prep_minutes,
-    isOpen: state.isOpen, canOrder: state.canOrder, availability: state.reason, hours: hoursDto(hours),
+    isOpen: state.isOpen, canOrder: state.canOrder, availability: state.reason, hours: hoursDto(hours), rating: ratingDto(v.rating_count, v.rating_sum),
   };
 }
 

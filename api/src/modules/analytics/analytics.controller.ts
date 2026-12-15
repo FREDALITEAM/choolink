@@ -9,6 +9,8 @@ import type { AuthedContext, VendorContext } from "@/middleware/routes";
 import { AnalyticsService, rangeFrom } from "./analytics.service";
 import { PayoutsService } from "@/modules/payment/payouts.service";
 import { PaystackSyncService } from "@/modules/payment/paystackSync.service";
+import { ReliabilityService } from "@/modules/vendor/reliability.service";
+import { paginationFrom, buildPaginationMeta } from "@/lib/http/pagination";
 
 const range = (q: URLSearchParams) => rangeFrom(qs(q, "period", 10), qsDateTime(q, "from"), qsDateTime(q, "to"));
 const stamp = (d: Date) => d.toISOString().slice(0, 10);
@@ -25,6 +27,13 @@ export const AnalyticsController = {
   /** The store's real payout statuses, as reported by Paystack (?period=…, same as analytics). */
   async vendorPayouts(ctx: VendorContext) { const r = range(ctx.query); return respond.ok(await PayoutsService.forVendor(ctx.actor.vendor.vendorId, r.from, r.to)); },
   async adminVendorPayouts(ctx: AuthedContext) { const r = range(ctx.query); return respond.ok(await PayoutsService.forVendor(ctx.id(), r.from, r.to)); },
+  async vendorReliability(ctx: VendorContext) { return respond.ok(await ReliabilityService.forVendor(ctx.actor.vendor.vendorId, Number(qs(ctx.query, "days", 3)) || undefined)); },
+  async adminVendorReliability(ctx: AuthedContext) { return respond.ok(await ReliabilityService.adminForVendor(ctx.id(), Number(qs(ctx.query, "days", 3)) || undefined)); },
+  async adminReliability(ctx: AuthedContext) {
+    const p = paginationFrom(ctx.query);
+    const r = await ReliabilityService.adminList({ ...p, below: qsBool(ctx.query, "below") });
+    return respond.list(r.items, buildPaginationMeta(r.total, p.page, p.limit));
+  },
   async adminPayouts(_ctx: AuthedContext) { return respond.ok(await PayoutsService.adminOverview()); },
   /** Refresh the copy of Paystack's payouts now (normally done every 15 minutes by the cron job). */
   async adminPayoutsSync(_ctx: AuthedContext) { return respond.ok(await PaystackSyncService.run({ force: true }), "Paystack payouts refreshed"); },

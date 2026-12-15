@@ -22,6 +22,7 @@ export type CardDto = {
     logoUrl: string | null;
     town: string;
     area: string;
+    rating: RatingSummaryDto | null;
   };
   label: CardLabel | null;
 };
@@ -47,6 +48,7 @@ export type VendorCardDto = {
   /** Only in the vendor list. */
   pickupEnabled?: boolean;
   deliveryEnabled?: boolean;
+  rating: RatingSummaryDto | null;
   avgPrepMinutes?: number;
   mealCount?: number;
   /** Only in `featuredVendors` on the home response: "Picked by ChooLink" or "Sponsored" style labels. */
@@ -94,6 +96,7 @@ export type AvailabilityReason =
   "OPEN" | "CLOSED_BY_VENDOR" | "OUTSIDE_HOURS" | "PAUSED" | "NOT_VERIFIED";
 
 import type { HourRangeDto } from "@/lib/format/hours";
+import type { RatingSummaryDto } from "./review";
 
 // mirrors mealDto() in menu.service.ts
 export type MealDto = {
@@ -125,6 +128,7 @@ export type MealVendorDto = {
   isOpen: boolean;
   canOrder: boolean;
   availability: AvailabilityReason;
+  rating: RatingSummaryDto | null;
   pickupEnabled: boolean;
   deliveryEnabled: boolean;
   avgPrepMinutes: number;
@@ -164,6 +168,7 @@ export type PublicVendorDto = {
   isOpen: boolean;
   canOrder: boolean;
   availability: AvailabilityReason;
+  rating: RatingSummaryDto | null;
   hours: HourRangeDto[];
 };
 

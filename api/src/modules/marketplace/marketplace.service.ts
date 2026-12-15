@@ -7,6 +7,7 @@ import { checkRateLimit } from "@/lib/rateLimit/inMemoryRateLimiter";
 import { SQL_CAN_ORDER } from "@/utils/helpers/storeHours";
 import { PlatformSettingService } from "@/modules/platform-setting/platform-setting.service";
 import { loadMealParts, mealDto, type MealRow } from "@/modules/menu/menu.service";
+import { ratingDto, refreshRatingPolicy } from "@/modules/review/rating";
 import { loadHours, loadVendor, publicVendorDto, zoneDto, type ZoneRow } from "@/modules/vendor/vendor.service";
 
 /**
@@ -19,7 +20,7 @@ import { loadHours, loadVendor, publicVendorDto, zoneDto, type ZoneRow } from "@
 const SELLING = `v.status = 'VERIFIED' AND v.payout_status = 'ACTIVE'`;
 const CARD_COLS = `m.id, m.name, m.price_pesewas, m.is_available, m.category_id, c.name AS category_name, m.created_at,
   v.id AS vendor_id, v.name AS vendor_name, v.slug AS vendor_slug, v.logo_key AS vendor_logo, v.town AS vendor_town, v.area AS vendor_area,
-  v.pickup_enabled, v.delivery_enabled, ${SQL_CAN_ORDER} AS can_order,
+  v.pickup_enabled, v.delivery_enabled, v.rating_count, v.rating_sum, ${SQL_CAN_ORDER} AS can_order,
   (SELECT card_key FROM meal_images i WHERE i.meal_id = m.id ORDER BY sort_order, created_at LIMIT 1) AS card_key,
   EXISTS (SELECT 1 FROM meal_extras e WHERE e.meal_id = m.id AND NOT e.is_archived AND e.is_available
             AND EXISTS (SELECT 1 FROM meal_extra_options o WHERE o.extra_id = e.id AND NOT o.is_archived AND o.is_available)) AS has_extras`;
@@ -28,7 +29,7 @@ const CARD_FROM = `meals m JOIN vendors v ON v.id = m.vendor_id LEFT JOIN catego
 interface CardRow {
   id: string; name: string; price_pesewas: number; is_available: boolean; category_id: string | null; category_name: string | null; created_at: Date;
   vendor_id: string; vendor_name: string; vendor_slug: string; vendor_logo: string | null; vendor_town: string; vendor_area: string;
-  pickup_enabled: boolean; delivery_enabled: boolean; can_order: boolean; card_key: string | null; has_extras: boolean; label?: string | null;
+  pickup_enabled: boolean; delivery_enabled: boolean; can_order: boolean; card_key: string | null; has_extras: boolean; label?: string | null; rating_count?: number; rating_sum?: number;
 }
 export type CardLabel = "TRENDING" | "POPULAR" | "PICKED_BY_CHOOLINK" | "SPONSORED" | "NEW";
 
@@ -38,7 +39,7 @@ export function cardDto(r: CardRow, label: CardLabel | null = null) {
     categoryId: r.category_id, categoryName: r.category_name, hasExtras: r.has_extras,
     available: r.is_available && r.can_order, soldOut: !r.is_available, storeOpen: r.can_order,
     pickupEnabled: r.pickup_enabled, deliveryEnabled: r.delivery_enabled,
-    vendor: { id: r.vendor_id, name: r.vendor_name, slug: r.vendor_slug, logoUrl: resolveImageUrl(r.vendor_logo), town: r.vendor_town, area: r.vendor_area },
+    vendor: { id: r.vendor_id, name: r.vendor_name, slug: r.vendor_slug, logoUrl: resolveImageUrl(r.vendor_logo), town: r.vendor_town, area: r.vendor_area, rating: ratingDto(r.rating_count, r.rating_sum) },
     label: (r.label as CardLabel | undefined) ?? label,
   };
 }
@@ -57,15 +58,17 @@ export interface MealSearch {
  * can fill a page. Inside a round the vendors are shuffled by the seed, and a newly verified vendor is pulled earlier (fading over N days).
  * Meals that cannot be ordered now (closed store, sold out) come after all that can. Deterministic for a given seed (md5), so paging is stable.
  */
-function fairMixSql(seedParam: string, newDaysParam: string) {
+function fairMixSql(seedParam: string, newDaysParam: string, liftParam: string, minParam: string, onParam: string) {
   const f = (expr: string) => `(('x' || substr(md5(${expr}), 1, 8))::bit(32)::bigint / 4294967295.0)`;
   return {
     cols: `, (m.is_available AND ${SQL_CAN_ORDER}) AS fm_ok, ${POPULARITY} AS fm_pop,
-       ${f(`m.id::text || ${seedParam}`)} AS fm_meal, v.verified_at AS fm_verified`,
+       ${f(`m.id::text || ${seedParam}`)} AS fm_meal, v.verified_at AS fm_verified, v.rating_count AS fm_rc, v.rating_sum AS fm_rs`,
     wrap: (inner: string) => `SELECT x.*, row_number() OVER (PARTITION BY x.vendor_id, x.fm_ok ORDER BY x.fm_pop DESC, x.fm_meal, x.id) AS fm_rn FROM (${inner}) x`,
     order: `fm_ok DESC, fm_rn,
        (${f(`vendor_id::text || ${seedParam}`)} - CASE WHEN ${newDaysParam}::int > 0 AND fm_verified IS NOT NULL
-          THEN 0.35 * GREATEST(0, 1 - EXTRACT(EPOCH FROM (now() - fm_verified)) / 86400.0 / ${newDaysParam}::int) ELSE 0 END),
+          THEN 0.35 * GREATEST(0, 1 - EXTRACT(EPOCH FROM (now() - fm_verified)) / 86400.0 / ${newDaysParam}::int) ELSE 0 END)
+          - CASE WHEN ${onParam}::int = 1 AND ${liftParam}::int > 0 AND fm_rc > 0 AND fm_rc >= ${minParam}::int
+              THEN (${liftParam}::int / 100.0) * 0.5 * GREATEST(-1, LEAST(1, ((fm_rs::numeric / fm_rc) - 3.0) / 2.0)) ELSE 0 END,
        vendor_id, id`,
   };
 }
@@ -75,6 +78,7 @@ const POPULARITY = `COALESCE((SELECT sum(oi.quantity) FROM order_items oi JOIN o
 
 export const MarketplaceService = {
   async home() {
+    await refreshRatingPolicy();
     const db = await getDataSource();
     const minOrders = await PlatformSettingService.value("marketplace.trending_min_orders");
     const recentPaid = rowsOf<{ n: number }>(await db.query(`SELECT count(*)::int AS n FROM orders WHERE paid_at > now() - interval '48 hours'`))[0].n;
@@ -135,6 +139,7 @@ export const MarketplaceService = {
   },
 
   async searchMeals(s: MealSearch) {
+    await refreshRatingPolicy();
     const db = await getDataSource();
     const where = [SELLING, "NOT m.is_archived"];
     const args: unknown[] = [];
@@ -169,7 +174,10 @@ export const MarketplaceService = {
       const bucket = Math.floor(Date.now() / (Math.max(1, hours) * 3_600_000));
       const seedP = `${add(`${s.seed ?? s.visitor ?? ""}:${bucket}`)}::text`;
       const newP = `${add(newDays)}`;
-      const fm = fairMixSql(seedP, newP);
+      const lift = Number(await PlatformSettingService.value("marketplace.rating_lift"));
+      const minShow = Number(await PlatformSettingService.value("reviews.min_to_show"));
+      const reviewsOn = (await PlatformSettingService.value("reviews.enabled")) === true ? 1 : 0;
+      const fm = fairMixSql(seedP, newP, add(lift), add(minShow), add(reviewsOn));
       const inner = `SELECT ${CARD_COLS}${fm.cols} FROM ${CARD_FROM} WHERE ${w}`;
       rows = (await db.query(`SELECT * FROM (${fm.wrap(inner)}) y ORDER BY ${fm.order} LIMIT ${add(s.limit)} OFFSET ${add(s.skip)}`, args)) as CardRow[];
     } else {
@@ -180,6 +188,7 @@ export const MarketplaceService = {
 
   /** Meal page: photos, extras with availability, the vendor's storefront summary and delivery zones. Counts a view (once per visitor per 30 min). */
   async meal(mealId: string, viewerKey: string) {
+    await refreshRatingPolicy();
     const db = await getDataSource();
     const meal = rowsOf<MealRow & { category_name: string | null }>(await db.query(
       `SELECT m.*, c.name AS category_name FROM meals m JOIN vendors v ON v.id = m.vendor_id LEFT JOIN categories c ON c.id = m.category_id
@@ -204,6 +213,7 @@ export const MarketplaceService = {
   },
 
   async vendors(q: { page: number; limit: number; skip: number; search?: string; town?: string; openNow?: boolean }) {
+    await refreshRatingPolicy();
     const db = await getDataSource();
     const where = [SELLING]; const args: unknown[] = [];
     if (q.search) { args.push(`%${q.search.replace(/[\\%_]/g, (c) => `\\${c}`)}%`); where.push(`(v.name ILIKE $${args.length} OR v.area ILIKE $${args.length})`); }
@@ -212,19 +222,20 @@ export const MarketplaceService = {
     const w = where.join(" AND ");
     const total = rowsOf<{ n: number }>(await db.query(`SELECT count(*)::int AS n FROM vendors v WHERE ${w}`, args))[0].n;
     const rows = (await db.query(
-      `SELECT v.id, v.name, v.slug, v.logo_key, v.cover_key, v.town, v.area, v.pickup_enabled, v.delivery_enabled, v.avg_prep_minutes, ${SQL_CAN_ORDER} AS can_order,
+      `SELECT v.id, v.name, v.slug, v.logo_key, v.cover_key, v.town, v.area, v.pickup_enabled, v.delivery_enabled, v.avg_prep_minutes, v.rating_count, v.rating_sum, ${SQL_CAN_ORDER} AS can_order,
               (SELECT count(*)::int FROM meals m WHERE m.vendor_id = v.id AND NOT m.is_archived) AS meal_count
          FROM vendors v WHERE ${w} ORDER BY ${SQL_CAN_ORDER} DESC, v.name LIMIT $${args.length + 1} OFFSET $${args.length + 2}`, [...args, q.limit, q.skip])) as
-      { id: string; name: string; slug: string; logo_key: string | null; cover_key: string | null; town: string; area: string; pickup_enabled: boolean; delivery_enabled: boolean; avg_prep_minutes: number; can_order: boolean; meal_count: number }[];
+      { id: string; name: string; slug: string; logo_key: string | null; cover_key: string | null; town: string; area: string; pickup_enabled: boolean; delivery_enabled: boolean; avg_prep_minutes: number; can_order: boolean; rating_count: number; rating_sum: number; meal_count: number }[];
     return {
       items: rows.map((v) => ({ id: v.id, name: v.name, slug: v.slug, logoUrl: resolveImageUrl(v.logo_key), coverUrl: resolveImageUrl(v.cover_key), town: v.town, area: v.area,
-        pickupEnabled: v.pickup_enabled, deliveryEnabled: v.delivery_enabled, avgPrepMinutes: v.avg_prep_minutes, isOpen: v.can_order, mealCount: v.meal_count })),
+        pickupEnabled: v.pickup_enabled, deliveryEnabled: v.delivery_enabled, avgPrepMinutes: v.avg_prep_minutes, isOpen: v.can_order, mealCount: v.meal_count, rating: ratingDto(v.rating_count, v.rating_sum) })),
       meta: buildPaginationMeta(total, q.page, q.limit),
     };
   },
 
   /** Storefront: the vendor's details and full menu grouped by food category. */
   async storefront(slug: string) {
+    await refreshRatingPolicy();
     const db = await getDataSource();
     const v = rowsOf<{ id: string }>(await db.query(`SELECT v.id FROM vendors v WHERE v.slug = $1 AND ${SELLING}`, [slug.toLowerCase()]))[0];
     if (!v) throw Errors.notFound("Vendor");

@@ -72,6 +72,7 @@ const vendor = {
   logoUrl: null,
   town: "Accra",
   area: "Osu",
+  rating: null,
 };
 const baseMeal: CardDto = {
   id: "m1",
@@ -142,6 +143,7 @@ const vendors: VendorCardDto[] = [
     coverUrl: null,
     town: "Accra",
     area: "Osu",
+    rating: null,
     isOpen: true,
     pickupEnabled: true,
     deliveryEnabled: true,
@@ -156,6 +158,7 @@ const vendors: VendorCardDto[] = [
     coverUrl: null,
     town: "Kumasi",
     area: "Adum",
+    rating: null,
     isOpen: false,
     pickupEnabled: true,
     deliveryEnabled: false,

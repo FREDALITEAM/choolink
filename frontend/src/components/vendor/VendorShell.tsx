@@ -15,6 +15,7 @@ import {
   Landmark,
   HandCoins,
   Store,
+  Star,
   ShieldCheck,
   Users,
 } from "lucide-react";
@@ -52,6 +53,7 @@ const MAIN: Item[] = [
 ];
 const MORE: Item[] = [
   { href: "/vendor/analytics" as Route, label: "Analytics", icon: BarChart3 },
+  { href: "/vendor/reviews" as Route, label: "Reviews", icon: Star },
   { href: "/vendor/payouts" as Route, label: "Payouts", icon: Landmark, ownerOnly: true },
   { href: "/vendor/settings/payout" as Route, label: "Payout account", icon: Landmark, ownerOnly: true },
   { href: "/vendor/balance" as Route, label: "What you owe", icon: HandCoins, ownerOnly: true },

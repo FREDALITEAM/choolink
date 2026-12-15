@@ -10,6 +10,7 @@ import type {
   PaymentDto,
   PaymentStatusDto,
 } from "@/lib/api/types/order";
+import type { ReviewDto } from "@/lib/api/types/review";
 import { toast } from "@/lib/toast";
 import { pollingOptions } from "@/lib/hooks/polling";
 
@@ -65,6 +66,35 @@ export function useOrder(id: string) {
       Boolean(query.state.data && isActive(query.state.data.status)),
     ),
   });
+}
+
+type SavedReviewDto = ReviewDto & { canEdit: boolean };
+type SaveReviewBody = { rating: number; comment: string | null };
+
+export function useSaveOrderReview(orderId: string) {
+  const queryClient = useQueryClient();
+  const mutation = useMutation({
+    mutationFn: async (body: SaveReviewBody) =>
+      (await api.put<SavedReviewDto>(`orders/${orderId}/review`, { body })).data,
+    onSuccess: async (review) => {
+      toast.success("Thanks for your review");
+      queryClient.setQueryData<OrderDto>(orderKeys.detail(orderId), (current) =>
+        current
+          ? {
+              ...current,
+              review: {
+                enabled: true,
+                canReview: false,
+                canEdit: review.canEdit,
+                review: { ...review, hidden: false },
+              },
+            }
+          : current,
+      );
+      await queryClient.invalidateQueries({ queryKey: orderKeys.detail(orderId) });
+    },
+  });
+  return { mutateAsync: mutation.mutateAsync, isPending: mutation.isPending };
 }
 
 export type CreateOrderBody = {

@@ -46,6 +46,7 @@ Vendor endpoints accept `X-Vendor-Id` when the user belongs to several vendors. 
 | GET | `/marketplace/home` | none | Home sections: trending, popular, featured, available now, categories |
 | GET | `/marketplace/categories` | none | Food categories |
 | GET | `/marketplace/meals` | none | Search and filter meals |
+| GET | `/marketplace/vendors/{slug}/reviews` | none | A store's visible reviews (newest first). meta.summary: { enabled, rating { average, count } (only from reviews.min_to_show), count, distribution } |
 | GET | `/marketplace/meals/{id}` | optional | Meal detail with extras and vendor |
 | GET | `/marketplace/vendors` | none | Search vendors |
 | GET | `/marketplace/vendors/{slug}` | none | Vendor storefront with menu |
@@ -75,6 +76,9 @@ Vendor endpoints accept `X-Vendor-Id` when the user belongs to several vendors. 
 | DELETE | `/vendor/staff/{id}` | vendor member (owner) | Remove a staff member |
 | GET | `/vendor/analytics` | vendor member | Sales analytics (?period=today|week|month|last30, or custom with from/to) |
 | GET | `/vendor/payouts` | vendor member (owner) | Real payout statuses from Paystack: waiting / pending (expected date) / paid out / refund deductions / blocked, with updatedAt (?period=…) |
+| GET | `/vendor/reviews` | vendor member | The store's reviews (?unanswered=true). meta.summary has the true average and distribution |
+| POST | `/vendor/reviews/{id}/reply` | vendor member (owner) | Owner: one public reply per review ({ reply }) |
+| GET | `/vendor/reliability` | vendor member | How many of the store's paid orders went through without a vendor failure (no answer in time, rejected, cancelled by the store), accept and prep speed (?days=) |
 | GET | `/vendor/analytics/orders.csv` | vendor member (owner) | Orders export (CSV) |
 | GET | `/vendor/meals` | vendor member | Menu |
 | POST | `/vendor/meals` | vendor member | Add a meal with extras |
@@ -108,6 +112,7 @@ Vendor endpoints accept `X-Vendor-Id` when the user belongs to several vendors. 
 | GET | `/orders` | signed in | My orders |
 | GET | `/orders/{id}` | signed in | Order detail (pickup: 2-digit collection code once paid; delivery: the delivery guy's name and phone once sent out) |
 | POST | `/orders/{id}/received` | signed in | Delivery: the buyer confirms the food arrived |
+| PUT | `/orders/{id}/review` | signed in | Rate a COMPLETED order 1-5 stars with an optional comment ({ rating, comment }); creates the review, or changes it for reviews.edit_hours until the store replies. The order detail returns review { enabled, canReview, canEdit, review } |
 | POST | `/orders/{id}/pay` | signed in | Start Paystack payment (returns authorizationUrl) |
 | PATCH | `/orders/{id}/items` | signed in | Change quantities/extras of the meals already in an unpaid order, or remove one (never add new meals); refused while someone is paying |
 | PATCH | `/orders/{id}/delivery` | signed in | Change delivery details before acceptance |
@@ -135,6 +140,11 @@ Vendor endpoints accept `X-Vendor-Id` when the user belongs to several vendors. 
 | GET | `/admin/analytics` | administrator: ANALYTICS_VIEW | Platform analytics |
 | GET | `/admin/payouts` | administrator: PAYMENTS_MANAGE | Payouts needing attention (blocked / failed / pending) and refunds awaiting Paystack's deduction figures |
 | POST | `/admin/payouts/sync` | administrator: PAYMENTS_MANAGE | Refresh the copy of Paystack's payouts now |
+| GET | `/admin/reviews` | administrator: VENDORS_VIEW | All reviews (?status=VISIBLE|HIDDEN, ?vendorId, ?maxRating=2 for low ratings, ?search) |
+| POST | `/admin/reviews/{id}/hide` | administrator: VENDORS_MANAGE | Hide a review that breaks the rules ({ reason }); it leaves the ratings and stays on record |
+| POST | `/admin/reviews/{id}/unhide` | administrator: VENDORS_MANAGE | Make a hidden review visible again |
+| GET | `/admin/reliability` | administrator: VENDORS_VIEW | Vendors ordered by reliability, lowest first (?below=true only those under the alert level) |
+| GET | `/admin/vendors/{id}/reliability` | administrator: VENDORS_VIEW | One vendor's reliability (?days=) |
 | GET | `/admin/vendors/{id}/payouts` | administrator: PAYMENTS_MANAGE | One vendor's payout statuses (?period=…) |
 | GET | `/admin/analytics/vendors/{id}` | administrator: ANALYTICS_VIEW | One vendor's analytics |
 | GET | `/admin/reports/orders.csv` | administrator: REPORTS_EXPORT | All orders (CSV) |

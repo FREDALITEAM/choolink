@@ -14,6 +14,9 @@ import { dayName, shortTime } from "@/lib/format/hours";
 import { formatGhs } from "@/lib/format/money";
 import { useNowMinute } from "@/lib/hooks/useNowMinute";
 import { cn } from "@/lib/utils";
+import { useSetting } from "@/lib/config/ConfigProvider";
+import { RatingSummary } from "@/components/shared/ReviewRating";
+import { ReviewsSection } from "./ReviewsSection";
 import { mealToCard } from "./mappers";
 import { closedReason } from "./storeState";
 
@@ -117,6 +120,7 @@ function MenuNav({ sections }: { sections: { id: string; name: string }[] }) {
 
 export function StorefrontView({ data }: { data: StorefrontDto }) {
   const { vendor, deliveryZones, menu } = data;
+  const reviewsEnabled = useSetting("reviews.enabled", false);
   const now = useNowMinute();
   const reason = closedReason(vendor.availability, vendor.hours, now);
   const sections = menu.map((s) => ({ id: s.categoryId ?? "other", name: s.categoryName }));
@@ -154,6 +158,7 @@ export function StorefrontView({ data }: { data: StorefrontDto }) {
               <MapPin size={16} strokeWidth={1.75} aria-hidden />
               {vendor.location.area}, {vendor.location.town}
             </p>
+            {reviewsEnabled ? <RatingSummary rating={vendor.rating} /> : null}
           </div>
           {vendor.description ? (
             <p className="max-w-prose text-[15px] leading-[22px] text-ink">{vendor.description}</p>
@@ -198,6 +203,8 @@ export function StorefrontView({ data }: { data: StorefrontDto }) {
           </Button>
         </div>
       </header>
+
+      {reviewsEnabled ? <ReviewsSection slug={vendor.slug} /> : null}
 
       <div className="grid gap-4 md:grid-cols-2">
         <Card className="p-4">

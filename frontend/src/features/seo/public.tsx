@@ -202,6 +202,7 @@ function seoMealToCard(meal: SeoMeal): CardDto {
       logoUrl: null,
       town: meal.town,
       area: meal.area,
+      rating: null,
     },
     label: null,
   };

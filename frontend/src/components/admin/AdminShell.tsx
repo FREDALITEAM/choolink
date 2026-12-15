@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   BadgePercent,
+  Activity,
   Banknote,
   ClipboardList,
   FileBarChart,
@@ -20,6 +21,7 @@ import {
   RotateCcw,
   Settings,
   ShieldCheck,
+  Star,
   Store,
   UserCog,
   Users,
@@ -55,6 +57,13 @@ const ITEMS: Item[] = [
     exact: true,
   },
   { href: "/admin/vendors" as Route, label: "Vendors", icon: Store, perm: Permission.VENDORS_VIEW },
+  { href: "/admin/reviews" as Route, label: "Reviews", icon: Star, perm: Permission.VENDORS_VIEW },
+  {
+    href: "/admin/reliability" as Route,
+    label: "Reliability",
+    icon: Activity,
+    perm: Permission.VENDORS_VIEW,
+  },
   {
     href: "/admin/orders" as Route,
     label: "Orders",

@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import { FoodImage } from "./FoodImage";
 import { LinkPendingVeil } from "./LinkPendingVeil";
 import { Price } from "./Price";
+import { RatingSummary } from "./ReviewRating";
 
 type Props = {
   meal: CardDto;
@@ -33,7 +34,7 @@ const LABELS: Record<CardLabel, { text: string; tone: "gold" | "neutral" }> = {
 /**
  * A meal in a grid or row: photo, name, the kitchen (logo, name, area), price, how it can be had, and the quick "+".
  * The whole card opens the meal; the kitchen name opens its storefront. Only what the API says is shown: no ratings,
- * no invented popularity. Server-rendered; only the "+" hydrates.
+ * a rating appears only when the API supplies one. Server-rendered; only the "+" hydrates.
  */
 export function FoodCard({ meal, quickAdd, priority, className }: Props) {
   const label = meal.label ? LABELS[meal.label] : null;
@@ -131,6 +132,7 @@ export function FoodCard({ meal, quickAdd, priority, className }: Props) {
               <MapPin size={11} strokeWidth={2} aria-hidden className="shrink-0" />
               <span className="truncate">{meal.vendor.area}</span>
             </span>
+            <RatingSummary rating={meal.vendor.rating} className="mt-0.5" />
           </span>
         </Link>
 

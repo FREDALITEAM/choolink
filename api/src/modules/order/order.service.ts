@@ -10,6 +10,7 @@ import { buildPaginationMeta } from "@/lib/http/pagination";
 import { formatGhs, rowsOf, pesewasToGhs } from "@/lib/money/money";
 import { randomToken, safeEqualHex, sha256Hex } from "@/lib/security/crypto";
 import { dispatchAfterCommit, notify, topicFor, vendorMemberIds } from "@/lib/notifications/notify";
+import { ReviewService } from "@/modules/review/review.service";
 import { NotificationType, type NotificationTypeName } from "@/lib/notifications/types";
 import { queueSms } from "@/lib/notifications/smsOutbox";
 import { generateHandoverCode, generateOrderCode } from "@/utils/helpers/codes";
@@ -50,6 +51,9 @@ async function insertOrder(m: EntityManager, cols: Record<string, unknown>): Pro
 }
 
 /** Customer-facing notification for a status change (one place, so wording stays consistent). */
+/** One extra sentence on the completion message while reviews are on (the order page then offers the rating). */
+async function reviewHint(m: EntityManager) { return (await PlatformSettingService.value("reviews.enabled", m)) === true ? " How was it? You can rate it in the app." : ""; }
+
 async function tellCustomer(m: EntityManager, o: OrderRow, type: NotificationTypeName, title: string, body: string, opts: { sms?: string; urgency?: "normal" | "high" } = {}) {
   await notify(m, { type, userIds: [o.customer_user_id], title, body, url: `/orders/${o.id}`, dedupeKey: `${type}:${o.id}:${o.row_version}`,
     push: { urgency: opts.urgency ?? "normal", topic: topicFor("o", o.id) }, sms: opts.sms ? { to: [o.recipient_phone], orderId: o.id, body: opts.sms } : undefined });
@@ -87,7 +91,7 @@ async function completeDelivery(m: EntityManager, o: OrderRow, by: "VENDOR" | "R
   const note = { RIDER_LINK: "Delivered (marked by the delivery guy)", VENDOR_CONFIRMED: "Delivered (marked by the vendor)", CUSTOMER_CONFIRMED: "Received (confirmed by the buyer)" }[method];
   await transition(m, o, "COMPLETED", by, userId, note, { handover_verified_at: new Date(), handover_method: method, rider_token_hash: null, rider_token_expires_at: null });
   await writeAuditLog({ actorUserId: userId, vendorId: o.vendor_id, category: AuditCategory.ORDER, action: AuditAction.ORDER_COMPLETED, entityType: "orders", entityId: o.id, summary: note, meta }, m);
-  await tellCustomer(m, o, NotificationType.ORDER_COMPLETED, "Delivered. Enjoy your chop!", `Order ${o.code} is complete. Thank you for using ChooLink.`);
+  await tellCustomer(m, o, NotificationType.ORDER_COMPLETED, "Delivered. Enjoy your chop!", `Order ${o.code} is complete. Thank you for using ChooLink.${await reviewHint(m)}`);
 }
 
 /** SMS to the delivery guy (not a ChooLink user): who to call, where to go, and the link to mark it delivered. */
@@ -265,7 +269,7 @@ export const OrderService = {
     if (o.customer_user_id !== actor.userId) throw Errors.notFound("Order"); // never reveal someone else's order
     const detail = await orderDetail(db, o, "customer");
     return { ...detail, refunds: await RefundService.forOrder(o.id, "customer"), payForMe: o.payment_mode === "PAY_FOR_ME" ? await PayForMeService.forOrder(o.id) : null,
-      community: o.payment_mode === "COMMUNITY" ? await CommunityService.forOrder(o.id) : null };
+      community: o.payment_mode === "COMMUNITY" ? await CommunityService.forOrder(o.id) : null, review: await ReviewService.forOrder(o, actor.userId) };
   },
 
   /** Customer changes where to deliver, until the food has left the kitchen. */
@@ -574,7 +578,7 @@ export const OrderService = {
       await writeAuditLog({ actorUserId: actor.userId, vendorId: o.vendor_id, category: AuditCategory.ORDER, action: AuditAction.ORDER_COMPLETED, entityType: "orders", entityId: o.id,
         summary: `Collected: order ${o.code}${o.daily_number !== null ? `, number ${formatDailyNumber(o.daily_number)}` : ""}`,
         newValues: { reference: o.code, orderNumber: o.daily_number === null ? null : formatDailyNumber(o.daily_number), method: "CODE" }, meta }, m);
-      await tellCustomer(m, o, NotificationType.ORDER_COMPLETED, "Collected. Enjoy your chop!", `Order ${orderRef(o)} is complete. Thank you for using ChooLink.`);
+      await tellCustomer(m, o, NotificationType.ORDER_COMPLETED, "Collected. Enjoy your chop!", `Order ${orderRef(o)} is complete. Thank you for using ChooLink.${await reviewHint(m)}`);
       return { ok: true as const };
     });
     dispatchAfterCommit();

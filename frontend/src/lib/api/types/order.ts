@@ -1,3 +1,5 @@
+import type { OrderReviewDto } from "./review";
+
 // mirrors Problem in order/pricing.ts
 export type QuoteProblemCode =
   | "STORE_CLOSED"
@@ -188,6 +190,7 @@ export type OrderDto = OrderSummaryDto & {
   refunds: RefundDto[];
   payForMe: PayForMeInfoDto | null;
   community: CommunityInfoDto | null;
+  review: OrderReviewDto;
 };
 
 // mirrors paymentDto() in payment/payment.service.ts

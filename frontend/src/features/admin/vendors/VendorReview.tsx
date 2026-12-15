@@ -6,6 +6,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { StatCard } from "@/components/shared/StatCard";
 import { StatusBadge } from "@/components/shared/StatusBadge";
+import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -21,6 +22,7 @@ import { ApiError } from "@/lib/api/errors";
 import type { AdminVendorBalancesDto, AdminVendorDto } from "@/lib/api/types/admin";
 import type { StorefrontDto } from "@/lib/api/types/marketplace";
 import type { VendorAnalyticsDto } from "@/lib/api/types/vendor";
+import type { AdminVendorReliabilityDetailDto } from "@/lib/api/types/review";
 import { Permission, hasPermission, type PermissionCode } from "@/lib/auth/permissions";
 import { formatDate, formatDateTime } from "@/lib/format/dates";
 import { dayName, shortTime } from "@/lib/format/hours";
@@ -224,6 +226,65 @@ function Analytics({ vendorId }: { vendorId: string }) {
   );
 }
 
+function VendorReliability({ vendorId }: { vendorId: string }) {
+  const reliability = useAdminGet<AdminVendorReliabilityDetailDto>(
+    `admin/vendors/${vendorId}/reliability`,
+  );
+  if (reliability.isPending) return <Skeleton className="h-48 rounded-xl" />;
+  if (reliability.isError) {
+    return (
+      <ErrorState
+        error={reliability.error}
+        onRetry={() => void reliability.refetch()}
+        retrying={reliability.isFetching}
+      />
+    );
+  }
+  const data = reliability.data;
+  return (
+    <Card className="flex flex-col gap-4 p-4 md:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-[18px] leading-6 font-bold text-navy">Order reliability</h2>
+          <p className="mt-1 text-[13px] leading-[18px] text-ink-muted">
+            Last {data.periodDays} days
+          </p>
+        </div>
+        {data.belowLevel ? <Badge tone="danger">Below level</Badge> : null}
+      </div>
+      <DetailList
+        rows={[
+          ["Paid orders", data.paidOrders],
+          ["Orders completed", data.completed],
+          [
+            "Reliability",
+            data.enoughOrders && data.reliabilityPercent !== null
+              ? `${String(data.reliabilityPercent)}%`
+              : `Not measured yet (${data.minOrders} paid orders required)`,
+          ],
+          ["Alert level", `${String(data.levelPercent)}%`],
+          ["Timed out", data.timedOut],
+          ["Rejected", data.rejected],
+          ["Cancelled by vendor", data.cancelledByVendor],
+          [
+            "Average accept time",
+            data.avgAcceptMinutes === null ? null : `${String(data.avgAcceptMinutes)} min`,
+          ],
+          [
+            "Average preparation time",
+            data.avgPrepMinutes === null ? null : `${String(data.avgPrepMinutes)} min`,
+          ],
+        ]}
+      />
+      {data.belowLevel ? (
+        <p className="rounded-lg border border-danger/30 bg-danger/5 px-3 py-2 text-[14px] font-semibold text-danger">
+          This vendor is below the configured reliability level.
+        </p>
+      ) : null}
+    </Card>
+  );
+}
+
 function CommissionFields({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (
     <FormField
@@ -293,6 +354,7 @@ export function VendorReview({ id }: { id: string }) {
           Last review note{v.reviewedAt ? ` (${formatDate(v.reviewedAt)})` : ""}: {v.reviewNote}
         </FormAlert>
       ) : null}
+      <VendorReliability vendorId={v.id} />
       {manage ? (
         <Card className="flex flex-col gap-3 p-4 md:p-5">
           <div className="flex items-center justify-between gap-3">

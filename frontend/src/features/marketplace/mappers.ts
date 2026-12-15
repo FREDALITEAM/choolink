@@ -5,7 +5,7 @@ export function mealToCard(
   meal: MealDto,
   vendor: Pick<
     PublicVendorDto,
-    "id" | "name" | "slug" | "logoUrl" | "canOrder" | "pickupEnabled" | "deliveryEnabled"
+    "id" | "name" | "slug" | "logoUrl" | "rating" | "canOrder" | "pickupEnabled" | "deliveryEnabled"
   > & {
     location: { town: string; area: string };
   },
@@ -32,6 +32,7 @@ export function mealToCard(
       logoUrl: vendor.logoUrl,
       town: vendor.location.town,
       area: vendor.location.area,
+      rating: vendor.rating,
     },
     label: null,
   };

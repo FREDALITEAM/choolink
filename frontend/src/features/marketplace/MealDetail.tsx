@@ -26,6 +26,7 @@ import { OWN_STORE_MESSAGE, useAddToCart, useIsOwnStore } from "@/features/cart/
 import { MAX_LINE_QUANTITY, useBuyNowStore, type CartExtra } from "@/features/cart/store";
 import type { PaymentMode } from "@/lib/api/types/order";
 import { useSetting } from "@/lib/config/ConfigProvider";
+import { RatingSummary } from "@/components/shared/ReviewRating";
 import type { ExtraDto, MealDetailDto } from "@/lib/api/types/marketplace";
 import { addGhs, formatGhs, mulGhs } from "@/lib/format/money";
 import { cn } from "@/lib/utils";
@@ -366,6 +367,7 @@ export function MealDetail({ meal, onAdded, priorityImage, showName = true }: Pr
   const searchParams = useSearchParams();
   const highlightedExtraId = searchParams.get("chooseExtra");
   const communityEnabled = useSetting("community.enabled", true);
+  const reviewsEnabled = useSetting("reviews.enabled", false);
   const addToCart = useAddToCart();
   const now = useNowMinute();
   const [quantity, setQuantity] = useState(1);
@@ -474,6 +476,7 @@ export function MealDetail({ meal, onAdded, priorityImage, showName = true }: Pr
               <span className="truncate text-[13px] leading-[18px] text-ink-muted">
                 {meal.vendor.location.area}, {meal.vendor.location.town}
               </span>
+              {reviewsEnabled ? <RatingSummary rating={meal.vendor.rating} /> : null}
             </span>
           </Link>
           <Price

@@ -14,6 +14,7 @@ import {
   ClipboardList,
   Plus,
   Sparkles,
+  Star,
   Store,
 } from "lucide-react";
 import { StatCard } from "@/components/shared/StatCard";
@@ -40,6 +41,7 @@ import {
   useVendorAnalytics,
   useVendorBalance,
   useVendorOrders,
+  useVendorReliability,
 } from "../hooks";
 import { BoardCard } from "../orders/OrdersBoard";
 import { useVendorRefundPolicy } from "../refund-policy/policy";
@@ -422,7 +424,81 @@ const LINKS = [
   { href: "/vendor/menu", label: "Menu", description: "Update meals and prices", icon: ChefHat },
   { href: "/vendor/storefront", label: "Storefront", description: "Edit your shop details", icon: Store },
   { href: "/vendor/analytics", label: "Analytics", description: "Review your performance", icon: BarChart3 },
+  { href: "/vendor/reviews", label: "Reviews", description: "Hear from your customers", icon: Star },
 ] as const;
+
+function ReliabilityCard({ vendorId }: { vendorId: string }) {
+  const reliability = useVendorReliability(vendorId);
+  if (reliability.isPending) return <Skeleton className="h-52 rounded-2xl" />;
+  if (reliability.isError) {
+    return (
+      <ErrorState
+        error={reliability.error}
+        onRetry={() => void reliability.refetch()}
+        retrying={reliability.isFetching}
+      />
+    );
+  }
+
+  const data = reliability.data;
+  const measured = data.enoughOrders && data.reliabilityPercent !== null;
+  return (
+    <Card className="flex flex-col gap-4 border-navy-100 bg-white p-4 md:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-[18px] leading-6 font-bold text-navy">Order reliability</h2>
+          <p className="mt-1 text-[13px] leading-[18px] text-ink-muted">
+            A helpful view of how orders are going over the last {data.periodDays} days.
+          </p>
+        </div>
+        {measured ? (
+          <p className="rounded-full bg-success-50 px-3 py-1.5 text-[14px] leading-5 font-bold text-success">
+            {String(data.reliabilityPercent)}% of your paid orders went through
+          </p>
+        ) : (
+          <p className="rounded-xl bg-navy-50 px-3 py-2 text-[13px] leading-5 font-semibold text-navy">
+            We start measuring after {data.minOrders} paid orders
+          </p>
+        )}
+      </div>
+      <dl className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+        {[
+          ["Timed out", data.timedOut, "not answered in time"],
+          ["Rejected", data.rejected, "orders"],
+          ["Cancelled by you", data.cancelledByVendor, "orders"],
+        ].map(([label, count, note]) => (
+          <div key={String(label)} className="rounded-xl border border-line bg-canvas p-3">
+            <dt className="text-[12px] leading-4 font-semibold text-ink-muted">{label}</dt>
+            <dd className="mt-1 text-[22px] leading-7 font-extrabold text-navy tabular-nums">
+              {count}
+            </dd>
+            <p className="text-[11px] leading-4 text-ink-muted">{note}</p>
+          </div>
+        ))}
+      </dl>
+      <div className="flex flex-wrap gap-x-6 gap-y-2 border-t border-line pt-3 text-[13px] leading-[18px] text-ink-muted">
+        <p>
+          You accept in about{" "}
+          <span className="font-bold text-navy">
+            {data.avgAcceptMinutes === null ? "—" : `${String(data.avgAcceptMinutes)} min`}
+          </span>
+        </p>
+        <p>
+          You prepare in about{" "}
+          <span className="font-bold text-navy">
+            {data.avgPrepMinutes === null ? "—" : `${String(data.avgPrepMinutes)} min`}
+          </span>
+        </p>
+      </div>
+      {data.belowLevel ? (
+        <div className="flex flex-col gap-1 rounded-xl border border-warning/40 bg-warning-50 px-3 py-2.5 text-[13px] leading-5 text-navy">
+          <p className="font-bold">A gentle heads-up</p>
+          <p>Pause new orders when you are too busy so customers are not let down.</p>
+        </div>
+      ) : null}
+    </Card>
+  );
+}
 
 export function VendorOverview() {
   const { active } = useVendor();
@@ -524,6 +600,7 @@ export function VendorOverview() {
           ) : null}
           <StatusPanel key={active.id} vendor={query.data} />
           <PayoutBanner vendor={query.data} />
+          {query.data.status !== "REJECTED" ? <ReliabilityCard vendorId={active.id} /> : null}
           {query.data.status === "VERIFIED" || query.data.status === "SUSPENDED" ? <Today /> : null}
           {query.data.status === "PENDING_REVIEW" || query.data.status === "CHANGES_REQUESTED" ? (
             <Checklist vendor={query.data} />

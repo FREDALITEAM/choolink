@@ -7,6 +7,17 @@ import type {
   VendorPayoutPlatformTotalsDto,
 } from "./vendor";
 import type { VendorStatus } from "./auth";
+import type {
+  AdminReviewDto,
+  AdminVendorReliabilityDetailDto,
+  AdminVendorReliabilityDto,
+} from "./review";
+
+export type {
+  AdminReviewDto,
+  AdminVendorReliabilityDetailDto,
+  AdminVendorReliabilityDto,
+};
 
 // mirrors userDto() in admin.service.ts
 export type AdminUserDto = {

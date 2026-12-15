@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/Badge";
 import type { VendorCardDto } from "@/lib/api/types/marketplace";
 import { vendorHref } from "@/lib/routes";
 import { cn } from "@/lib/utils";
+import { RatingSummary } from "./ReviewRating";
 
 type Props = { vendor: VendorCardDto; className?: string };
 
@@ -49,6 +50,7 @@ export function VendorCard({ vendor, className }: Props) {
           <p className="line-clamp-1 text-[13px] leading-[18px] font-medium text-ink-muted">
             {vendor.area}, {vendor.town}
           </p>
+          <RatingSummary rating={vendor.rating} />
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1">
             <Badge tone={vendor.isOpen ? "success" : "neutral"}>
               {vendor.isOpen ? "Open now" : "Closed"}

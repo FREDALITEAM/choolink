@@ -2,6 +2,7 @@ import type { VendorRole, VendorStatus } from "./auth";
 import type { DeliveryZoneDto, PublicVendorDto } from "./marketplace";
 import type { OrderEventDto } from "./marketplace";
 import type { OrderSummaryDto } from "./order";
+import type { ReliabilityDto } from "./review";
 
 export type ManualStatus = "AUTO" | "OPEN" | "CLOSED";
 export type PayoutStatus = "NOT_SET" | "PENDING" | "ACTIVE" | "FAILED";
@@ -230,6 +231,7 @@ export type VendorAnalyticsDto = {
     payouts: VendorPayoutPlatformTotalsDto;
     notes: string;
   };
+
   daily: { day: string; orders: number; grossGhs: string }[];
   bestSellers: {
     mealId: string;
@@ -250,6 +252,8 @@ export type VendorAnalyticsDto = {
     paidAt: string;
   }[];
 };
+
+export type VendorReliabilityDto = ReliabilityDto;
 
 // what the apply, profile and hours forms send (readProfile() in vendor.controller.ts)
 export type VendorProfileInput = {

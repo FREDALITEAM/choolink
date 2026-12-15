@@ -38,6 +38,8 @@ const ICONS: Record<string, LucideIcon> = {
   ORDER_COMPLETED: CheckCircle2,
   ORDER_CANCELLED: Ban,
   ORDER_EXPIRED: TimerOff,
+  REVIEW_REPLY: MessageSquareWarning,
+  REVIEW_HIDDEN: MessageSquareWarning,
   CANCELLATION_DECIDED: ClipboardList,
   REFUND_UPDATE: RotateCcw,
   ADMIN_ALERT: MessageSquareWarning,
@@ -53,6 +55,8 @@ const ICONS: Record<string, LucideIcon> = {
   VENDOR_ORDER_CANCELLED: Ban,
   VENDOR_APPLICATION_UPDATE: Store,
   VENDOR_PAYOUT_UPDATE: Landmark,
+  VENDOR_NEW_REVIEW: MessageSquareWarning,
+  VENDOR_RELIABILITY: CheckCircle2,
 };
 
 const dayKey = (iso: string | number) => new Date(iso).toISOString().slice(0, 10); // UTC = Ghana time
@@ -81,15 +85,39 @@ export function NotificationItems({
   async function open(n: NotificationDto) {
     if (!n.read) markRead([n.id]);
     onNavigate?.();
-    const target =
-      n.type === "VENDOR_POLICY_UPDATE"
-        ? "/vendor/refund-policy"
-        : n.type === "VENDOR_DEBT_UPDATE"
-          ? (n.url ?? "/vendor/balance")
-          : (n.url ??
-            (n.type === "ADMIN_ALERT" && typeof n.data?.refundId === "string"
-              ? `/admin/refunds/${n.data.refundId}`
-              : null));
+    let target: string | null | undefined;
+    switch (n.type) {
+      case "REVIEW_REPLY":
+      case "REVIEW_HIDDEN":
+        target =
+          n.url ??
+          (typeof n.data?.orderId === "string" ? `/orders/${n.data.orderId}` : undefined);
+        break;
+      case "VENDOR_NEW_REVIEW":
+        target = "/vendor/reviews";
+        break;
+      case "VENDOR_RELIABILITY":
+        target = "/vendor";
+        break;
+      case "VENDOR_POLICY_UPDATE":
+        target = "/vendor/refund-policy";
+        break;
+      case "VENDOR_DEBT_UPDATE":
+        target = n.url ?? "/vendor/balance";
+        break;
+      case "ADMIN_ALERT":
+        target =
+          (n.url?.startsWith("/admin/vendors/") && typeof n.data?.vendorId === "string"
+            ? n.url
+            : undefined) ??
+          n.url ??
+          (typeof n.data?.refundId === "string"
+            ? `/admin/refunds/${n.data.refundId}`
+            : undefined);
+        break;
+      default:
+        target = n.url;
+    }
     if (!target) return;
     let safeTarget = "/notifications";
     if (target.startsWith("/") && !target.startsWith("//")) {

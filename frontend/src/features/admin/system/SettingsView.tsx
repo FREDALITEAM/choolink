@@ -1,7 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { Search } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
 import { NetworkButton } from "@/components/ui/NetworkButton";
 import { Card } from "@/components/ui/Card";
 import { ErrorState } from "@/components/ui/ErrorState";
@@ -11,6 +13,7 @@ import { MoneyInput, PercentInput } from "@/components/ui/MoneyInput";
 import { RadioCardGroup } from "@/components/ui/RadioCardGroup";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Switch } from "@/components/ui/Switch";
+import { Select } from "@/components/ui/Select";
 import { errorMessage } from "@/lib/api/errors";
 import { useUnsavedChanges } from "@/lib/hooks/useUnsavedChanges";
 import type { PushHealthDto, SettingDto } from "@/lib/api/types/admin";
@@ -24,6 +27,8 @@ const GROUPS: { prefix: string; title: string; extraPrefixes?: string[] }[] = [
   { prefix: "pay_for_me.", title: "Pay for Me" },
   { prefix: "community.", title: "Community" },
   { prefix: "marketplace.", title: "Marketplace" },
+  { prefix: "reviews.", title: "Reviews" },
+  { prefix: "vendors.", title: "Vendor reliability" },
   { prefix: "support.", title: "Support" },
   { prefix: "refunds.", title: "Refunds" },
   { prefix: "vendor_debt.", title: "Vendor debt" },
@@ -48,6 +53,41 @@ const settingLabel = (setting: SettingDto) =>
     ? "Refund of the customer's Paystack fee"
     : (setting.label ?? label(setting.key));
 
+function getSettingGroups(settings: SettingDto[]) {
+  const known = GROUPS.map((group) => ({
+    group,
+    items: settings.filter(
+      (setting) =>
+        setting.key.startsWith(group.prefix) ||
+        group.extraPrefixes?.some((prefix) => setting.key.startsWith(prefix)),
+    ),
+  }));
+  const isKnown = (setting: SettingDto) =>
+    GROUPS.some(
+      (group) =>
+        setting.key.startsWith(group.prefix) ||
+        group.extraPrefixes?.some((prefix) => setting.key.startsWith(prefix)),
+    );
+  const extra = new Map<string, { group: { prefix: string; title: string }; items: SettingDto[] }>();
+  for (const setting of settings.filter((item) => !isKnown(item))) {
+    const namespace = setting.key.split(".")[0] || "other";
+    const prefix = `${namespace}.`;
+    const existing = extra.get(prefix);
+    if (existing) {
+      existing.items.push(setting);
+    } else {
+      extra.set(prefix, {
+        group: {
+          prefix,
+          title: namespace.charAt(0).toUpperCase() + namespace.slice(1).replace(/_/g, " "),
+        },
+        items: [setting],
+      });
+    }
+  }
+  return [...known.filter(({ items }) => items.length > 0), ...extra.values()];
+}
+
 /** How a value reads in a sentence: "7.5%", "GH₵1.50", or as typed. */
 function shown(setting: SettingDto, value: string): string {
   if (value === "") return "empty";
@@ -64,11 +104,13 @@ function SettingRow({
   disabled = false,
   disabledNote,
   onDraftChange,
+  highlighted = false,
 }: {
   setting: SettingDto;
   disabled?: boolean;
   disabledNote?: string;
   onDraftChange?: (value: string) => void;
+  highlighted?: boolean;
 }) {
   const write = useAdminWrite();
   const initial = setting.value === null ? "" : String(setting.value);
@@ -78,6 +120,11 @@ function SettingRow({
   const [confirming, setConfirming] = useState(false);
   const [pending, setPending] = useState(false);
   const id = `setting-${setting.key}`;
+  const rowFocus = {
+    id: `setting-${encodeURIComponent(setting.key)}`,
+    tabIndex: -1 as const,
+    className: "-mx-3 rounded-lg border border-transparent px-3 focus:outline-none",
+  };
   const dirty = setting.type !== "bool" && text.trim() !== savedText;
   const guard = useUnsavedChanges(dirty && !pending);
   const change = (value: string) => {
@@ -137,20 +184,22 @@ function SettingRow({
   }
 
   const settingName = settingLabel(setting);
-  const header = (
-    <div className="flex flex-wrap items-center gap-2">
-      <span className="font-semibold text-navy">{settingName}</span>
-      {setting.isDefault ? <Badge tone="neutral">Default</Badge> : null}
-      <code className="text-[12px] text-ink-muted">{setting.key}</code>
-    </div>
-  );
-
   if (setting.type === "bool") {
     return (
       <>
-        <li className="flex items-start justify-between gap-4 py-4">
+        <li {...rowFocus} className={`${rowFocus.className} flex items-start justify-between gap-4 py-4`}>
           <div className="flex flex-col gap-1">
-            {header}
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={`font-semibold text-navy ${
+                  highlighted ? "setting-search-underline" : ""
+                }`}
+              >
+                {settingName}
+              </span>
+              {setting.isDefault ? <Badge tone="neutral">Default</Badge> : null}
+              <code className="text-[12px] text-ink-muted">{setting.key}</code>
+            </div>
             <p id={`${id}-help`} className="text-[13px] leading-[18px] text-ink-muted">
               {setting.description}
             </p>
@@ -186,8 +235,18 @@ function SettingRow({
         : `Default ${String(setting.default)}`;
 
   return (
-    <li className="flex flex-col gap-2 py-4">
-      {header}
+    <li {...rowFocus} className={`${rowFocus.className} flex flex-col gap-2 py-4`}>
+      <div className="flex flex-wrap items-center gap-2">
+        <span
+          className={`font-semibold text-navy ${
+            highlighted ? "setting-search-underline" : ""
+          }`}
+        >
+          {settingName}
+        </span>
+        {setting.isDefault ? <Badge tone="neutral">Default</Badge> : null}
+        <code className="text-[12px] text-ink-muted">{setting.key}</code>
+      </div>
       <FormField
         label={settingName}
         help={`${setting.description} (${hint})`}
@@ -280,10 +339,12 @@ function SettingGroup({
   group,
   items,
   refundFeeSetting,
+  highlightedKey,
 }: {
   group: (typeof GROUPS)[number];
   items: SettingDto[];
   refundFeeSetting?: SettingDto;
+  highlightedKey: string | null;
 }) {
   const payerSetting = items.find((setting) => setting.key === "payments.paystack_fee_payer");
   const feeSetting = items.find((setting) => setting.key === "payments.customer_fee_percent");
@@ -296,22 +357,35 @@ function SettingGroup({
           if (setting.key === "payments.paystack_fee_payer" && feeSetting) {
             return (
               <div key={`${setting.key}:${String(setting.value)}:${String(feeSetting.value)}`}>
-                <PaystackFeeSettings payerSetting={setting} feeSetting={feeSetting} />
+                <PaystackFeeSettings
+                  payerSetting={setting}
+                  feeSetting={feeSetting}
+                  highlightedKey={highlightedKey}
+                />
                 {group.prefix === "commission." && refundFeeSetting ? (
                   <SettingRow
                     key={`${refundFeeSetting.key}:${String(refundFeeSetting.value)}`}
                     setting={refundFeeSetting}
+                    highlighted={highlightedKey === refundFeeSetting.key}
                   />
                 ) : null}
               </div>
             );
           }
           if (setting.key === "payments.customer_fee_percent" && payerSetting) return null;
-          if (setting.key === "refunds.customer_fee_policy" && group.prefix !== "commission.") return null;
+          if (
+            setting.key === "refunds.customer_fee_policy" &&
+            group.prefix !== "commission." &&
+            refundFeeSetting &&
+            payerSetting &&
+            feeSetting
+          )
+            return null;
           return (
             <SettingRow
               key={`${setting.key}:${String(setting.value)}`}
               setting={setting}
+              highlighted={highlightedKey === setting.key}
             />
           );
         })}
@@ -323,9 +397,11 @@ function SettingGroup({
 function PaystackFeeSettings({
   payerSetting,
   feeSetting,
+  highlightedKey,
 }: {
   payerSetting: SettingDto;
   feeSetting: SettingDto;
+  highlightedKey: string | null;
 }) {
   const [payerDraft, setPayerDraft] = useState(
     String(payerSetting.value ?? payerSetting.default ?? "PLATFORM"),
@@ -350,7 +426,11 @@ function PaystackFeeSettings({
 
   return (
     <>
-      <SettingRow setting={payerSetting} onDraftChange={setPayerDraft} />
+      <SettingRow
+        setting={payerSetting}
+        onDraftChange={setPayerDraft}
+        highlighted={highlightedKey === payerSetting.key}
+      />
       <SettingRow
         setting={feeSetting}
         disabled={payerDraft !== "CUSTOMER"}
@@ -360,6 +440,7 @@ function PaystackFeeSettings({
             : undefined
         }
         onDraftChange={setPercentDraft}
+        highlighted={highlightedKey === feeSetting.key}
       />
       <li className="border-t border-line py-3 text-[14px] leading-5 text-ink-muted" aria-live="polite">
         {chargeExample}
@@ -416,6 +497,69 @@ function Health() {
 
 export function SettingsView() {
   const query = useAdminGet<SettingDto[]>("admin/settings");
+  const [search, setSearch] = useState("");
+  const [headingFilter, setHeadingFilter] = useState("");
+  const [highlightedKey, setHighlightedKey] = useState<string | null>(null);
+  const [focusSequence, setFocusSequence] = useState(0);
+
+  const groups = useMemo(
+    () => getSettingGroups(query.data ?? []),
+    [query.data],
+  );
+  const settings = query.data ?? [];
+  const refundIsCombined = settings.some((setting) => setting.key === "refunds.customer_fee_policy") &&
+    settings.some((setting) => setting.key === "payments.paystack_fee_payer") &&
+    settings.some((setting) => setting.key === "payments.customer_fee_percent");
+  const searchResults = useMemo(() => {
+    const term = search.trim().toLocaleLowerCase();
+    if (!term) return [];
+    return groups
+      .flatMap(({ group, items }) =>
+        items.map((setting) => {
+          const displayGroup =
+            refundIsCombined && setting.key === "refunds.customer_fee_policy"
+              ? "commission."
+              : group.prefix;
+          const displayTitle =
+            groups.find((candidate) => candidate.group.prefix === displayGroup)?.group.title ??
+            group.title;
+          return { setting, groupPrefix: displayGroup, groupTitle: displayTitle };
+        }),
+      )
+      .filter(({ setting, groupTitle }) =>
+        [settingLabel(setting), setting.key, setting.description, groupTitle]
+          .join(" ")
+          .toLocaleLowerCase()
+          .includes(term),
+      );
+  }, [groups, refundIsCombined, search]);
+
+  useEffect(() => {
+    if (!highlightedKey) return;
+    const frame = window.requestAnimationFrame(() => {
+      const target = document.getElementById(`setting-${encodeURIComponent(highlightedKey)}`);
+      if (!target) return;
+      const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      target.scrollIntoView({
+        behavior: prefersReducedMotion ? "auto" : "smooth",
+        block: "center",
+      });
+      target.focus({ preventScroll: true });
+    });
+    const timeout = window.setTimeout(() => setHighlightedKey(null), 2500);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.clearTimeout(timeout);
+    };
+  }, [highlightedKey, headingFilter, focusSequence]);
+
+  function goToSetting(setting: SettingDto, groupPrefix: string) {
+    setHeadingFilter(groupPrefix);
+    setSearch("");
+    setHighlightedKey(setting.key);
+    setFocusSequence((sequence) => sequence + 1);
+  }
+
   return (
     <AdminPage
       title="Settings"
@@ -434,22 +578,125 @@ export function SettingsView() {
           const refundFeeSetting = query.data.find(
             (setting) => setting.key === "refunds.customer_fee_policy",
           );
-          return GROUPS.map((g) => {
-            const items = query.data.filter(
-              (s) =>
-                s.key.startsWith(g.prefix) ||
-                g.extraPrefixes?.some((prefix) => s.key.startsWith(prefix)),
-            );
-            if (!items.length) return null;
+          const visibleGroups = headingFilter
+            ? groups.filter(({ group }) => group.prefix === headingFilter)
+            : groups;
+          return (
+            <>
+              <Card className="relative z-20 flex flex-col gap-4 p-4 md:p-5">
+                <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(14rem,0.65fr)] md:items-end">
+                  <div className="flex flex-col gap-1">
+                    <label
+                      htmlFor="settings-search"
+                      className="text-[13px] leading-[18px] font-semibold text-ink-muted"
+                    >
+                      Search settings
+                    </label>
+                    <div className="relative">
+                      <Search
+                        size={18}
+                        aria-hidden
+                        className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-ink-muted"
+                      />
+                      <Input
+                        id="settings-search"
+                        type="search"
+                        value={search}
+                        onChange={(event) => setSearch(event.target.value)}
+                        placeholder="Search by setting name, description or key"
+                        className="pl-10"
+                        autoComplete="off"
+                        aria-controls="settings-search-results"
+                        aria-expanded={search.trim().length > 0}
+                      />
+                    </div>
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <label
+                      htmlFor="settings-heading-filter"
+                      className="text-[13px] leading-[18px] font-semibold text-ink-muted"
+                    >
+                      Filter by heading
+                    </label>
+                    <Select
+                      id="settings-heading-filter"
+                      value={headingFilter || "__all_settings"}
+                      onValueChange={(value) => {
+                        setHeadingFilter(value === "__all_settings" ? "" : value);
+                        setHighlightedKey(null);
+                      }}
+                      options={[
+                        { value: "__all_settings", label: "All settings" },
+                        ...groups.map(({ group }) => ({
+                          value: group.prefix,
+                          label: group.title,
+                        })),
+                      ]}
+                    />
+                  </div>
+                </div>
+                {search.trim() ? (
+                  <div
+                    id="settings-search-results"
+                    role="region"
+                    aria-label="Matching settings"
+                    className="flex flex-col gap-1"
+                  >
+                    {searchResults.length ? (
+                      <>
+                        <p className="text-[12px] leading-4 text-ink-muted">
+                          {searchResults.length}{" "}
+                          {searchResults.length === 1 ? "setting matches" : "settings match"}.
+                          Choose a setting to jump to it.
+                        </p>
+                        <ul className="grid max-h-80 gap-1 overflow-y-auto sm:grid-cols-2">
+                          {searchResults.map(({ setting, groupPrefix, groupTitle }) => (
+                            <li key={`${groupPrefix}:${setting.key}`}>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                className="h-auto min-h-11 w-full justify-start whitespace-normal px-3 py-2 text-left"
+                                onClick={() => goToSetting(setting, groupPrefix)}
+                              >
+                                <span className="flex min-w-0 flex-col items-start gap-0.5">
+                                  <span className="font-semibold text-navy">
+                                    {settingLabel(setting)}
+                                  </span>
+                                  <span className="text-[12px] font-normal text-ink-muted">
+                                    {groupTitle} · {setting.key}
+                                  </span>
+                                </span>
+                              </Button>
+                            </li>
+                          ))}
+                        </ul>
+                      </>
+                    ) : (
+                      <p className="rounded-lg bg-navy-50 px-3 py-2 text-[14px] text-ink-muted">
+                        No settings match “{search.trim()}”.
+                      </p>
+                    )}
+                  </div>
+                ) : null}
+              </Card>
+              {visibleGroups.map(({ group, items }) => {
             return (
               <SettingGroup
-                key={g.prefix}
-                group={g}
+                key={group.prefix}
+                group={group}
                 items={items}
-                refundFeeSetting={refundFeeSetting}
+                refundFeeSetting={group.prefix === "commission." ? refundFeeSetting : undefined}
+                highlightedKey={highlightedKey}
               />
             );
-          });
+              })}
+              {visibleGroups.length === 0 ? (
+                <p className="rounded-xl border border-line bg-white p-4 text-[14px] text-ink-muted">
+                  No settings are available under this heading.
+                </p>
+              ) : null}
+            </>
+          );
         })()
       )}
       <section aria-labelledby="health" className="flex flex-col gap-3">

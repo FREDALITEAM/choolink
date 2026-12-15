@@ -17,6 +17,7 @@ import type {
   VendorOrderDto,
   VendorProfileInput,
   VendorPayoutsDto,
+  VendorReliabilityDto,
   ZoneInput,
 } from "@/lib/api/types/vendor";
 import type { HourRangeDto } from "@/lib/format/hours";
@@ -43,6 +44,7 @@ export const vendorKeys = {
   staff: (vendorId: string) => [...vendorKeys.all, vendorId, "staff"] as const,
   analytics: (vendorId: string, range: AnalyticsRange) =>
     [...vendorKeys.all, vendorId, "analytics", range] as const,
+  reliability: (vendorId: string) => [...vendorKeys.all, vendorId, "reliability"] as const,
   banks: ["payout", "banks"] as const,
   categories: ["marketplace", "categories"] as const,
 };
@@ -583,5 +585,13 @@ export function useVendorAnalytics(vendorId: string, range: AnalyticsRange, enab
       ).data,
     enabled,
     placeholderData: (previous) => previous,
+  });
+}
+
+export function useVendorReliability(vendorId: string) {
+  return useQuery({
+    queryKey: vendorKeys.reliability(vendorId),
+    queryFn: async ({ signal }) =>
+      (await api.get<VendorReliabilityDto>("vendor/reliability", { signal })).data,
   });
 }

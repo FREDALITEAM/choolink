@@ -11,6 +11,7 @@ import { HandoverCode } from "@/components/shared/HandoverCode";
 import { OrderNumber } from "@/components/shared/OrderNumber";
 import { OrderTimeline } from "@/components/shared/OrderTimeline";
 import { Price } from "@/components/shared/Price";
+import { OrderReviewCard } from "./OrderReviewCard";
 import { ShareLinkCard } from "@/components/shared/ShareLinkCard";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { Badge } from "@/components/ui/Badge";
@@ -301,6 +302,7 @@ export function OrderView({ id }: { id: string }) {
       <LastSynced at={order.dataUpdatedAt} />
       {paid && isActive(o.status) ? <PushPrompt where="order" /> : null}
       <InstallCard />
+      <OrderReviewCard order={o} />
 
       <ThankYouComposer order={o} />
 
