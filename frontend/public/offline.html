@@ -6,7 +6,7 @@
     <meta name="robots" content="noindex" />
     <meta name="theme-color" content="#102D59" />
     <meta name="color-scheme" content="light" />
-    <title>Offline · ChooLink</title>
+    <title>Connection problem · ChooLink</title>
     <link rel="icon" href="/icons/favicon.svg" type="image/svg+xml" />
     <!--
       The service worker's fallback for pages it cannot fetch. Self-contained on purpose: no app scripts or styles,
@@ -97,8 +97,8 @@
       <div class="badge" aria-hidden="true">
         <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h.01"/><path d="M8.5 16.43a5 5 0 0 1 7 0"/><path d="M2 8.82a15 15 0 0 1 4.17-2.65"/><path d="M10.66 5c4.01-.36 8.14.9 11.34 3.76"/><path d="M16.85 11.25a10 10 0 0 1 2.22 1.68"/><path d="M5 12.86a10 10 0 0 1 5.17-2.69"/><path d="m2 2 20 20"/></svg>
       </div>
-      <h1>You're offline</h1>
-      <p>This page needs a connection. Orders, payments and your account are never shown from an old copy.</p>
+      <h1 id="connection-title">Can't reach ChooLink</h1>
+      <p id="connection-message">Your connection may be offline or too slow. Check it, then try again. Orders, payments and your account are never shown from an old copy.</p>
       <button type="button" onclick="location.reload()">Try again</button>
       <section id="saved" aria-labelledby="saved-title">
         <h2 id="saved-title">You can still look at</h2>
@@ -133,7 +133,11 @@
           if (shown > 0) document.getElementById("saved").style.display = "block";
         } catch (e) {}
       })();
-      window.addEventListener("online", function () { location.reload(); });
+      window.addEventListener("online", function () {
+        document.getElementById("connection-title").textContent = "You're back online";
+        document.getElementById("connection-message").textContent =
+          "Your connection is back. Tap Try again to open ChooLink.";
+      });
     </script>
   </body>
 </html>

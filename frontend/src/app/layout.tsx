@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Plus_Jakarta_Sans } from "next/font/google";
 import { Suspense, type ReactNode } from "react";
+import Script from "next/script";
 import { AppBanners } from "@/components/shared/AppBanners";
 import { BootShell } from "@/components/shared/BootShell";
 import { NavigationProgress } from "@/components/shared/NavigationProgress";
@@ -102,11 +103,73 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en-GH" className={`${plusJakartaSans.variable} h-full antialiased`}>
       <head>
-        <style>{`html,body{min-height:100%;margin:0;background:#F5F7FA}#cl-boot{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:#F5F7FA;transition:opacity .2s ease}#cl-boot.cl-boot-ready{opacity:0;pointer-events:none}.cl-boot-inner{display:grid;justify-items:center;gap:18px;color:#102D59;font:600 16px system-ui,sans-serif}.cl-boot-mark{width:72px;height:72px;object-fit:contain}.cl-boot-spinner{width:22px;height:22px;border:2px solid #d6deea;border-top-color:#102D59;border-radius:50%;animation:cl-spin .8s linear infinite}@keyframes cl-spin{to{transform:rotate(360deg)}}.thank-you-card{animation:cl-thank-you-in .45s ease-out both}@keyframes cl-thank-you-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}@media(prefers-reduced-motion:reduce){.cl-boot-spinner,.thank-you-card{animation:none;transition:none}}`}</style>
+        <Script id="cl-boot-watchdog" strategy="beforeInteractive">
+          {`(() => {
+            const showMessage = (message) => {
+              const boot = document.getElementById("cl-boot");
+              const text = document.getElementById("cl-boot-message");
+              if (!boot || !text || boot.classList.contains("cl-boot-ready")) return;
+              boot.classList.add("cl-boot-delayed");
+              text.textContent = message;
+            };
+            window.setTimeout(() => {
+              showMessage(navigator.onLine
+                ? "ChooLink is taking longer than usual to open. Your connection may be slow. Please try again."
+                : "You appear to be offline. Check your connection, then try again.");
+            }, 12000);
+            window.addEventListener("offline", () => {
+              showMessage("You appear to be offline. Check your connection, then try again.");
+            });
+            window.addEventListener("online", () => {
+              const boot = document.getElementById("cl-boot");
+              if (boot?.classList.contains("cl-boot-delayed")) {
+                showMessage("Connection restored. Tap below to try opening ChooLink again.");
+              }
+            });
+            document.addEventListener("click", (event) => {
+              if (event.target instanceof Element && event.target.closest("#cl-boot-retry")) {
+                event.preventDefault();
+                window.location.reload();
+              }
+            });
+          })();`}
+        </Script>
+        <style>{`
+          html,body{min-height:100%;margin:0;background:#F5F7FA}
+          #cl-boot{position:fixed;inset:0;z-index:9999;box-sizing:border-box;display:grid;place-items:center;overflow:hidden;padding:max(24px,env(safe-area-inset-top)) 24px max(24px,env(safe-area-inset-bottom));background:radial-gradient(ellipse at 50% 40%,#fff 0%,#f7f9fd 48%,#eaf0f8 100%);transition:opacity .25s ease}
+          #cl-boot.cl-boot-ready{opacity:0;pointer-events:none}
+          .cl-boot-inner{position:relative;z-index:1;display:grid;justify-items:center;gap:22px;box-sizing:border-box;width:min(100%,360px);padding:36px 28px 30px;border:1px solid rgba(255,255,255,.9);border-radius:32px;background:rgba(255,255,255,.78);box-shadow:0 24px 80px rgba(16,45,89,.1),inset 0 1px 0 #fff;color:#102D59;font:500 15px/1.5 system-ui,sans-serif;text-align:center;backdrop-filter:blur(16px)}
+          .cl-boot-mark-wrap{display:grid;place-items:center;width:96px;height:96px;border:1px solid rgba(16,45,89,.06);border-radius:29px;background:linear-gradient(145deg,#fff,#edf3fb);box-shadow:0 12px 30px rgba(16,45,89,.1)}
+          .cl-boot-mark{width:64px;height:64px;object-fit:contain}
+          .cl-boot-copy{display:grid;gap:4px}
+          .cl-boot-title{margin:0;font:800 21px/1.25 system-ui,sans-serif;letter-spacing:-.04em}
+          .cl-boot-tagline{margin:0;color:#66758c;font:500 14px/1.45 system-ui,sans-serif}
+          .cl-boot-loading{display:flex;align-items:center;gap:10px;color:#60718b;font:600 13px/1 system-ui,sans-serif}
+          .cl-boot-spinner{box-sizing:border-box;width:18px;height:18px;border:2px solid #d6deea;border-top-color:#102D59;border-radius:50%;animation:cl-spin .8s linear infinite}
+          .cl-boot-glow{position:absolute;width:270px;height:270px;border-radius:50%;filter:blur(2px);pointer-events:none}
+          .cl-boot-glow-one{top:-150px;right:-110px;background:radial-gradient(circle,rgba(244,187,78,.2),transparent 70%)}
+          .cl-boot-glow-two{bottom:-170px;left:-120px;background:radial-gradient(circle,rgba(69,126,194,.15),transparent 70%)}
+          .cl-boot-connection{display:none;justify-items:center;gap:12px;width:100%;padding-top:2px}
+          .cl-boot-connection-icon{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:#fff3d8;color:#8a5b08;font:800 15px/1 system-ui,sans-serif}
+          .cl-boot-connection p{margin:0;color:#53647c;font:500 13px/1.55 system-ui,sans-serif}
+          .cl-boot-connection button{min-height:48px;width:100%;border:0;border-radius:14px;background:#102D59;color:#fff;font:700 14px/1 system-ui,sans-serif;cursor:pointer;touch-action:manipulation}
+          #cl-boot.cl-boot-delayed .cl-boot-loading{display:none}
+          #cl-boot.cl-boot-delayed .cl-boot-connection{display:grid}
+          @keyframes cl-spin{to{transform:rotate(360deg)}}
+          .thank-you-card{animation:cl-thank-you-in .45s ease-out both}
+          @keyframes cl-thank-you-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+          @media(prefers-color-scheme:dark){#cl-boot{background:radial-gradient(ellipse at 50% 40%,#1d2a3c 0%,#111b2b 55%,#0b1421 100%)}.cl-boot-inner{border-color:rgba(255,255,255,.08);background:rgba(24,37,55,.82);box-shadow:0 24px 80px rgba(0,0,0,.32),inset 0 1px 0 rgba(255,255,255,.08);color:#f2f6fc}.cl-boot-mark-wrap{border-color:rgba(255,255,255,.08);background:linear-gradient(145deg,#26374e,#1a293d);box-shadow:0 12px 30px rgba(0,0,0,.2)}.cl-boot-tagline,.cl-boot-loading{color:#a7b6c9}.cl-boot-spinner{border-color:#52647a;border-top-color:#f2f6fc}.cl-boot-connection p{color:#c0ccda}.cl-boot-connection-icon{background:#44371e;color:#ffe0a0}}
+          @media(max-height:520px){.cl-boot-inner{gap:14px;padding:24px}.cl-boot-mark-wrap{width:72px;height:72px;border-radius:23px}.cl-boot-mark{width:50px;height:50px}}
+          @media(prefers-reduced-motion:reduce){.cl-boot-spinner,.thank-you-card{animation:none}#cl-boot{transition:none}}
+        `}</style>
         {[
           [
             "iphone-16-pro-max.png",
             "(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3)",
+          ],
+          [
+            "iphone-14-plus.png",
+            "(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2)",
           ],
           [
             "iphone-15-pro-max.png",
