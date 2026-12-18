@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useState, type MouseEvent } from "react";
+import { useState } from "react";
 import { Check, Copy, Share2, X } from "lucide-react";
 import { IconButton } from "@/components/ui/IconButton";
 import { api } from "@/lib/api/client";
@@ -57,12 +57,6 @@ export function ShareButton(props: Props) {
     }
   }
 
-  function useDeviceShare(event: MouseEvent<HTMLAnchorElement>) {
-    if (!navigator.share) return;
-    event.preventDefault();
-    void shareWithDevice();
-  }
-
   async function copy() {
     if (!link) return;
     try {
@@ -101,7 +95,6 @@ export function ShareButton(props: Props) {
               rel="noopener noreferrer"
               aria-label="Share on WhatsApp"
               title="Share on WhatsApp"
-              onClick={useDeviceShare}
               className="inline-flex size-9 shrink-0 items-center justify-center rounded-full border border-line bg-white transition-[background-color,transform] duration-150 hover:bg-navy-50 active:scale-90 motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-2"
             >
               <Image
@@ -121,7 +114,6 @@ export function ShareButton(props: Props) {
               rel="noopener noreferrer"
               aria-label="Share on Facebook"
               title="Share on Facebook"
-              onClick={useDeviceShare}
               className="inline-flex size-9 shrink-0 items-center justify-center rounded-full border border-line bg-white text-[#1877F2] transition-[background-color,transform] duration-150 hover:bg-navy-50 active:scale-90 motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-2"
             >
               <svg
