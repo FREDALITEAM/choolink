@@ -107,26 +107,6 @@ export function ShareButton(props: Props) {
               />
             </a>
           ) : null}
-          {link ? (
-            <a
-              href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(link.shortUrl)}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="Share on Facebook"
-              title="Share on Facebook"
-              className="inline-flex size-9 shrink-0 items-center justify-center rounded-full border border-line bg-white text-[#1877F2] transition-[background-color,transform] duration-150 hover:bg-navy-50 active:scale-90 motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-2"
-            >
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="currentColor"
-                aria-hidden="true"
-              >
-                <path d="M14.2 21v-8h2.7l.4-3h-3.1V8.1c0-.9.3-1.6 1.6-1.6h1.7V3.8c-.3 0-1.3-.1-2.5-.1-2.5 0-4.2 1.5-4.2 4.3V10H8v3h2.8v8h3.4z" />
-              </svg>
-            </a>
-          ) : null}
           <IconButton
             label={copied ? "Link copied" : "Copy link"}
             title={copied ? "Link copied" : "Copy link"}
