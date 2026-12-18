@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useState } from "react";
+import { useState, type MouseEvent } from "react";
 import { Check, Copy, Share2, X } from "lucide-react";
 import { IconButton } from "@/components/ui/IconButton";
 import { api } from "@/lib/api/client";
@@ -51,10 +51,16 @@ export function ShareButton(props: Props) {
       return;
     }
     try {
-      await navigator.share({ title: link.title, text: link.text, url: link.shortUrl });
+      await navigator.share({ url: link.shortUrl });
     } catch (error) {
       if (!(error instanceof DOMException && error.name === "AbortError")) toast.error(error);
     }
+  }
+
+  function useDeviceShare(event: MouseEvent<HTMLAnchorElement>) {
+    if (!navigator.share) return;
+    event.preventDefault();
+    void shareWithDevice();
   }
 
   async function copy() {
@@ -90,14 +96,12 @@ export function ShareButton(props: Props) {
           </IconButton>
           {link ? (
             <a
-              href={
-                link.whatsappUrl ??
-                `https://wa.me/?text=${encodeURIComponent(`${link.text} ${link.shortUrl}`)}`
-              }
+              href={`https://wa.me/?text=${encodeURIComponent(link.shortUrl)}`}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               aria-label="Share on WhatsApp"
               title="Share on WhatsApp"
+              onClick={useDeviceShare}
               className="inline-flex size-9 shrink-0 items-center justify-center rounded-full border border-line bg-white transition-[background-color,transform] duration-150 hover:bg-navy-50 active:scale-90 motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-2"
             >
               <Image
@@ -114,9 +118,10 @@ export function ShareButton(props: Props) {
             <a
               href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(link.shortUrl)}`}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               aria-label="Share on Facebook"
               title="Share on Facebook"
+              onClick={useDeviceShare}
               className="inline-flex size-9 shrink-0 items-center justify-center rounded-full border border-line bg-white text-[#1877F2] transition-[background-color,transform] duration-150 hover:bg-navy-50 active:scale-90 motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-2"
             >
               <svg
