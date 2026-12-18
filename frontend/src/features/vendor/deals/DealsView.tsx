@@ -67,7 +67,7 @@ type DealCreateBody = {
   allMeals?: true;
   dealPriceGhs?: string;
   percentOff?: number;
-  startsAt?: string;
+  startsAt: string;
   endsAt: string;
   days?: number[];
   dailyFrom?: string;
@@ -316,17 +316,21 @@ function DealForm({
       rejectField("percentOff", "Enter a whole-number percentage from 1 to 99.");
       return;
     }
-    const endIso = parseIso(endsAt);
-    const startIso = startsAt ? parseIso(startsAt) : null;
-    if (startsAt && !startIso) {
+    if (!startsAt) {
+      rejectField("startsAt", "Enter a start date.");
+      return;
+    }
+    const startIso = parseIso(startsAt);
+    if (!startIso) {
       rejectField("startsAt", "Enter a valid start date.");
       return;
     }
+    const endIso = parseIso(endsAt);
     if (!endIso) {
       rejectField("endsAt", "Enter a valid end date.");
       return;
     }
-    if (Date.parse(endIso) <= (startIso ? Date.parse(startIso) : Date.now())) {
+    if (Date.parse(endIso) <= Date.parse(startIso)) {
       rejectField("endsAt", "The end date must be after the start date.");
       return;
     }
@@ -352,7 +356,7 @@ function DealForm({
     const body: DealCreateBody = {
       ...(allMeals ? { allMeals: true } : { mealIds: selectedIds }),
       ...(priceMode === "price" ? { dealPriceGhs: priceAsMoney! } : { percentOff }),
-      ...(startIso ? { startsAt: startIso } : {}),
+      startsAt: startIso,
       endsAt: endIso,
       ...(days.length > 0 ? { days } : {}),
       ...(dailyFrom ? { dailyFrom, dailyTo } : {}),
@@ -568,7 +572,7 @@ function DealForm({
           className="grid min-w-0 grid-cols-1 gap-4 rounded-xl border border-line bg-white/80 p-3 sm:grid-cols-2 sm:p-4"
         >
           <legend className="mb-1 text-[15px] font-bold text-navy sm:col-span-2">When</legend>
-          <FormField label="Starts" error={fieldErrors.startsAt}>
+          <FormField label="Starts" required error={fieldErrors.startsAt}>
             {(control) => (
               <Input
                 {...control}
@@ -912,6 +916,7 @@ export function DealsView() {
           disabled={mealsQuery.isError || mealsQuery.isPending}
           onCancel={() => setDealFormOpen(false)}
           onCreated={async () => {
+            setDealFormOpen(false);
             await Promise.all([
               queryClient.invalidateQueries({ queryKey: ["vendor", active.id, "deals"] }),
               queryClient.invalidateQueries({ queryKey: marketKeys.all }),

@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Price } from "@/components/shared/Price";
 import type { MealDealDto } from "@/lib/api/types/marketplace";
 import { useSetting } from "@/lib/config/ConfigProvider";
+import { formatDealExpiry } from "@/lib/format/dates";
 import { formatGhs } from "@/lib/format/money";
 import { cn } from "@/lib/utils";
 
@@ -15,14 +16,6 @@ type Props = {
   size?: "feature" | "card" | "detail" | "inline";
   className?: string;
 };
-
-function localTime(value: string | null | undefined): string | null {
-  if (!value) return null;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? null
-    : date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-}
 
 function subscribeToNothing() {
   return () => {};
@@ -37,8 +30,8 @@ export function DealPrice({ priceGhs, regularPriceGhs, deal, size = "inline", cl
   const portionsLeft = deal && "portionsLeft" in deal ? deal.portionsLeft : null;
   const endsAt = useSyncExternalStore(
     subscribeToNothing,
-    () => localTime(dealEndsAt),
-    () => null,
+    () => (dealEndsAt ? formatDealExpiry(dealEndsAt) : ""),
+    () => "",
   );
 
   if (!enabled || !deal || !dealRegularPrice) {
@@ -59,7 +52,9 @@ export function DealPrice({ priceGhs, regularPriceGhs, deal, size = "inline", cl
       </div>
       <Price value={priceGhs} size={size} className="text-gold-700 font-extrabold" />
       {endsAt ? (
-        <span className="text-[11px] leading-4 font-medium text-ink-muted">Ends {endsAt}</span>
+        <span className="text-[11px] leading-4 font-medium text-ink-muted">
+          Ends {endsAt}
+        </span>
       ) : null}
       {typeof portionsLeft === "number" && portionsLeft <= 10 ? (
         <span className="text-[11px] leading-4 font-semibold text-warning">

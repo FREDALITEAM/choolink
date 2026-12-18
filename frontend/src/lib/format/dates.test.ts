@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatDateTime, formatLongDate, formatRelative } from "./dates";
+import { formatDateTime, formatDealExpiry, formatLongDate, formatRelative } from "./dates";
 
 const now = new Date("2026-03-10T12:00:00Z");
 
@@ -37,5 +37,23 @@ describe("formatRelative and clock skew", () => {
 describe("formatLongDate", () => {
   it("uses Accra's calendar date regardless of the runtime timezone", () => {
     expect(formatLongDate("2026-03-10T23:30:00Z")).toBe("Tuesday 10 March");
+  });
+});
+
+describe("formatDealExpiry", () => {
+  const now = new Date("2026-03-10T12:00:00Z");
+
+  it("uses today and tomorrow in Accra time", () => {
+    expect(formatDealExpiry("2026-03-10T13:43:00Z", now)).toBe("today at 1:43 pm");
+    expect(formatDealExpiry("2026-03-11T13:43:00Z", now)).toBe("tomorrow at 1:43 pm");
+  });
+
+  it("uses an unambiguous date for later expiries", () => {
+    expect(formatDealExpiry("2026-03-12T13:43:00Z", now)).toBe("12 Mar at 1:43 pm");
+    expect(formatDealExpiry("2027-03-12T13:43:00Z", now)).toBe("12 Mar 2027 at 1:43 pm");
+  });
+
+  it("returns an empty string for invalid dates", () => {
+    expect(formatDealExpiry("not a date", now)).toBe("");
   });
 });
