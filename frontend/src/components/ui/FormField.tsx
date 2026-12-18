@@ -43,7 +43,7 @@ export function FormField({ label, help, error, required, hint, className, child
   }, [error]);
 
   return (
-    <div className={cn("flex flex-col gap-1", className)}>
+    <div className={cn("flex min-w-0 flex-col gap-1", className)}>
       <label htmlFor={id} className="text-[13px] leading-[18px] font-semibold text-ink">
         {label}
         {hint ? <span className="ml-1 font-medium text-ink-muted">{hint}</span> : null}

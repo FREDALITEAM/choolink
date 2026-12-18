@@ -576,6 +576,7 @@ function DealForm({
             {(control) => (
               <Input
                 {...control}
+                className="native-date-time-input"
                 data-deal-field="startsAt"
                 type="datetime-local"
                 value={startsAt}
@@ -590,6 +591,7 @@ function DealForm({
             {(control) => (
               <Input
                 {...control}
+                className="native-date-time-input"
                 data-deal-field="endsAt"
                 type="datetime-local"
                 value={endsAt}
@@ -631,7 +633,7 @@ function DealForm({
                   {(control) => (
                     <Input
                       {...control}
-                      className="min-w-0"
+                      className="native-date-time-input"
                       type="time"
                       value={dailyFrom}
                       onChange={(event) => {
@@ -662,7 +664,7 @@ function DealForm({
                   {(control) => (
                     <Input
                       {...control}
-                      className="min-w-0"
+                      className="native-date-time-input"
                       type="time"
                       value={dailyTo}
                       onChange={(event) => {
