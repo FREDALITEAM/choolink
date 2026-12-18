@@ -106,12 +106,12 @@ export function AnalyticsView() {
         title="Analytics"
         description="Understand your sales, settlements, and best-performing meals over time."
         action={active.role === "OWNER" && (period !== "custom" || customReady) ? (
-          <Button asChild variant="outline">
-            <a
-              href={csvHref}
-              download
-              className="border-white/60 bg-transparent text-white hover:bg-white/10"
-            >
+          <Button
+            asChild
+            variant="outline"
+            className="border-white/60 bg-transparent text-white hover:bg-white/10"
+          >
+            <a href={csvHref} download>
               <Download size={18} strokeWidth={1.75} aria-hidden />
               Download orders (CSV)
             </a>
