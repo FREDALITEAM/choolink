@@ -38,7 +38,7 @@ export function ShortLinkView({ code }: { code: string }) {
       .then(({ data }) => {
         const href =
           data.kind === "MEAL" && data.target.mealId
-            ? mealHref(data.target.mealId)
+            ? (`${mealHref(data.target.mealId)}?fromShare=1` as Route)
             : data.kind === "VENDOR" && data.target.vendorSlug
               ? vendorHref(data.target.vendorSlug)
               : null;
