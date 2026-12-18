@@ -220,25 +220,14 @@
   }
 }
 
-.native-date-time-input {
-  display: block;
-  box-sizing: border-box;
-  width: 100%;
-  min-width: 0;
-  max-width: 100%;
+.deal-picker-input:focus-visible + .deal-picker-display {
+  border-color: var(--color-navy);
+  outline: 2px solid var(--color-gold);
+  outline-offset: 2px;
 }
 
-.native-date-time-input::-webkit-date-and-time-value {
-  min-width: 0;
-  max-width: 100%;
-  margin: 0;
-  text-align: left;
-}
-
-.native-date-time-input::-webkit-calendar-picker-indicator {
-  flex: none;
-  margin: 0;
-  padding: 0;
+.deal-picker-input[aria-invalid="true"] + .deal-picker-display {
+  border-color: var(--color-danger);
 }
 
 @utility tabular {

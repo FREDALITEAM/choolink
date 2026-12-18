@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Clock3, Plus, RotateCcw, Tag, TriangleAlert } from "lucide-react";
+import { CalendarDays, Check, Clock3, Plus, RotateCcw, Tag, TriangleAlert } from "lucide-react";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -13,7 +13,7 @@ import { Dialog } from "@/components/ui/Dialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorState } from "@/components/ui/ErrorState";
 import { FormAlert } from "@/components/ui/FormAlert";
-import { FormField } from "@/components/ui/FormField";
+import { FormField, type FieldControlProps } from "@/components/ui/FormField";
 import { Input } from "@/components/ui/Input";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Switch } from "@/components/ui/Switch";
@@ -89,6 +89,58 @@ type DealField =
   | "maxPortions";
 
 type DealFieldError = { field: DealField; message: string };
+
+function DealPickerInput({
+  control,
+  dataField,
+  type,
+  value,
+  placeholder,
+  onChange,
+}: {
+  control: FieldControlProps;
+  dataField?: DealField;
+  type: "datetime-local" | "time";
+  value: string;
+  placeholder: string;
+  onChange: (value: string) => void;
+}) {
+  let displayValue = placeholder;
+  if (value) {
+    const parsed = type === "time" ? new Date(`1970-01-01T${value}`) : new Date(value);
+    if (!Number.isNaN(parsed.getTime())) {
+      displayValue =
+        type === "time"
+          ? parsed.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
+          : parsed.toLocaleString(undefined, {
+              day: "numeric",
+              month: "short",
+              year: "numeric",
+              hour: "numeric",
+              minute: "2-digit",
+            });
+    }
+  }
+
+  const PickerIcon = type === "time" ? Clock3 : CalendarDays;
+  return (
+    <div className="relative min-w-0" data-deal-field={dataField}>
+      <input
+        {...control}
+        className="deal-picker-input absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0"
+        type={type}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      <div className="deal-picker-display flex h-11 min-w-0 w-full items-center gap-2 rounded-lg border border-line bg-white px-3 text-base leading-[22px] text-ink">
+        <PickerIcon size={18} className="shrink-0 text-ink-muted" aria-hidden />
+        <span className={value ? "min-w-0 truncate" : "min-w-0 truncate text-ink-muted"}>
+          {displayValue}
+        </span>
+      </div>
+    </div>
+  );
+}
 
 function dealFieldFromApi(field?: string): DealField | null {
   const fields: Record<string, DealField> = {
@@ -574,14 +626,14 @@ function DealForm({
           <legend className="mb-1 text-[15px] font-bold text-navy sm:col-span-2">When</legend>
           <FormField label="Starts" required error={fieldErrors.startsAt}>
             {(control) => (
-              <Input
-                {...control}
-                className="native-date-time-input"
-                data-deal-field="startsAt"
+              <DealPickerInput
+                control={{ ...control, "aria-invalid": fieldErrors.startsAt ? true : undefined }}
+                dataField="startsAt"
                 type="datetime-local"
                 value={startsAt}
+                placeholder="Choose start date and time"
                 onChange={(event) => {
-                  setSchedule((current) => ({ ...current, startsAt: event.target.value }));
+                  setSchedule((current) => ({ ...current, startsAt: event }));
                   clearFieldError("startsAt");
                 }}
               />
@@ -589,14 +641,14 @@ function DealForm({
           </FormField>
           <FormField label="Ends" required error={fieldErrors.endsAt}>
             {(control) => (
-              <Input
-                {...control}
-                className="native-date-time-input"
-                data-deal-field="endsAt"
+              <DealPickerInput
+                control={{ ...control, "aria-invalid": fieldErrors.endsAt ? true : undefined }}
+                dataField="endsAt"
                 type="datetime-local"
                 value={endsAt}
+                placeholder="Choose end date and time"
                 onChange={(event) => {
-                  setSchedule((current) => ({ ...current, endsAt: event.target.value }));
+                  setSchedule((current) => ({ ...current, endsAt: event }));
                   clearFieldError("endsAt");
                 }}
               />
@@ -631,13 +683,16 @@ function DealForm({
               <div className="flex min-w-0 flex-col gap-2" data-deal-field="dailyFrom">
                 <FormField label="Daily from (Ghana time)" error={fieldErrors.dailyFrom}>
                   {(control) => (
-                    <Input
-                      {...control}
-                      className="native-date-time-input"
+                    <DealPickerInput
+                      control={{
+                        ...control,
+                        "aria-invalid": fieldErrors.dailyFrom ? true : undefined,
+                      }}
                       type="time"
                       value={dailyFrom}
-                      onChange={(event) => {
-                        setDailyFrom(event.target.value);
+                      placeholder="Choose start time"
+                      onChange={(value) => {
+                        setDailyFrom(value);
                         clearFieldError("dailyFrom");
                       }}
                     />
@@ -662,13 +717,16 @@ function DealForm({
               <div className="flex min-w-0 flex-col gap-2" data-deal-field="dailyTo">
                 <FormField label="Daily to (Ghana time)" error={fieldErrors.dailyTo}>
                   {(control) => (
-                    <Input
-                      {...control}
-                      className="native-date-time-input"
+                    <DealPickerInput
+                      control={{
+                        ...control,
+                        "aria-invalid": fieldErrors.dailyTo ? true : undefined,
+                      }}
                       type="time"
                       value={dailyTo}
-                      onChange={(event) => {
-                        setDailyTo(event.target.value);
+                      placeholder="Choose end time"
+                      onChange={(value) => {
+                        setDailyTo(value);
                         clearFieldError("dailyTo");
                       }}
                     />
