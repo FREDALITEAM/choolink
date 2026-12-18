@@ -5,6 +5,7 @@ import { Validator, qsBool } from "@/lib/validation/validator";
 import { readUploadedFile } from "@/lib/storage/imageUpload";
 import { ghsToPesewas } from "@/lib/money/money";
 import type { VendorContext } from "@/middleware/routes";
+import { bulkEditMeals, BULK_ACTIONS, type BulkAction } from "./bulk";
 import { MenuService, MAX_EXTRA_OPTIONS, validateExtras, type ExtraInput, type MealInput } from "./menu.service";
 
 function readMeal(body: Record<string, unknown>, creating: boolean): MealInput {
@@ -16,8 +17,10 @@ function readMeal(body: Record<string, unknown>, creating: boolean): MealInput {
   const prepMinutes = v.int("prepMinutes", { min: 1, max: 240, nullable: true });
   const sortOrder = v.int("sortOrder", { min: 0, max: 10000 });
   const isAvailable = v.boolean("isAvailable");
+  const stockQuantity = v.int("stockQuantity", { min: 0, max: 100000, nullable: true });
   v.done();
   const out: MealInput = { name, description, categoryId, prepMinutes, sortOrder, isAvailable };
+  if (stockQuantity !== undefined) out.stockQuantity = stockQuantity;
   if (price !== undefined) {
     out.pricePesewas = ghsToPesewas(price as string);
     if (out.pricePesewas <= 0) throw Errors.validation([{ field: "priceGhs", message: "priceGhs must be more than 0" }]);
@@ -92,4 +95,18 @@ export const MenuController = {
     v.done();
     return respond.updated(await MenuService.reorderImages(ctx.actor, ctx.id(), imageIds));
   },
+
+  async bulk(ctx: VendorContext) {
+    ctx.limit(RateRules.AUTHED_WRITE, ctx.actor.userId);
+    const v = new Validator(await ctx.body());
+    const mealIds = v.uuidArray("mealIds", { min: 1, max: 300 });
+    const allMeals = v.boolean("allMeals");
+    const action = v.enumValue("action", Object.fromEntries(BULK_ACTIONS.map((a) => [a, a])) as Record<BulkAction, BulkAction>, { required: true })!;
+    const categoryId = v.uuid("categoryId", { nullable: true });
+    const percent = v.int("percent", { min: -50, max: 100 });
+    const stockQuantity = v.int("stockQuantity", { min: 0, max: 100000 });
+    v.done();
+    return respond.updated(await bulkEditMeals(ctx.actor, { mealIds, allMeals, action, categoryId, percent, stockQuantity }, ctx.meta), "Menu updated");
+  },
 };
+

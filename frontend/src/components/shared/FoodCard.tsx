@@ -2,6 +2,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { Bike, ChevronRight, MapPin, Store } from "lucide-react";
 import { QuickAddButton } from "@/components/customer/QuickAddButton";
+import { FavouriteButton } from "@/features/favourites/FavouriteButton";
 import { Badge } from "@/components/ui/Badge";
 import { Skeleton } from "@/components/ui/Skeleton";
 import type { CardDto, CardLabel } from "@/lib/api/types/marketplace";
@@ -93,6 +94,11 @@ export function FoodCard({ meal, quickAdd, priority, className }: Props) {
             </span>
           </span>
         ) : null}
+        <FavouriteButton
+          kind="meal"
+          id={meal.id}
+          className="absolute top-2 right-2"
+        />
       </div>
 
       <div className="flex flex-1 flex-col gap-2 p-3 sm:p-3.5">

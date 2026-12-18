@@ -42,6 +42,7 @@ function OrderList({
 }) {
   const orders = useOrders(active, page);
   const now = useNowMinute();
+  const reorderEnabled = useSetting("reorder.enabled", false);
 
   if (orders.isPending) {
     return (
@@ -89,73 +90,87 @@ function OrderList({
       <ul className="flex flex-col gap-3">
         {items.map((order) => (
           <li key={order.id}>
-            <Link
-              href={`/orders/${order.id}` as Route}
-              className="group/order flex items-center gap-3 rounded-xl border border-line bg-white p-3 transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-0.5 hover:border-navy-700 hover:shadow-raised focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none sm:gap-4 sm:p-4"
-            >
-              <div className="relative size-[72px] shrink-0 overflow-hidden rounded-xl bg-navy-50 sm:size-20">
-                <FoodImage
-                  src={order.items[0]?.imageUrl}
-                  sizes="(min-width: 640px) 80px, 72px"
-                  className="transition-transform duration-300 group-hover/order:scale-105"
-                />
-                <span className="absolute right-1 bottom-1 grid size-6 place-items-center rounded-full border border-white/70 bg-white/90 text-navy shadow-card">
-                  {order.fulfilment === "DELIVERY" ? (
-                    <Bike size={13} strokeWidth={1.8} aria-hidden />
-                  ) : (
-                    <Store size={13} strokeWidth={1.8} aria-hidden />
-                  )}
-                </span>
-              </div>
-              <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="line-clamp-1 text-[14px] leading-5 font-bold text-navy sm:text-[15px]">
-                    {order.vendor.name}
-                  </p>
-                  <StatusBadge
-                    kind="order"
-                    status={order.status}
-                    timedOut={order.timedOut === true}
-                    statusLabel={order.statusLabel}
+            <div className="flex flex-col gap-2">
+              <Link
+                href={`/orders/${order.id}` as Route}
+                className="group/order flex items-center gap-3 rounded-xl border border-line bg-white p-3 transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-0.5 hover:border-navy-700 hover:shadow-raised focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none sm:gap-4 sm:p-4"
+              >
+                <div className="relative size-[72px] shrink-0 overflow-hidden rounded-xl bg-navy-50 sm:size-20">
+                  <FoodImage
+                    src={order.items[0]?.imageUrl}
+                    sizes="(min-width: 640px) 80px, 72px"
+                    className="transition-transform duration-300 group-hover/order:scale-105"
                   />
-                </div>
-                <p className="line-clamp-2 text-[14px] leading-5 font-semibold text-ink sm:text-[15px]">
-                  {itemsSummary(order)}
-                </p>
-                {reviewsEnabled && order.status === "COMPLETED" ? (
-                  <span className="inline-flex items-center gap-1 text-[12px] leading-4 font-bold text-navy">
-                    <Star size={13} fill="currentColor" strokeWidth={1.5} className="text-gold-600" aria-hidden />
-                    Rate your order
+                  <span className="absolute right-1 bottom-1 grid size-6 place-items-center rounded-full border border-white/70 bg-white/90 text-navy shadow-card">
+                    {order.fulfilment === "DELIVERY" ? (
+                      <Bike size={13} strokeWidth={1.8} aria-hidden />
+                    ) : (
+                      <Store size={13} strokeWidth={1.8} aria-hidden />
+                    )}
                   </span>
-                ) : null}
-                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                  <p className="flex min-w-0 items-center gap-1.5 text-[12px] leading-4 font-medium text-ink-muted tabular-nums">
-                    <OrderNumber
-                      orderNumber={order.orderNumber}
-                      orderNumberDate={order.orderNumberDate}
-                      reference={order.code}
-                      size="sm"
+                </div>
+                <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="line-clamp-1 text-[14px] leading-5 font-bold text-navy sm:text-[15px]">
+                      {order.vendor.name}
+                    </p>
+                    <StatusBadge
+                      kind="order"
+                      status={order.status}
+                      timedOut={order.timedOut === true}
+                      statusLabel={order.statusLabel}
                     />
-                    {now !== null ? (
-                      <>
-                        <span aria-hidden>·</span>
-                        <Clock3 size={13} strokeWidth={1.8} aria-hidden className="shrink-0" />
-                        <span>{formatRelative(order.timestamps.createdAt, new Date(now))}</span>
-                      </>
-                    ) : null}
+                  </div>
+                  <p className="line-clamp-2 text-[14px] leading-5 font-semibold text-ink sm:text-[15px]">
+                    {itemsSummary(order)}
                   </p>
-                  <span className="text-[15px] leading-5 font-extrabold text-navy tabular-nums">
-                    {formatGhs(order.totalGhs)}
-                  </span>
+                  {reviewsEnabled && order.status === "COMPLETED" ? (
+                    <span className="inline-flex items-center gap-1 text-[12px] leading-4 font-bold text-navy">
+                      <Star size={13} fill="currentColor" strokeWidth={1.5} className="text-gold-600" aria-hidden />
+                      Rate your order
+                    </span>
+                  ) : null}
+                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                    <p className="flex min-w-0 items-center gap-1.5 text-[12px] leading-4 font-medium text-ink-muted tabular-nums">
+                      <OrderNumber
+                        orderNumber={order.orderNumber}
+                        orderNumberDate={order.orderNumberDate}
+                        reference={order.code}
+                        size="sm"
+                      />
+                      {now !== null ? (
+                        <>
+                          <span aria-hidden>·</span>
+                          <Clock3 size={13} strokeWidth={1.8} aria-hidden className="shrink-0" />
+                          <span>{formatRelative(order.timestamps.createdAt, new Date(now))}</span>
+                        </>
+                      ) : null}
+                    </p>
+                    <span className="text-[15px] leading-5 font-extrabold text-navy tabular-nums">
+                      {formatGhs(order.totalGhs)}
+                    </span>
+                  </div>
                 </div>
-              </div>
-              <ArrowRight
-                size={19}
-                strokeWidth={1.8}
-                aria-hidden
-                className="shrink-0 text-ink-muted transition-transform group-hover/order:translate-x-0.5 group-hover/order:text-navy"
-              />
-            </Link>
+                <ArrowRight
+                  size={19}
+                  strokeWidth={1.8}
+                  aria-hidden
+                  className="shrink-0 text-ink-muted transition-transform group-hover/order:translate-x-0.5 group-hover/order:text-navy"
+                />
+              </Link>
+              {reorderEnabled &&
+              !active &&
+              (order.status === "COMPLETED" ||
+                order.status === "CANCELLED" ||
+                order.paymentStatus === "REFUNDED" ||
+                order.paymentStatus === "PARTIALLY_REFUNDED") ? (
+                <Button asChild variant="outline" size="sm" className="w-fit self-end">
+                  <Link href={`/orders/${encodeURIComponent(order.id)}/reorder` as Route}>
+                    Order again
+                  </Link>
+                </Button>
+              ) : null}
+            </div>
           </li>
         ))}
       </ul>

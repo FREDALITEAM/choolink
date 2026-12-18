@@ -46,6 +46,9 @@ Vendor endpoints accept `X-Vendor-Id` when the user belongs to several vendors. 
 | GET | `/marketplace/home` | none | Home sections: trending, popular, featured, available now, categories |
 | GET | `/marketplace/categories` | none | Food categories |
 | GET | `/marketplace/meals` | none | Search and filter meals |
+| GET | `/share/vendors/{slug}` | none | Share data for a store: shortUrl, text, title, imageUrl, whatsappUrl. The link is made once and never changes. Needs sharing.enabled |
+| GET | `/share/meals/{id}` | none | Share data for a meal |
+| GET | `/s/{code}` | none | Resolve a short link for the web page /s/{code}: { kind, target { vendorSlug, mealId }, preview { title, description, imageUrl } }. ?count=1 records one visit (from the person's browser, not from preview bots) |
 | GET | `/marketplace/vendors/{slug}/reviews` | none | A store's visible reviews (newest first). meta.summary: { enabled, rating { average, count } (only from reviews.min_to_show), count, distribution } |
 | GET | `/marketplace/meals/{id}` | optional | Meal detail with extras and vendor |
 | GET | `/marketplace/vendors` | none | Search vendors |
@@ -76,11 +79,33 @@ Vendor endpoints accept `X-Vendor-Id` when the user belongs to several vendors. 
 | DELETE | `/vendor/staff/{id}` | vendor member (owner) | Remove a staff member |
 | GET | `/vendor/analytics` | vendor member | Sales analytics (?period=today|week|month|last30, or custom with from/to) |
 | GET | `/vendor/payouts` | vendor member (owner) | Real payout statuses from Paystack: waiting / pending (expected date) / paid out / refund deductions / blocked, with updatedAt (?period=…) |
+| POST | `/vendor/deals` | vendor member | Start a slow-day deal: {mealIds[] | allMeals:true, dealPriceGhs (one meal) | percentOff, startsAt?, endsAt, days? (1=Mon..7=Sun), dailyFrom?/dailyTo? (HH:MM Ghana time), maxPortions?}. The vendor carries the discount. Returns created deals and skipped meals |
+| GET | `/vendor/deals` | vendor member | The store's deals (?scope=current|past|all). state: SCHEDULED, LIVE, WAITING (outside its days/hours), SOLD_OUT, ENDED, STOPPED |
+| POST | `/vendor/deals/stop` | vendor member | Stop deals now: {dealIds[]} or {groupId} or {all:true}. Placed orders keep their price |
+| GET | `/vendor/share` | vendor member | The store's share link, how often it and its meal links were opened in 30 days, and the most opened meal links (topMeals[]: mealId, name, shortUrl, text, whatsappUrl, clicks) |
 | GET | `/vendor/reviews` | vendor member | The store's reviews (?unanswered=true). meta.summary has the true average and distribution |
 | POST | `/vendor/reviews/{id}/reply` | vendor member (owner) | Owner: one public reply per review ({ reply }) |
+| GET | `/vendor/insights` | vendor member | When customers order (by hour and weekday), repeat and new customers, meals that did not sell, low stock (?period=today|week|month|last30|custom) |
+| GET | `/vendor/closures` | vendor member (owner) | Current and upcoming closures (holidays / breaks) |
+| POST | `/group-orders` | signed in | Start a group order: {vendorId, title, fulfilment: PICKUP|DELIVERY, deliveryZoneId? (delivery), closesInMinutes? (10..group_orders.max_hours*60, default 60)}. Returns the group page with share {url,text,whatsappUrl} (the link is FRONTEND_URL/g/{code}) |
+| GET | `/group-orders` | signed in | Groups I started or joined, open ones first (?open=true|false) |
+| GET | `/group-orders/preview/{code}` | none | Public invite preview for the page /g/{code}: title, host, store, pickup/delivery, closes at, people, canJoin + reason. No meals shown |
+| POST | `/group-orders/join` | signed in | Join with the invite code: {code}. Joining twice is fine. Returns the group page |
+| GET | `/group-orders/{id}` | signed in | The group page (members only): each person's meals and prices, delivery share, who owes what (totals add up to the order total), and for the host canPlace + placeBlockers. Priced live while open; after placing it shows what the order charged, with the order {id, code, status, paymentStatus} |
+| PUT | `/group-orders/{id}/items` | signed in | Replace MY meals in the group: {items:[{mealId, quantity, extras:[{extraId, optionId?, quantity}]}]}. An empty list means 'nothing for me'. At most 10 lines and group_orders.max_qty_per_person plates |
+| POST | `/group-orders/{id}/leave` | signed in | Leave the group (not the host); my meals are removed |
+| DELETE | `/group-orders/{id}/members/{userId}` | signed in | Host removes a person (and their meals) while the group is open |
+| POST | `/group-orders/{id}/place` | signed in | Host places the ONE order for everyone's meals: {paymentMode: SELF|PAY_FOR_ME, addressId?|delivery? (delivery), recipientName?, recipientPhone?, note?, payForMe?}. Same response as POST /orders plus group. Fails if a meal left the menu, the store is closed, or the minimum is not met (see placeBlockers) |
+| POST | `/group-orders/{id}/cancel` | signed in | Host cancels an open group (before it is placed) |
+| GET | `/vendor/support/cases` | vendor member | Problems customers reported on the store's orders (?open=true|false) |
+| GET | `/vendor/support/cases/{id}` | vendor member | One report with its messages |
+| POST | `/vendor/support/cases/{id}/messages` | vendor member | Answer a report: {body, stance?: ACCEPTS|DISPUTES}. ChooLink decides any refund |
+| POST | `/vendor/closures` | vendor member (owner) | Close the store for whole days: {startsOn, endsOn, reason?} (YYYY-MM-DD, Ghana time, up to 90 days). Customers see it closed with the return day |
+| DELETE | `/vendor/closures/{id}` | vendor member (owner) | Remove a closure (reopen) |
 | GET | `/vendor/reliability` | vendor member | How many of the store's paid orders went through without a vendor failure (no answer in time, rejected, cancelled by the store), accept and prep speed (?days=) |
 | GET | `/vendor/analytics/orders.csv` | vendor member (owner) | Orders export (CSV) |
 | GET | `/vendor/meals` | vendor member | Menu |
+| POST | `/vendor/meals/bulk` | vendor member | Change many meals at once: {mealIds[] | allMeals:true, action: SET_AVAILABLE|SET_SOLD_OUT|ARCHIVE|RESTORE|MOVE_CATEGORY (categoryId|null)|PRICE_PERCENT (percent -50..100)|SET_STOCK (stockQuantity)|STOP_STOCK}. Returns changed count and skipped meals with reasons |
 | POST | `/vendor/meals` | vendor member | Add a meal with extras |
 | GET | `/vendor/meals/{id}` | vendor member | Meal detail |
 | PATCH | `/vendor/meals/{id}` | vendor member | Edit a meal (extras are synced) |
@@ -112,11 +137,25 @@ Vendor endpoints accept `X-Vendor-Id` when the user belongs to several vendors. 
 | GET | `/orders` | signed in | My orders |
 | GET | `/orders/{id}` | signed in | Order detail (pickup: 2-digit collection code once paid; delivery: the delivery guy's name and phone once sent out) |
 | POST | `/orders/{id}/received` | signed in | Delivery: the buyer confirms the food arrived |
+| POST | `/orders/{id}/reorder` | signed in | Order again: a fresh cart built from a past order of yours using the CURRENT menu and prices (nothing is created). Returns cart (send it to POST /orders/quote), lines with priceChange/status, removed, changes, problems, canCheckout. Needs reorder.enabled |
+| GET | `/favourites/ids` | signed in | Ids of every saved meal and vendor (to paint the hearts) |
+| GET | `/favourites/meals` | signed in | Saved meals as meal cards (live ones only), newest saved first |
+| GET | `/favourites/vendors` | signed in | Saved vendors (selling ones only), newest saved first |
+| PUT | `/favourites/meals/{id}` | signed in | Save a meal (saving twice is fine). Limit favourites.max_per_user |
+| DELETE | `/favourites/meals/{id}` | signed in | Remove a saved meal |
+| PUT | `/favourites/vendors/{id}` | signed in | Save a vendor |
+| DELETE | `/favourites/vendors/{id}` | signed in | Remove a saved vendor |
 | PUT | `/orders/{id}/review` | signed in | Rate a COMPLETED order 1-5 stars with an optional comment ({ rating, comment }); creates the review, or changes it for reviews.edit_hours until the store replies. The order detail returns review { enabled, canReview, canEdit, review } |
 | POST | `/orders/{id}/pay` | signed in | Start Paystack payment (returns authorizationUrl) |
 | PATCH | `/orders/{id}/items` | signed in | Change quantities/extras of the meals already in an unpaid order, or remove one (never add new meals); refused while someone is paying |
 | PATCH | `/orders/{id}/delivery` | signed in | Change delivery details before acceptance |
 | POST | `/orders/{id}/cancel` | signed in | Cancel (or request cancellation after acceptance). An unpaid community request or Pay for Me link is taken down with it |
+| POST | `/orders/{id}/problems` | signed in | Report a problem with your paid order: {kind: WRONG_ITEM|MISSING_ITEM|QUALITY|LATE|NOT_DELIVERED|OVERCHARGED|OTHER, description}. Order detail says if you can (support.canReport) |
+| GET | `/support/cases` | signed in | Your reports (?open=true|false) |
+| GET | `/support/cases/{id}` | signed in | One of your reports with its messages |
+| POST | `/support/cases/{id}/messages` | signed in | Add a message to your open report: {body} |
+| POST | `/support/cases/{id}/withdraw` | signed in | Withdraw your open report |
+| GET | `/support/whatsapp` | signed in | ChooLink's WhatsApp support link (?orderCode= fills the message); whatsapp is null when no number is set |
 | GET | `/payments/{reference}` | none | Payment result for the Paystack return page (verifies); includes payer-safe refunds[] for this payment |
 | GET | `/pay/{token}` | none | Open a Pay for Me link |
 | POST | `/pay/{token}` | optional | Pay through a Pay for Me link (guest or signed in) |
@@ -189,6 +228,10 @@ Vendor endpoints accept `X-Vendor-Id` when the user belongs to several vendors. 
 | GET | `/admin/payments` | administrator: PAYMENTS_VIEW | Payments |
 | POST | `/admin/payments/{reference}/verify` | administrator: PAYMENTS_MANAGE | Re-check a payment with Paystack |
 | POST | `/admin/payments/{reference}/clear-review` | administrator: PAYMENTS_MANAGE | Mark a flagged payment as reviewed |
+| GET | `/admin/support/cases` | administrator: ORDERS_VIEW | Support cases (?status=open|OPEN|IN_REVIEW|RESOLVED, ?kind=, ?q= case or order code) |
+| GET | `/admin/support/cases/{id}` | administrator: ORDERS_VIEW | One case: messages, vendor's stance, order money and refunds so far |
+| POST | `/admin/support/cases/{id}/messages` | administrator: ORDERS_MANAGE | Reply to the customer and the store ({body}); moves the case to IN_REVIEW |
+| POST | `/admin/support/cases/{id}/resolve` | administrator: PAYMENTS_MANAGE | Decide: {outcome: REFUND_FULL|REFUND_PARTIAL (amountGhs)|NO_REFUND, fault: VENDOR|PLATFORM (for refunds), note}. A refund is created through the normal refund flow |
 | GET | `/admin/refunds` | administrator: PAYMENTS_VIEW | Refunds (?status=PENDING_APPROVAL|REQUESTED|PROCESSING|COMPLETED|FAILED|NEEDS_ATTENTION, ?open=true, ?overdue=true, ?dueSoon=true, ?orderId=) |
 | GET | `/admin/refunds/summary` | administrator: PAYMENTS_VIEW | Needs-attention counts: to approve, failed, late, due soon |
 | GET | `/admin/refunds/{id}` | administrator: PAYMENTS_VIEW | One refund with order, vendor, payer and allowed actions |

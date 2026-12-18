@@ -7,6 +7,7 @@ import type { VendorCardDto } from "@/lib/api/types/marketplace";
 import { vendorHref } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 import { RatingSummary } from "./ReviewRating";
+import { FavouriteButton } from "@/features/favourites/FavouriteButton";
 
 type Props = { vendor: VendorCardDto; className?: string };
 
@@ -30,6 +31,11 @@ export function VendorCard({ vendor, className }: Props) {
             className="object-cover"
           />
         ) : null}
+        <FavouriteButton
+          kind="vendor"
+          id={vendor.id}
+          className="absolute top-2 right-2"
+        />
       </div>
       <div className="flex gap-3 p-3">
         <Avatar

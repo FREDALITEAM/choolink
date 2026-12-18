@@ -85,4 +85,3 @@ desktop.ini
 # prompts for the AI coding agent (local hand-offs, not part of the app)
 FRONTEND_PROMPT_*.md
 **/FRONTEND_PROMPT_*.md
-ROADMAP.md

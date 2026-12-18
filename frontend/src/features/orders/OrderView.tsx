@@ -38,6 +38,7 @@ import { LastSynced } from "@/components/shared/LastSynced";
 import { CancelOrderDialog, EditDeliverySheet } from "./OrderDialogs";
 import { isActive, rememberLastOrder, useConfirmReceived, useOrder, usePayOrder } from "./hooks";
 import { statusCopy } from "./statusCopy";
+import { useSetting } from "@/lib/config/ConfigProvider";
 
 // pickup only: the 2-digit collection code is useful from acceptance until collection
 const CODE_STATUSES = new Set(["AWAITING_ACCEPTANCE", "ACCEPTED", "PREPARING", "READY"]);
@@ -176,6 +177,7 @@ function ReceivedButton({ order }: { order: OrderDto }) {
 export function OrderView({ id }: { id: string }) {
   const router = useRouter();
   const params = useSearchParams();
+  const reorderEnabled = useSetting("reorder.enabled", false);
   const order = useOrder(id);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [deliveryOpen, setDeliveryOpen] = useState(false);
@@ -223,6 +225,11 @@ export function OrderView({ id }: { id: string }) {
   }
 
   const o = order.data;
+  const canReorder =
+    o.status === "COMPLETED" ||
+    o.status === "CANCELLED" ||
+    o.paymentStatus === "REFUNDED" ||
+    o.paymentStatus === "PARTIALLY_REFUNDED";
   const copy = statusCopy(o);
   // No payment, no progress: until the API says PAID the page is only the payment or sharing step.
   const paid = o.paymentStatus !== "UNPAID";
@@ -298,6 +305,12 @@ export function OrderView({ id }: { id: string }) {
           <RetryPay order={o} />
         ) : null}
       </Card>
+
+      {reorderEnabled && canReorder ? (
+        <Button asChild variant="outline" className="w-fit">
+          <Link href={`/orders/${encodeURIComponent(o.id)}/reorder` as Route}>Order again</Link>
+        </Button>
+      ) : null}
 
       <LastSynced at={order.dataUpdatedAt} />
       {paid && isActive(o.status) ? <PushPrompt where="order" /> : null}

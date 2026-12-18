@@ -19,6 +19,8 @@ import { RatingSummary } from "@/components/shared/ReviewRating";
 import { ReviewsSection } from "./ReviewsSection";
 import { mealToCard } from "./mappers";
 import { closedReason } from "./storeState";
+import { FavouriteButton } from "@/features/favourites/FavouriteButton";
+import { ShareButton } from "@/components/shared/ShareButton";
 
 const DAYS = [1, 2, 3, 4, 5, 6, 0] as const;
 
@@ -122,6 +124,7 @@ export function StorefrontView({ data }: { data: StorefrontDto }) {
   const { vendor, deliveryZones, menu } = data;
   const reviewsEnabled = useSetting("reviews.enabled", false);
   const now = useNowMinute();
+  const [shareOpen, setShareOpen] = useState(false);
   const reason = closedReason(vendor.availability, vendor.hours, now);
   const sections = menu.map((s) => ({ id: s.categoryId ?? "other", name: s.categoryName }));
 
@@ -151,9 +154,19 @@ export function StorefrontView({ data }: { data: StorefrontDto }) {
             />
           </div>
           <div className="flex flex-col gap-1">
-            <h1 className="text-[24px] leading-[30px] font-bold text-navy md:text-[28px] md:leading-[34px]">
-              {vendor.name}
-            </h1>
+            <div className="flex items-start justify-between gap-3">
+              <h1 className="min-w-0 text-[24px] leading-[30px] font-bold text-navy md:text-[28px] md:leading-[34px]">
+                {vendor.name}
+              </h1>
+              <div className="flex shrink-0 items-start gap-2">
+                <ShareButton
+                  kind="vendor"
+                  slug={vendor.slug}
+                  onExpandedChange={setShareOpen}
+                />
+                {!shareOpen ? <FavouriteButton kind="vendor" id={vendor.id} /> : null}
+              </div>
+            </div>
             <p className="flex items-center gap-1 text-[15px] text-ink-muted">
               <MapPin size={16} strokeWidth={1.75} aria-hidden />
               {vendor.location.area}, {vendor.location.town}

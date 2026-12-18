@@ -9,6 +9,7 @@ import { readCoord } from "@/modules/account/account.controller";
 import { OrderService, type CreateOrderInput, type DeliveryDetails } from "./order.service";
 import type { CartInput } from "./pricing";
 import type { OrderStatus } from "./order.shared";
+import { buildReorder } from "./reorder";
 
 const STATUSES = {
   AWAITING_PAYMENT: "AWAITING_PAYMENT", AWAITING_ACCEPTANCE: "AWAITING_ACCEPTANCE", ACCEPTED: "ACCEPTED", PREPARING: "PREPARING", READY: "READY",
@@ -16,7 +17,7 @@ const STATUSES = {
 } as const;
 
 /** Reads { items, fulfilment, deliveryZoneId }. Quantities are bounded; duplicate meals with the same extras are allowed (two plates). */
-function readCart(body: Record<string, unknown>): CartInput {
+export function readCart(body: Record<string, unknown>): CartInput {
   const items = body.items;
   if (!Array.isArray(items) || items.length === 0 || items.length > 50) throw Errors.validation([{ field: "items", message: "items must be a list of 1 to 50 meals" }]);
   const v = new Validator(body);
@@ -52,7 +53,7 @@ function readCart(body: Record<string, unknown>): CartInput {
   };
 }
 
-function readDelivery(v: Validator): DeliveryDetails {
+export function readDelivery(v: Validator): DeliveryDetails {
   const town = v.string("town", { max: 80, nullable: true, format: "label" });
   const area = v.string("area", { required: true, max: 100, format: "label" });
   const landmark = v.string("landmark", { max: 150, nullable: true, format: "sentence" });
@@ -123,6 +124,8 @@ export const OrderController = {
     const { items, meta } = await OrderService.listForCustomer(ctx.actor, { ...paginationFrom(ctx.query), active: qsBool(ctx.query, "active") });
     return respond.list(items, meta);
   },
+  /** "Order again": a fresh cart from a past order (current menu and prices; nothing is created). */
+  async reorder(ctx: AuthedContext) { ctx.limit(RateRules.AUTHED_DEFAULT, ctx.actor.userId); return respond.ok(await buildReorder(ctx.actor, ctx.id())); },
   async get(ctx: AuthedContext) { return respond.ok(await OrderService.getForCustomer(ctx.actor, ctx.id())); },
   /** Delivery orders: the buyer confirms the food arrived. */
   async received(ctx: AuthedContext) { return respond.updated(await OrderService.confirmReceived(ctx.actor, ctx.id(), ctx.meta), "Thanks for confirming. Enjoy your chop!"); },

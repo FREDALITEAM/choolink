@@ -3,7 +3,7 @@
 import Link from "next/link";
 import type { Route } from "next";
 import { usePathname } from "next/navigation";
-import { Home, LogOut, MailOpen, Package, ShieldCheck, Store, User } from "lucide-react";
+import { Heart, Home, LogOut, MailOpen, Package, ShieldCheck, Store, User } from "lucide-react";
 import { Avatar } from "@/components/ui/Avatar";
 import { Button } from "@/components/ui/Button";
 import { DropdownMenu, type MenuItem } from "@/components/ui/DropdownMenu";
@@ -11,6 +11,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { useMyStaffInvites } from "@/features/account/hooks";
 import { useLogout, useMe } from "@/features/auth/hooks";
 import { formatPhone } from "@/lib/format/phone";
+import { useSetting } from "@/lib/config/ConfigProvider";
 
 const icon = { size: 18, strokeWidth: 1.75, "aria-hidden": true } as const;
 
@@ -20,6 +21,7 @@ export function AccountMenu() {
   const me = useMe();
   const logout = useLogout();
   const invites = useMyStaffInvites(Boolean(me.data));
+  const favouritesEnabled = useSetting("favourites.enabled", false);
 
   if (me.isPending) return <Skeleton className="size-11 rounded-full" />;
   const user = me.data;
@@ -53,6 +55,9 @@ export function AccountMenu() {
     { label: "Account", icon: <User {...icon} />, href: "/account" as Route },
     { label: "Orders I placed", icon: <Package {...icon} />, href: "/orders" as Route },
   ];
+  if (favouritesEnabled) {
+    items.splice(3, 0, { label: "Saved", icon: <Heart {...icon} />, href: "/saved" as Route });
+  }
   const inviteCount = invites.data?.length ?? 0;
   if (inviteCount > 0) {
     items.push({

@@ -232,7 +232,7 @@ export const RefundService = {
       await EmailService.sendNotice(payerEmail, {
         subject: `${env.appName}: your ${formatGhs(r.amount_pesewas)} for order ${r.code} will be refunded`,
         title: "Your money will be refunded",
-        intro: `${r.payer_name ? `Hi ${r.payer_name}, o` : "O"}rder ${r.code} from ${r.vendor_name} did not go ahead: ${r.reason}. The ChooLink team will refund ${formatGhs(r.amount_pesewas)} to the account or Mobile Money wallet you paid with${due ? ` by ${due}` : ""}. Your bank or network may take a little longer to show it.`,
+        intro: `${r.payer_name ? `Hi ${r.payer_name}, o` : "O"}rder ${r.code} from ${r.vendor_name} ${isSupportReason(r.reason) ? `- we looked into your report (${r.reason.replace(/^Support case [A-Z0-9-]+: /, "")}).` : `did not go ahead: ${r.reason}.`} The ChooLink team will refund ${formatGhs(r.amount_pesewas)} to the account or Mobile Money wallet you paid with${due ? ` by ${due}` : ""}. Your bank or network may take a little longer to show it.`,
         footer: "You do not need to do anything. Reply to this e-mail or contact ChooLink support if you have a question.",
       });
     }
@@ -609,7 +609,9 @@ export const RefundService = {
 };
 
 /** "Rejected by Mama's Kitchen: out of rice" -> "could not go ahead (Rejected by Mama's Kitchen: out of rice)", kept short for SMS. */
+const isSupportReason = (reason: string) => reason.startsWith("Support case ");
 function smsReason(reason: string): string {
+  if (isSupportReason(reason)) return "was looked into after your report";
   const r = reason.length > 70 ? `${reason.slice(0, 67)}...` : reason;
   return `could not go ahead (${r.replace(/\.$/, "")})`;
 }

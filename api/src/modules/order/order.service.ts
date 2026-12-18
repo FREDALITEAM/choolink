@@ -10,6 +10,8 @@ import { buildPaginationMeta } from "@/lib/http/pagination";
 import { formatGhs, rowsOf, pesewasToGhs } from "@/lib/money/money";
 import { randomToken, safeEqualHex, sha256Hex } from "@/lib/security/crypto";
 import { dispatchAfterCommit, notify, topicFor, vendorMemberIds } from "@/lib/notifications/notify";
+import { reportEligibility, whatsappLink } from "@/modules/support/support.service";
+import { releaseReservations, reserveStock } from "@/modules/menu/stock";
 import { ReviewService } from "@/modules/review/review.service";
 import { NotificationType, type NotificationTypeName } from "@/lib/notifications/types";
 import { queueSms } from "@/lib/notifications/smsOutbox";
@@ -21,6 +23,8 @@ import { workingDaysLabel } from "@/lib/time/workingDays";
 import { PayForMeService } from "@/modules/pay-for-me/payForMe.service";
 import { CommunityService } from "@/modules/community/community.service";
 import { computeServiceFee } from "@/modules/payment/serviceFee";
+import { lockGroupForPlacement } from "@/modules/group/groupOrder.shared";
+import { markGroupPlaced } from "@/modules/group/groupOrder.placed";
 import { assignDailyNumber, formatDailyNumber, orderRef, readyPickupSms, ymd } from "./dailyNumber";
 import { addOwnStoreProblem, assertOrderable, priceCart, quoteDto, type CartInput, type PricedCart } from "./pricing";
 import { ACTIVE_PAID_STATUSES, FINAL_STATUSES, addEvent, label, loadOrder, orderDetail, orderList, transition, type OrderRow, type OrderStatus } from "./order.shared";
@@ -79,6 +83,7 @@ const sendRefund = (id: string | null | undefined) => { if (id) void RefundServi
 
 /** When an unpaid order ends, its Pay for Me link or community request ends with it. */
 async function closeLinked(m: EntityManager, o: OrderRow, status: "CANCELLED" | "EXPIRED") {
+  await releaseReservations(m, o.id); // an unpaid order that ends gives its deal portions and stock back
   if (o.payment_mode === "PAY_FOR_ME") await m.query(`UPDATE payment_requests SET status = $2 WHERE order_id = $1 AND status = 'OPEN'`, [o.id, status]);
   if (o.payment_mode === "COMMUNITY") await m.query(`UPDATE community_requests SET status = $2, closed_at = now(), reserved_until = NULL, reserved_payment_id = NULL WHERE order_id = $1 AND status = 'OPEN'`, [o.id, status]);
 }
@@ -103,12 +108,26 @@ async function smsDeliveryGuy(m: EntityManager, o: OrderRow, phone: string, link
   });
 }
 
-/** Writes the priced lines (and their extras) of an order. */
+/** Writes the priced lines (and their extras) of an order. Deal portions are taken atomically here, so a capped deal can never be oversold. */
 async function insertItems(m: EntityManager, orderId: string, lines: PricedCart["lines"]) {
+  // Stock first (meals locked in id order), then deal portions (also in id order): the same order in every transaction, so no deadlocks.
+  const stock = await reserveStock(m, lines.map((l) => ({ mealId: l.mealId, quantity: l.quantity })));
+  const stockLeftToAssign = new Map(stock);
+  const dealWant = new Map<string, { qty: number; name: string }>();
+  for (const l of lines) if (l.dealId) dealWant.set(l.dealId, { qty: (dealWant.get(l.dealId)?.qty ?? 0) + l.quantity, name: l.mealName });
+  for (const dealId of [...dealWant.keys()].sort()) {
+    const w = dealWant.get(dealId)!;
+    const got = rowsOf<{ id: string }>(await m.query(
+      `UPDATE meal_deals SET portions_used = portions_used + $2
+        WHERE id = $1 AND status = 'ACTIVE' AND ends_at > now() AND (max_portions IS NULL OR portions_used + $2 <= max_portions) RETURNING id`, [dealId, w.qty]));
+    if (!got[0]) throw appError(ErrorCodes.MEAL_UNAVAILABLE, `The deal on ${w.name} just ended or ran out. Please check your cart again.`, 409, "deal_changed");
+  }
   for (const [i, l] of lines.entries()) {
+    const held = Math.min(stockLeftToAssign.get(l.mealId) ?? 0, l.quantity);
+    if (held > 0) stockLeftToAssign.set(l.mealId, (stockLeftToAssign.get(l.mealId) ?? 0) - held);
     const item = rowsOf<{ id: string }>(await m.query(
-      `INSERT INTO order_items (order_id, meal_id, meal_name, image_key, unit_price_pesewas, extras_unit_pesewas, quantity, line_total_pesewas, sort_order)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`, [orderId, l.mealId, l.mealName, l.imageKey, l.unitPrice, l.extrasUnit, l.quantity, l.lineTotal, i]))[0];
+      `INSERT INTO order_items (order_id, meal_id, meal_name, image_key, unit_price_pesewas, extras_unit_pesewas, quantity, line_total_pesewas, sort_order, deal_id, regular_unit_pesewas, deal_portions, stock_reserved, for_name, group_user_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`, [orderId, l.mealId, l.mealName, l.imageKey, l.unitPrice, l.extrasUnit, l.quantity, l.lineTotal, i, l.dealId, l.regularUnit, l.dealId ? l.quantity : 0, held, l.forName, l.forUserId]))[0];
     for (const e of l.extras) {
       await m.query(`INSERT INTO order_item_extras (order_item_id, extra_id, option_id, option_label, extra_name, unit_price_pesewas, quantity) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
         [item.id, e.extraId, e.optionId, e.optionLabel, e.name, e.unitPrice, e.quantity]);
@@ -133,13 +152,17 @@ export const OrderService = {
    *  - PAY_FOR_ME: returns a private link to share (anyone holding it can pay, no account needed);
    *  - COMMUNITY: publishes a public meal request others can fund.
    */
-  async create(actor: Actor, input: CreateOrderInput, meta: RequestMeta) {
+  async create(actor: Actor, requested: CreateOrderInput, meta: RequestMeta, opts: { groupId?: string } = {}) {
     const db = await getDataSource();
     const created = await db.transaction(async (m) => {
+      // A group order: the host's group is locked and its items read inside this same transaction (see lockGroupForPlacement).
+      const group = opts.groupId ? await lockGroupForPlacement(m, opts.groupId, actor.userId) : null;
+      if (group && requested.paymentMode === "COMMUNITY") throw Errors.validation([{ field: "paymentMode", message: "A group order is paid by you (SELF) or through a Pay for Me link" }], "A group order is paid by you (SELF) or through a Pay for Me link");
+      const input: CreateOrderInput = group ? { ...requested, items: group.lines, fulfilment: group.fulfilment, deliveryZoneId: group.deliveryZoneId } : requested;
       const priced = addOwnStoreProblem(await priceCart(m, input), actor);
       assertOrderable(priced);
       const maxItems = await PlatformSettingService.value("orders.max_items", m);
-      if (priced.lines.length > maxItems) throw Errors.validation([{ field: "items", message: `An order can have at most ${maxItems} lines` }]);
+      if (!group && priced.lines.length > maxItems) throw Errors.validation([{ field: "items", message: `An order can have at most ${maxItems} lines` }]);
 
       let delivery: DeliveryDetails | null = null;
       let recipientPhone = input.recipientPhone ?? actor.phone;
@@ -172,9 +195,11 @@ export const OrderService = {
         recipient_name: input.recipientName ?? `${actor.firstName} ${actor.lastName}`, recipient_phone: recipientPhone, customer_note: input.note ?? null,
         items_subtotal_pesewas: priced.itemsSubtotal, delivery_fee_pesewas: priced.deliveryFee, total_pesewas: priced.total,
         commission_rate_bps: priced.commissionRateBps, commission_pesewas: priced.commission, payment_expires_at: paymentExpiresAt, handover_code: input.fulfilment === "PICKUP" ? generateHandoverCode() : null,
+        group_order_id: group?.id ?? null,
       });
       await insertItems(m, orderId, priced.lines);
-      await addEvent(m, orderId, "CREATED", "CUSTOMER", actor.userId, input.paymentMode === "SELF" ? null : input.paymentMode === "PAY_FOR_ME" ? "Pay for Me link created" : "Shared with the community");
+      if (group) await markGroupPlaced(m, actor, group, orderId, priced.vendor.name, meta);
+      await addEvent(m, orderId, "CREATED", "CUSTOMER", actor.userId, group ? `Group order "${group.title}" for ${group.people} ${group.people === 1 ? "person" : "people"}` : input.paymentMode === "SELF" ? null : input.paymentMode === "PAY_FOR_ME" ? "Pay for Me link created" : "Shared with the community");
       await writeAuditLog({ actorUserId: actor.userId, vendorId: priced.vendor.id, category: AuditCategory.ORDER, action: AuditAction.ORDER_CREATED, entityType: "orders", entityId: orderId,
         newValues: { total: priced.total, mode: input.paymentMode, fulfilment: input.fulfilment }, meta }, m);
 
@@ -183,7 +208,9 @@ export const OrderService = {
       if (input.paymentMode === "COMMUNITY") link = await CommunityService.createFor(m, actor, orderId, priced.total, paymentExpiresAt, input.community ?? {});
       return { orderId, link };
     });
+    dispatchAfterCommit(); // low-stock alerts queued while the order was created
 
+    const input = requested;
     let payment = null;
     if (input.paymentMode === "SELF") {
       payment = await PaymentService.start(created.orderId, { kind: "CUSTOMER", userId: actor.userId, name: `${actor.firstName} ${actor.lastName}`, email: actor.email, phone: actor.phone });
@@ -216,6 +243,7 @@ export const OrderService = {
           : "Someone may be paying for this meal right now. Try again in a few minutes.", 409, "payment_in_progress");
       }
 
+      await releaseReservations(m, o.id); // this order's own reservation must not count against itself when it is priced again
       // Editing changes the meals already in the order (quantity, extras, removing one); it never adds a different meal.
       const current = new Set(rowsOf<{ meal_id: string }>(await m.query(`SELECT DISTINCT meal_id FROM order_items WHERE order_id = $1 AND meal_id IS NOT NULL`, [o.id])).map((r) => r.meal_id));
       const added = items.filter((i) => !current.has(i.mealId));
@@ -243,6 +271,7 @@ export const OrderService = {
       await writeAuditLog({ actorUserId: actor.userId, vendorId: o.vendor_id, category: AuditCategory.ORDER, action: AuditAction.ORDER_ITEMS_CHANGED, entityType: "orders", entityId: o.id,
         oldValues: { total: o.total_pesewas }, newValues: { total: priced.total, lines: priced.lines.length }, meta }, m);
     });
+    dispatchAfterCommit();
     return this.getForCustomer(actor, orderId);
   },
 
@@ -269,7 +298,8 @@ export const OrderService = {
     if (o.customer_user_id !== actor.userId) throw Errors.notFound("Order"); // never reveal someone else's order
     const detail = await orderDetail(db, o, "customer");
     return { ...detail, refunds: await RefundService.forOrder(o.id, "customer"), payForMe: o.payment_mode === "PAY_FOR_ME" ? await PayForMeService.forOrder(o.id) : null,
-      community: o.payment_mode === "COMMUNITY" ? await CommunityService.forOrder(o.id) : null, review: await ReviewService.forOrder(o, actor.userId) };
+      community: o.payment_mode === "COMMUNITY" ? await CommunityService.forOrder(o.id) : null, review: await ReviewService.forOrder(o, actor.userId),
+      support: { ...(await reportEligibility(db, { ...o, completed_at: (o as { completed_at?: Date | null }).completed_at ?? null })), whatsapp: await whatsappLink(o.code) } };
   },
 
   /** Customer changes where to deliver, until the food has left the kitchen. */

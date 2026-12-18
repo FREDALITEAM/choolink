@@ -53,7 +53,7 @@ export const PaymentController = {
       serviceFeeGhs: pesewasToGhs(p.service_fee_pesewas), paidAt: p.paid_at, payerKind: p.payer_kind,
       refundedAsDuplicate: p.is_duplicate, orderCode: o?.code ?? null, vendorName: o?.vendor_name ?? null, orderStatus: o?.status ?? null, refunds,
       message: p.status === "PAID"
-        ? open ? `${p.is_duplicate ? "This meal had already been paid for. " : "This order did not go ahead. "}The ChooLink team will refund your money to the account you paid with${by}.`
+        ? open ? `${p.is_duplicate ? "This meal had already been paid for. " : o?.status === "COMPLETED" ? "We looked into the problem you reported. " : "This order did not go ahead. "}The ChooLink team will refund your money to the account you paid with${by}.`
           : done ? "Your payment has been refunded to the account you paid with." : "Payment confirmed. Thank you!"
         : p.status === "PENDING" ? "Confirming your payment..." : "The payment did not go through. Nothing was charged.",
     });

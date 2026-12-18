@@ -52,9 +52,9 @@ export const PayForMeService = {
     if (!TOKEN_RE.test(token)) throw invalid();
     const db = await getDataSource();
     const r = rowsOf<RequestRow & { o_status: string; vendor_id: string; vendor_name: string; fulfilment: string; delivery_zone_name: string | null; delivery_area: string | null;
-      items_subtotal_pesewas: number; delivery_fee_pesewas: number; total_pesewas: number; code: string; v_status: string; manual_status: string; accepting_orders: boolean; debt_hold_at: Date | null; v_logo: string | null; v_area: string; v_town: string }>(await db.query(
+      items_subtotal_pesewas: number; delivery_fee_pesewas: number; total_pesewas: number; code: string; v_status: string; manual_status: string; accepting_orders: boolean; debt_hold_at: Date | null; closed_until: string | null; v_logo: string | null; v_area: string; v_town: string }>(await db.query(
       `SELECT pr.*, o.status AS o_status, o.vendor_id, o.vendor_name, o.fulfilment, o.delivery_zone_name, o.delivery_area, o.items_subtotal_pesewas, o.delivery_fee_pesewas,
-              o.total_pesewas, o.code, v.status AS v_status, v.manual_status, v.accepting_orders, v.debt_hold_at, v.logo_key AS v_logo, v.area AS v_area, v.town AS v_town
+              o.total_pesewas, o.code, v.status AS v_status, v.manual_status, v.accepting_orders, v.debt_hold_at, vendor_closed_until(v.id) AS closed_until, v.logo_key AS v_logo, v.area AS v_area, v.town AS v_town
          FROM payment_requests pr JOIN orders o ON o.id = pr.order_id JOIN vendors v ON v.id = o.vendor_id WHERE pr.token_hash = $1`, [sha256Hex(token)]))[0];
     if (!r) throw invalid();
     void db.query(`UPDATE payment_requests SET open_count = open_count + 1 WHERE id = $1`, [r.id]).catch(() => undefined);
@@ -65,7 +65,7 @@ export const PayForMeService = {
          FROM order_items oi WHERE oi.order_id = $1 ORDER BY oi.sort_order`, [r.order_id])) as { meal_name: string; image_key: string | null; unit_price_pesewas: number; quantity: number; line_total_pesewas: number; extras: unknown[] }[];
 
     const expired = new Date(r.expires_at) <= new Date();
-    const state = storeState({ status: r.v_status, manual_status: r.manual_status, accepting_orders: r.accepting_orders, debt_hold_at: r.debt_hold_at }, await loadHours(db, r.vendor_id));
+    const state = storeState({ status: r.v_status, manual_status: r.manual_status, accepting_orders: r.accepting_orders, debt_hold_at: r.debt_hold_at, closed_until: r.closed_until }, await loadHours(db, r.vendor_id));
     let payable = r.status === "OPEN" && !expired && r.o_status === "AWAITING_PAYMENT" && state.canOrder;
     const reason = r.status === "PAID" ? "ALREADY_PAID" : r.status === "CANCELLED" || r.o_status === "CANCELLED" ? "CANCELLED" : expired || r.status === "EXPIRED" ? "EXPIRED" : !state.canOrder ? "VENDOR_UNAVAILABLE" : null;
     if (reason) payable = false;

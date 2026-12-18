@@ -7,6 +7,7 @@ import { checkRateLimit } from "@/lib/rateLimit/inMemoryRateLimiter";
 import { SQL_CAN_ORDER } from "@/utils/helpers/storeHours";
 import { PlatformSettingService } from "@/modules/platform-setting/platform-setting.service";
 import { loadMealParts, mealDto, type MealRow } from "@/modules/menu/menu.service";
+import { DEAL_COLS, DEAL_JOIN, EFFECTIVE_PRICE, dealFields, type DealCols } from "@/modules/deal/dealDto";
 import { ratingDto, refreshRatingPolicy } from "@/modules/review/rating";
 import { loadHours, loadVendor, publicVendorDto, zoneDto, type ZoneRow } from "@/modules/vendor/vendor.service";
 
@@ -21,12 +22,12 @@ const SELLING = `v.status = 'VERIFIED' AND v.payout_status = 'ACTIVE'`;
 const CARD_COLS = `m.id, m.name, m.price_pesewas, m.is_available, m.category_id, c.name AS category_name, m.created_at,
   v.id AS vendor_id, v.name AS vendor_name, v.slug AS vendor_slug, v.logo_key AS vendor_logo, v.town AS vendor_town, v.area AS vendor_area,
   v.pickup_enabled, v.delivery_enabled, v.rating_count, v.rating_sum, ${SQL_CAN_ORDER} AS can_order,
-  (SELECT card_key FROM meal_images i WHERE i.meal_id = m.id ORDER BY sort_order, created_at LIMIT 1) AS card_key,
+  (SELECT card_key FROM meal_images i WHERE i.meal_id = m.id ORDER BY sort_order, created_at LIMIT 1) AS card_key, ${DEAL_COLS},
   EXISTS (SELECT 1 FROM meal_extras e WHERE e.meal_id = m.id AND NOT e.is_archived AND e.is_available
             AND EXISTS (SELECT 1 FROM meal_extra_options o WHERE o.extra_id = e.id AND NOT o.is_archived AND o.is_available)) AS has_extras`;
-const CARD_FROM = `meals m JOIN vendors v ON v.id = m.vendor_id LEFT JOIN categories c ON c.id = m.category_id`;
+const CARD_FROM = `meals m JOIN vendors v ON v.id = m.vendor_id LEFT JOIN categories c ON c.id = m.category_id ${DEAL_JOIN}`;
 
-interface CardRow {
+interface CardRow extends DealCols {
   id: string; name: string; price_pesewas: number; is_available: boolean; category_id: string | null; category_name: string | null; created_at: Date;
   vendor_id: string; vendor_name: string; vendor_slug: string; vendor_logo: string | null; vendor_town: string; vendor_area: string;
   pickup_enabled: boolean; delivery_enabled: boolean; can_order: boolean; card_key: string | null; has_extras: boolean; label?: string | null; rating_count?: number; rating_sum?: number;
@@ -35,7 +36,7 @@ export type CardLabel = "TRENDING" | "POPULAR" | "PICKED_BY_CHOOLINK" | "SPONSOR
 
 export function cardDto(r: CardRow, label: CardLabel | null = null) {
   return {
-    id: r.id, name: r.name, priceGhs: pesewasToGhs(r.price_pesewas), imageUrl: resolveImageUrl(r.card_key),
+    id: r.id, name: r.name, ...dealFields(r, r.price_pesewas), imageUrl: resolveImageUrl(r.card_key),
     categoryId: r.category_id, categoryName: r.category_name, hasExtras: r.has_extras,
     available: r.is_available && r.can_order, soldOut: !r.is_available, storeOpen: r.can_order,
     pickupEnabled: r.pickup_enabled, deliveryEnabled: r.delivery_enabled,
@@ -92,7 +93,7 @@ export const MarketplaceService = {
             SELECT oi.meal_id, sum(oi.quantity)::float + COALESCE((SELECT sum(views) FROM meal_view_stats s WHERE s.meal_id = oi.meal_id AND s.day >= current_date - 1), 0) / 20.0 AS score
               FROM order_items oi JOIN orders o ON o.id = oi.order_id
              WHERE o.paid_at > now() - interval '48 hours' AND o.status NOT IN ('REJECTED','CANCELLED','EXPIRED') GROUP BY oi.meal_id) t
-          JOIN meals m ON m.id = t.meal_id JOIN vendors v ON v.id = m.vendor_id LEFT JOIN categories c ON c.id = m.category_id
+          JOIN meals m ON m.id = t.meal_id JOIN vendors v ON v.id = m.vendor_id LEFT JOIN categories c ON c.id = m.category_id ${DEAL_JOIN}
          WHERE ${SELLING} AND NOT m.is_archived ORDER BY t.score DESC LIMIT 12`)) as CardRow[];
       if (rows.length >= 3) { trending = rows.map((r) => cardDto(r, "TRENDING")); trendingSource = "ORDERS"; }
     }
@@ -109,7 +110,7 @@ export const MarketplaceService = {
       `SELECT ${CARD_COLS} FROM (
           SELECT oi.meal_id, count(DISTINCT o.id) AS orders FROM order_items oi JOIN orders o ON o.id = oi.order_id
            WHERE o.status = 'COMPLETED' AND o.completed_at > now() - interval '30 days' GROUP BY oi.meal_id HAVING count(DISTINCT o.id) >= 3) t
-        JOIN meals m ON m.id = t.meal_id JOIN vendors v ON v.id = m.vendor_id LEFT JOIN categories c ON c.id = m.category_id
+        JOIN meals m ON m.id = t.meal_id JOIN vendors v ON v.id = m.vendor_id LEFT JOIN categories c ON c.id = m.category_id ${DEAL_JOIN}
        WHERE ${SELLING} AND NOT m.is_archived ORDER BY t.orders DESC LIMIT 12`)) as CardRow[]).map((r) => cardDto(r, "POPULAR"));
 
     const vendors = (await db.query(
@@ -127,6 +128,32 @@ export const MarketplaceService = {
       categories: await this.categories(),
       availableNow: available.items,
     };
+  },
+
+  /** Cards for the given meals, in the given order. Meals that are archived or whose vendor is not selling are left out. */
+  async cardsByMealIds(ids: string[]) {
+    if (!ids.length) return [];
+    await refreshRatingPolicy();
+    const db = await getDataSource();
+    const rows = (await db.query(`SELECT ${CARD_COLS} FROM ${CARD_FROM} WHERE ${SELLING} AND NOT m.is_archived AND m.id = ANY($1::uuid[])`, [ids])) as CardRow[];
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    return ids.map((id) => byId.get(id)).filter((r): r is CardRow => !!r).map((r) => cardDto(r));
+  },
+
+  /** The same vendor summary the vendors list uses, for the given vendors, in the given order (only vendors that are selling). */
+  async vendorCardsByIds(ids: string[]) {
+    if (!ids.length) return [];
+    await refreshRatingPolicy();
+    const db = await getDataSource();
+    const rows = (await db.query(
+      `SELECT v.id, v.name, v.slug, v.logo_key, v.cover_key, v.town, v.area, v.pickup_enabled, v.delivery_enabled, v.avg_prep_minutes, v.rating_count, v.rating_sum, ${SQL_CAN_ORDER} AS can_order,
+              (SELECT count(*)::int FROM meals m WHERE m.vendor_id = v.id AND NOT m.is_archived) AS meal_count
+         FROM vendors v WHERE ${SELLING} AND v.id = ANY($1::uuid[])`, [ids])) as
+      { id: string; name: string; slug: string; logo_key: string | null; cover_key: string | null; town: string; area: string; pickup_enabled: boolean; delivery_enabled: boolean; avg_prep_minutes: number; can_order: boolean; rating_count: number; rating_sum: number; meal_count: number }[];
+    const byId = new Map(rows.map((v) => [v.id, v]));
+    return ids.map((id) => byId.get(id)).filter((v): v is NonNullable<typeof v> => !!v).map((v) => ({
+      id: v.id, name: v.name, slug: v.slug, logoUrl: resolveImageUrl(v.logo_key), coverUrl: resolveImageUrl(v.cover_key), town: v.town, area: v.area,
+      pickupEnabled: v.pickup_enabled, deliveryEnabled: v.delivery_enabled, avgPrepMinutes: v.avg_prep_minutes, isOpen: v.can_order, mealCount: v.meal_count, rating: ratingDto(v.rating_count, v.rating_sum) }));
   },
 
   async categories() {
@@ -151,8 +178,8 @@ export const MarketplaceService = {
     if (s.categoryId) where.push(`m.category_id = ${add(s.categoryId)}`);
     if (s.vendorId) where.push(`m.vendor_id = ${add(s.vendorId)}`);
     if (s.town) where.push(`lower(v.town) = lower(${add(s.town)})`);
-    if (s.minPesewas !== undefined) where.push(`m.price_pesewas >= ${add(s.minPesewas)}`);
-    if (s.maxPesewas !== undefined) where.push(`m.price_pesewas <= ${add(s.maxPesewas)}`);
+    if (s.minPesewas !== undefined) where.push(`${EFFECTIVE_PRICE} >= ${add(s.minPesewas)}`);
+    if (s.maxPesewas !== undefined) where.push(`${EFFECTIVE_PRICE} <= ${add(s.maxPesewas)}`);
     if (s.availableOnly) where.push(`m.is_available AND ${SQL_CAN_ORDER}`);
     if (s.pickup) where.push(`v.pickup_enabled`);
     if (s.delivery) where.push(`v.delivery_enabled`);
@@ -162,8 +189,8 @@ export const MarketplaceService = {
       recommended: `(m.is_available AND ${SQL_CAN_ORDER}) DESC, ${POPULARITY} DESC, m.created_at DESC`,
       popular: `${POPULARITY} DESC, m.created_at DESC`,
       newest: `m.created_at DESC`,
-      price_asc: `m.price_pesewas ASC, m.name`,
-      price_desc: `m.price_pesewas DESC, m.name`,
+      price_asc: `${EFFECTIVE_PRICE} ASC, m.name`,
+      price_desc: `${EFFECTIVE_PRICE} DESC, m.name`,
     }[s.sort ?? "recommended"];
     const w = where.join(" AND ");
     const total = rowsOf<{ n: number }>(await db.query(`SELECT count(*)::int AS n FROM ${CARD_FROM} WHERE ${w}`, args))[0].n;
@@ -190,8 +217,8 @@ export const MarketplaceService = {
   async meal(mealId: string, viewerKey: string) {
     await refreshRatingPolicy();
     const db = await getDataSource();
-    const meal = rowsOf<MealRow & { category_name: string | null }>(await db.query(
-      `SELECT m.*, c.name AS category_name FROM meals m JOIN vendors v ON v.id = m.vendor_id LEFT JOIN categories c ON c.id = m.category_id
+    const meal = rowsOf<MealRow & DealCols & { category_name: string | null }>(await db.query(
+      `SELECT m.*, c.name AS category_name, ${DEAL_COLS} FROM meals m JOIN vendors v ON v.id = m.vendor_id LEFT JOIN categories c ON c.id = m.category_id ${DEAL_JOIN}
         WHERE m.id = $1 AND NOT m.is_archived AND ${SELLING}`, [mealId]))[0];
     if (!meal) throw Errors.notFound("Meal");
     const [parts, vendor, hours, zones] = await Promise.all([
@@ -203,7 +230,7 @@ export const MarketplaceService = {
         .catch(() => undefined);
     }
     const v = publicVendorDto(vendor, hours);
-    const dto = mealDto(meal, parts.extras.get(meal.id) ?? [], parts.images.get(meal.id) ?? [], meal.category_name);
+    const dto = { ...mealDto(meal, parts.extras.get(meal.id) ?? [], parts.images.get(meal.id) ?? [], meal.category_name), ...dealFields(meal, meal.price_pesewas) };
     return {
       ...dto, available: meal.is_available && v.canOrder,
       vendor: { id: v.id, name: v.name, slug: v.slug, logoUrl: v.logoUrl, phone: v.phone, location: v.location, isOpen: v.isOpen, canOrder: v.canOrder,
@@ -242,16 +269,16 @@ export const MarketplaceService = {
     const [vendor, hours, zones, meals] = await Promise.all([
       loadVendor(db, v.id), loadHours(db, v.id),
       db.query(`SELECT * FROM delivery_zones WHERE vendor_id = $1 AND is_active ORDER BY sort_order, name`, [v.id]) as Promise<ZoneRow[]>,
-      db.query(`SELECT m.*, c.name AS category_name, c.sort_order AS category_sort FROM meals m LEFT JOIN categories c ON c.id = m.category_id
-                 WHERE m.vendor_id = $1 AND NOT m.is_archived ORDER BY c.sort_order NULLS LAST, c.name, m.sort_order, m.name`, [v.id]) as Promise<(MealRow & { category_name: string | null })[]>,
+      db.query(`SELECT m.*, c.name AS category_name, c.sort_order AS category_sort, ${DEAL_COLS} FROM meals m LEFT JOIN categories c ON c.id = m.category_id ${DEAL_JOIN}
+                 WHERE m.vendor_id = $1 AND NOT m.is_archived ORDER BY c.sort_order NULLS LAST, c.name, m.sort_order, m.name`, [v.id]) as Promise<(MealRow & DealCols & { category_name: string | null })[]>,
     ]);
     const parts = await loadMealParts(db, meals.map((m) => m.id));
     const pub = publicVendorDto(vendor, hours);
-    const sections = new Map<string, { categoryId: string | null; categoryName: string; meals: ReturnType<typeof mealDto>[] }>();
+    const sections = new Map<string, { categoryId: string | null; categoryName: string; meals: (ReturnType<typeof mealDto> & ReturnType<typeof dealFields>)[] }>();
     for (const m of meals) {
       const key = m.category_id ?? "other";
       if (!sections.has(key)) sections.set(key, { categoryId: m.category_id, categoryName: m.category_name ?? "More from this vendor", meals: [] });
-      sections.get(key)!.meals.push({ ...mealDto(m, parts.extras.get(m.id) ?? [], parts.images.get(m.id) ?? [], m.category_name), isArchived: false });
+      sections.get(key)!.meals.push({ ...mealDto(m, parts.extras.get(m.id) ?? [], parts.images.get(m.id) ?? [], m.category_name), ...dealFields(m, m.price_pesewas), isArchived: false });
     }
     return { vendor: pub, deliveryZones: vendor.delivery_enabled ? zones.map(zoneDto) : [], menu: [...sections.values()] };
   },

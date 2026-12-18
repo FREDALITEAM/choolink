@@ -20,6 +20,8 @@ import {
   Users,
 } from "lucide-react";
 import { Price } from "@/components/shared/Price";
+import { ShareButton } from "@/components/shared/ShareButton";
+import { FavouriteButton } from "@/features/favourites/FavouriteButton";
 import { Button } from "@/components/ui/Button";
 import { QuantityStepper } from "@/components/ui/QuantityStepper";
 import { OWN_STORE_MESSAGE, useAddToCart, useIsOwnStore } from "@/features/cart/hooks";
@@ -372,6 +374,7 @@ export function MealDetail({ meal, onAdded, priorityImage, showName = true }: Pr
   const now = useNowMinute();
   const [quantity, setQuantity] = useState(1);
   const [chosen, setChosen] = useState<Record<string, number>>({});
+  const [shareOpen, setShareOpen] = useState(false);
 
   const ownStore = useIsOwnStore(meal.vendor.id);
   const reason = !meal.isAvailable
@@ -439,11 +442,17 @@ export function MealDetail({ meal, onAdded, priorityImage, showName = true }: Pr
       <PhotoCarousel images={meal.images} name={meal.name} priority={priorityImage} />
 
       <div className="flex flex-col gap-3">
-        {showName ? (
-          <h1 className="text-[24px] leading-[30px] font-extrabold tracking-[-0.01em] text-navy">
-            {meal.name}
-          </h1>
-        ) : null}
+        <div className="flex items-start justify-between gap-3">
+          {showName ? (
+            <h1 className="min-w-0 text-[24px] leading-[30px] font-extrabold tracking-[-0.01em] text-navy">
+              {meal.name}
+            </h1>
+          ) : <span />}
+          <div className="flex shrink-0 items-start gap-2">
+            <ShareButton kind="meal" id={meal.id} onExpandedChange={setShareOpen} />
+            {!shareOpen ? <FavouriteButton kind="meal" id={meal.id} /> : null}
+          </div>
+        </div>
         <div className="flex items-start justify-between gap-3">
           <Link
             href={vendorHref(meal.vendor.slug)}

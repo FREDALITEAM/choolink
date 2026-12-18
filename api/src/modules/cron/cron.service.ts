@@ -5,6 +5,7 @@ import { dispatchQueuedPush, purgePushData, pushBacklog } from "@/lib/push/pushD
 import { VendorDebtService } from "@/modules/vendor/vendorDebt.service";
 import { writeAuditLog } from "@/lib/audit/writeAuditLog";
 import { AuditAction, AuditCategory } from "@/lib/audit/auditActions";
+import { GroupOrderService } from "@/modules/group/groupOrder.service";
 import { OrderService } from "@/modules/order/order.service";
 import { PaymentService } from "@/modules/payment/payment.service";
 import { ReliabilityService } from "@/modules/vendor/reliability.service";
@@ -15,8 +16,8 @@ import { RefundService } from "@/modules/payment/refund.service";
  * Background jobs. Order matters in `tick`: payments are settled first (so a just-paid order is never expired), then time-outs,
  * then refunds created by those time-outs are sent, then the outboxes are flushed.
  */
-export type JobName = "payments-reconcile" | "acceptance-timeout" | "expire-unpaid" | "refunds" | "vendor-debt" | "vendor-reliability" | "paystack-sync" | "sms-dispatch" | "push-dispatch" | "storage-cleanup" | "purge";
-export const JOB_NAMES: readonly JobName[] = ["payments-reconcile", "acceptance-timeout", "expire-unpaid", "refunds", "vendor-debt", "vendor-reliability", "paystack-sync", "sms-dispatch", "push-dispatch", "storage-cleanup", "purge"];
+export type JobName = "payments-reconcile" | "acceptance-timeout" | "expire-unpaid" | "group-orders" | "refunds" | "vendor-debt" | "vendor-reliability" | "paystack-sync" | "sms-dispatch" | "push-dispatch" | "storage-cleanup" | "purge";
+export const JOB_NAMES: readonly JobName[] = ["payments-reconcile", "acceptance-timeout", "expire-unpaid", "group-orders", "refunds", "vendor-debt", "vendor-reliability", "paystack-sync", "sms-dispatch", "push-dispatch", "storage-cleanup", "purge"];
 
 const count = (r: unknown) => (Array.isArray(r) ? Number(r[1] ?? 0) : 0); // pg driver returns [rows, affected] for DELETE/UPDATE
 
@@ -65,6 +66,7 @@ export const CronService = {
       case "payments-reconcile": return { ...(await PaymentService.reconcilePending()) };
       case "acceptance-timeout": return { ...(await OrderService.rejectTimedOut()) };
       case "expire-unpaid": return { ...(await OrderService.expireUnpaid()) };
+      case "group-orders": return { ...(await GroupOrderService.expireDue()) };
       case "refunds": return { ...(await RefundService.runDue()) };
       case "vendor-debt": return { ...(await VendorDebtService.runDue()) };
       case "vendor-reliability": return { ...(await ReliabilityService.runAlerts()) };

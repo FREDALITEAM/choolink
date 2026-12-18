@@ -45,6 +45,7 @@ import {
 } from "../hooks";
 import { BoardCard } from "../orders/OrdersBoard";
 import { useVendorRefundPolicy } from "../refund-policy/policy";
+import { VendorShareCard } from "../share/VendorShareCard";
 
 type Step = { done: boolean; label: string; href: Route; ownerOnly?: boolean };
 
@@ -584,6 +585,7 @@ export function VendorOverview() {
               </span>
             </Link>
           ) : null}
+          <VendorShareCard vendorId={active.id} />
           {query.data.refundPolicy.needsAcceptance ? (
             <FormAlert tone="error">
               {active.role === "OWNER" ? (

@@ -17,6 +17,7 @@ import { CartButton } from "@/features/cart/CartButton";
 import { useHydrateCart } from "@/features/cart/hooks";
 import { useCartStore } from "@/features/cart/store";
 import { useMe } from "@/features/auth/hooks";
+import { useHydrateFavourites } from "@/features/favourites/hooks";
 import { useUnreadCount } from "@/features/notifications/hooks";
 import { useSetting } from "@/lib/config/ConfigProvider";
 import { useTitleBadge } from "@/lib/hooks/useTitleBadge";
@@ -152,6 +153,7 @@ function MobileNav() {
 /** Mobile: top bar and a bottom nav. From 768px: a top nav with search, links, bell and account menu. */
 export function CustomerShell({ children }: { children: ReactNode }) {
   useHydrateCart();
+  useHydrateFavourites();
 
   return (
     <div className="flex min-h-dvh flex-col">

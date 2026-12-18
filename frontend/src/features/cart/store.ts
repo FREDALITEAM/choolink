@@ -54,6 +54,13 @@ type CartState = {
   requestAdd: (vendor: CartVendor, line: NewCartLine) => "added" | "needs-confirmation";
   /** Replaces everything with this one line (the "buy now" store). */
   startWith: (vendor: CartVendor, line: NewCartLine) => void;
+  /** Replaces the saved cart with the server-reviewed contents of an order-again cart. */
+  replaceWith: (
+    vendor: CartVendor,
+    lines: NewCartLine[],
+    fulfilment: Fulfilment,
+    deliveryZoneId: string | null,
+  ) => void;
   confirmPending: () => void;
   dismissPending: () => void;
   setQuantity: (lineId: string, quantity: number) => void;
@@ -150,6 +157,18 @@ function createCartStore(name: string, storage: () => Storage) {
         dismissPending: () => set({ pending: null }),
 
         startWith: (vendor, line) => set({ ...startCart(vendor, line), pending: null }),
+
+        replaceWith: (vendor, lines, fulfilment, deliveryZoneId) =>
+          set({
+            vendorId: vendor.id,
+            vendorName: vendor.name,
+            vendorSlug: vendor.slug,
+            lines: lines.map((line) => ({ ...line, lineId: lineIdFor(line.mealId, line.extras) })),
+            fulfilment,
+            deliveryZoneId: fulfilment === "DELIVERY" ? deliveryZoneId : null,
+            pending: null,
+            drawerOpen: false,
+          }),
 
         setQuantity: (lineId, quantity) =>
           set((state) => ({

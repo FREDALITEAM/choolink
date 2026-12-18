@@ -12,6 +12,7 @@ const ALLOWED_AREAS = new Set([
   "community",
   "config",
   "delivery",
+  "favourites",
   "marketplace",
   "notifications",
   "orders",
@@ -20,6 +21,7 @@ const ALLOWED_AREAS = new Set([
   "policies",
   "payout",
   "push",
+  "share",
   "vendor",
 ]);
 

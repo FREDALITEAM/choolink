@@ -37,7 +37,7 @@ export interface VendorRow {
   commission_rate_bps_override: number | null; manual_status: string; accepting_orders: boolean; pickup_enabled: boolean; delivery_enabled: boolean;
   pickup_instructions: string | null; avg_prep_minutes: number; refund_policy_version: number | null; refund_policy_accepted_at: Date | null;
   debt_since: Date | null; debt_hold_at: Date | null; debt_hold_reason: string | null;
-  new_order_sms: boolean; new_order_sms_blocked_at: Date | null; new_order_sms_blocked_reason: string | null; is_test_vendor?: boolean; rating_count?: number; rating_sum?: number; created_at: Date; updated_at: Date;
+  new_order_sms: boolean; new_order_sms_blocked_at: Date | null; new_order_sms_blocked_reason: string | null; is_test_vendor?: boolean; rating_count?: number; rating_sum?: number; closed_until?: string | null; closed_reason?: string | null; created_at: Date; updated_at: Date;
 }
 
 export interface ZoneRow { id: string; name: string; description: string | null; fee_pesewas: number; min_order_pesewas: number; is_active: boolean; sort_order: number }
@@ -55,7 +55,7 @@ export function publicVendorDto(v: VendorRow, hours: HourRange[]) {
     location: { region: v.region, town: v.town, area: v.area, landmark: v.landmark, addressLine: v.address_line, digitalAddress: v.digital_address,
       latitude: v.latitude === null ? null : Number(v.latitude), longitude: v.longitude === null ? null : Number(v.longitude) },
     pickupEnabled: v.pickup_enabled, deliveryEnabled: v.delivery_enabled, pickupInstructions: v.pickup_instructions, avgPrepMinutes: v.avg_prep_minutes,
-    isOpen: state.isOpen, canOrder: state.canOrder, availability: state.reason, hours: hoursDto(hours), rating: ratingDto(v.rating_count, v.rating_sum),
+    isOpen: state.isOpen, canOrder: state.canOrder, availability: state.reason, closure: state.reason === "CLOSED_HOLIDAY" ? { until: state.closedUntil, reason: state.closedReason } : null, hours: hoursDto(hours), rating: ratingDto(v.rating_count, v.rating_sum),
   };
 }
 
@@ -82,7 +82,7 @@ export function privateVendorDto(v: VendorRow, hours: HourRange[], zones: ZoneRo
 }
 
 export async function loadVendor(m: EntityManager | Awaited<ReturnType<typeof getDataSource>>, vendorId: string, lock = false): Promise<VendorRow> {
-  const v = rowsOf<VendorRow>(await m.query(`SELECT * FROM vendors WHERE id = $1 ${lock ? "FOR UPDATE" : ""}`, [vendorId]))[0];
+  const v = rowsOf<VendorRow>(await m.query(`SELECT vendors.*, vendor_closed_until(vendors.id) AS closed_until, vendor_closed_reason(vendors.id) AS closed_reason FROM vendors WHERE id = $1 ${lock ? "FOR UPDATE OF vendors" : ""}`, [vendorId]))[0];
   if (!v) throw Errors.notFound("Vendor");
   return v;
 }

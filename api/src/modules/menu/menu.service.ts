@@ -7,6 +7,7 @@ import type { RequestMeta, VendorActor } from "@/lib/auth/actor";
 import { writeAuditLog } from "@/lib/audit/writeAuditLog";
 import { AuditAction, AuditCategory } from "@/lib/audit/auditActions";
 import { pesewasToGhs, rowsOf } from "@/lib/money/money";
+import { applyStockChange } from "@/modules/menu/stock";
 import { resolveImageUrl } from "@/lib/storage/imageUrl";
 import { saveMealPhoto } from "@/lib/storage/imageUpload";
 import { queueStorageDelete, flushStorageDeletesSoon } from "@/lib/storage/deleteQueue";
@@ -15,7 +16,7 @@ export const MAX_MEAL_IMAGES = 3;
 
 export interface MealRow {
   id: string; vendor_id: string; category_id: string | null; name: string; description: string | null; price_pesewas: number;
-  is_available: boolean; is_archived: boolean; prep_minutes: number | null; sort_order: number; created_at: Date; updated_at: Date;
+  is_available: boolean; is_archived: boolean; prep_minutes: number | null; sort_order: number; stock_quantity?: number | null; auto_sold_out?: boolean; created_at: Date; updated_at: Date;
 }
 /** One price of an extra (an extra has 1 to 3 active ones). `label` is what the customer picks ("Drumstick", "Large"); it may be empty only when the extra has a single price. */
 export interface OptionRow { id: string; extra_id: string; label: string | null; price_pesewas: number; is_available: boolean; is_archived: boolean; sort_order: number }
@@ -69,6 +70,8 @@ export async function loadMealParts(q: EntityManager | Awaited<ReturnType<typeof
 
 export interface MealInput {
   name?: string; description?: string | null; categoryId?: string | null; pricePesewas?: number; prepMinutes?: number | null; sortOrder?: number; isAvailable?: boolean;
+  /** Portions left (a whole number); null stops counting. Leave out to keep it as it is. */
+  stockQuantity?: number | null;
   extras?: ExtraInput[];
 }
 /**
@@ -184,6 +187,13 @@ async function syncOptions(m: EntityManager, extraId: string, e: ExtraInput, ind
   }
 }
 
+/** The vendor's own sold-out / back-on switch. A counted meal at 0 cannot be switched on without adding stock; the vendor's choice replaces the system's. */
+export async function manualAvailability(m: EntityManager, mealId: string, isAvailable: boolean) {
+  const r = rowsOf<{ stock_quantity: number | null }>(await m.query(`SELECT stock_quantity FROM meals WHERE id = $1`, [mealId]))[0];
+  if (isAvailable && r && r.stock_quantity === 0) throw Errors.invalidState("This meal has 0 portions left. Add stock first, then switch it on.");
+  await m.query(`UPDATE meals SET is_available = $2, auto_sold_out = false WHERE id = $1`, [mealId, isAvailable]);
+}
+
 export const MenuService = {
   async list(actor: VendorActor, opts: { includeArchived?: boolean }) {
     const db = await getDataSource();
@@ -192,14 +202,14 @@ export const MenuService = {
         WHERE m.vendor_id = $1 AND ($2::boolean OR NOT m.is_archived) ORDER BY m.is_archived, m.sort_order, m.name`,
       [actor.vendor.vendorId, !!opts.includeArchived])) as (MealRow & { category_name: string | null })[];
     const parts = await loadMealParts(db, meals.map((x) => x.id));
-    return meals.map((x) => mealDto(x, parts.extras.get(x.id) ?? [], parts.images.get(x.id) ?? [], x.category_name));
+    return meals.map((x) => ({ ...mealDto(x, parts.extras.get(x.id) ?? [], parts.images.get(x.id) ?? [], x.category_name), stockQuantity: x.stock_quantity ?? null, soldOutBySystem: !!x.auto_sold_out }));
   },
 
   async get(actor: VendorActor, mealId: string) {
     const db = await getDataSource();
     const meal = await ownMeal(db, actor.vendor.vendorId, mealId);
     const parts = await loadMealParts(db, [meal.id]);
-    return mealDto(meal, parts.extras.get(meal.id) ?? [], parts.images.get(meal.id) ?? []);
+    return { ...mealDto(meal, parts.extras.get(meal.id) ?? [], parts.images.get(meal.id) ?? []), stockQuantity: meal.stock_quantity ?? null, soldOutBySystem: !!meal.auto_sold_out };
   },
 
   async create(actor: VendorActor, input: MealInput, meta: RequestMeta) {
@@ -212,6 +222,7 @@ export const MenuService = {
         `INSERT INTO meals (vendor_id, category_id, name, description, price_pesewas, prep_minutes, sort_order, is_available) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
         [actor.vendor.vendorId, input.categoryId ?? null, input.name, input.description ?? null, input.pricePesewas, input.prepMinutes ?? null, input.sortOrder ?? 0, input.isAvailable ?? true]))[0];
       if (input.extras) await syncExtras(m, row.id, input.extras);
+      if (input.stockQuantity !== undefined) await applyStockChange(m, row.id, input.stockQuantity);
       await writeAuditLog({ actorUserId: actor.userId, vendorId: actor.vendor.vendorId, category: AuditCategory.MENU, action: AuditAction.MEAL_CREATED, entityType: "meals", entityId: row.id, summary: input.name, meta }, m);
       return row.id;
     });
@@ -228,11 +239,13 @@ export const MenuService = {
       await m.query(
         `UPDATE meals SET name = COALESCE($2, name), description = CASE WHEN $3::boolean THEN $4 ELSE description END,
                 category_id = CASE WHEN $5::boolean THEN $6::uuid ELSE category_id END, price_pesewas = COALESCE($7, price_pesewas),
-                prep_minutes = CASE WHEN $8::boolean THEN $9 ELSE prep_minutes END, sort_order = COALESCE($10, sort_order), is_available = COALESCE($11, is_available)
+                prep_minutes = CASE WHEN $8::boolean THEN $9 ELSE prep_minutes END, sort_order = COALESCE($10, sort_order)
           WHERE id = $1`,
         [mealId, input.name ?? null, input.description !== undefined, input.description ?? null, input.categoryId !== undefined, input.categoryId ?? null,
-         input.pricePesewas ?? null, input.prepMinutes !== undefined, input.prepMinutes ?? null, input.sortOrder ?? null, input.isAvailable ?? null]);
+         input.pricePesewas ?? null, input.prepMinutes !== undefined, input.prepMinutes ?? null, input.sortOrder ?? null]);
+      if (input.isAvailable !== undefined) await manualAvailability(m, mealId, input.isAvailable);
       if (input.extras) await syncExtras(m, mealId, input.extras);
+      if (input.stockQuantity !== undefined) await applyStockChange(m, mealId, input.stockQuantity);
       await writeAuditLog({ actorUserId: actor.userId, vendorId: actor.vendor.vendorId, category: AuditCategory.MENU, action: AuditAction.MEAL_UPDATED, entityType: "meals", entityId: mealId,
         oldValues: input.pricePesewas !== undefined ? { price: before.price_pesewas } : undefined, newValues: { ...input, extras: input.extras ? input.extras.length : undefined }, meta }, m);
     });
@@ -242,8 +255,10 @@ export const MenuService = {
   /** Quick switches used during service: sold out / back on. Staff can use them. */
   async setAvailability(actor: VendorActor, mealId: string, isAvailable: boolean) {
     const db = await getDataSource();
-    await ownMeal(db, actor.vendor.vendorId, mealId);
-    await db.query(`UPDATE meals SET is_available = $2 WHERE id = $1`, [mealId, isAvailable]);
+    await db.transaction(async (m) => {
+      await ownMeal(m, actor.vendor.vendorId, mealId, true);
+      await manualAvailability(m, mealId, isAvailable);
+    });
     return this.get(actor, mealId);
   },
   async setExtraAvailability(actor: VendorActor, mealId: string, extraId: string, isAvailable: boolean) {

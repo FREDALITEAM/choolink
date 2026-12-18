@@ -14,7 +14,7 @@ export type EventActor = "CUSTOMER" | "VENDOR" | "ADMIN" | "SYSTEM" | "PAYER" | 
 
 export interface OrderRow {
   id: string; code: string; customer_user_id: string; vendor_id: string; vendor_name: string; payment_mode: "SELF" | "PAY_FOR_ME" | "COMMUNITY";
-  status: OrderStatus; payment_status: string; fulfilment: "PICKUP" | "DELIVERY";
+  status: OrderStatus; payment_status: string; fulfilment: "PICKUP" | "DELIVERY"; group_order_id?: string | null;
   delivery_zone_id: string | null; delivery_zone_name: string | null; delivery_town: string | null; delivery_area: string | null; delivery_landmark: string | null;
   delivery_directions: string | null; delivery_map_url: string | null; delivery_latitude: string | null; delivery_longitude: string | null;
   recipient_name: string; recipient_phone: string; customer_note: string | null;
@@ -27,7 +27,7 @@ export interface OrderRow {
   rider_name: string | null; rider_phone: string | null; rider_token_expires_at: Date | null;
   delivery_attempts: number; last_delivery_attempt_note: string | null; daily_number: number | null; daily_date: Date | string | null; row_version: number; created_at: Date; updated_at: Date;
 }
-interface ItemRow { id: string; order_id: string; meal_id: string; meal_name: string; image_key: string | null; unit_price_pesewas: number; extras_unit_pesewas: number; quantity: number; line_total_pesewas: number }
+interface ItemRow { id: string; order_id: string; meal_id: string; meal_name: string; image_key: string | null; unit_price_pesewas: number; extras_unit_pesewas: number; quantity: number; line_total_pesewas: number; deal_id?: string | null; regular_unit_pesewas?: number | null; for_name?: string | null; group_user_id?: string | null }
 interface ItemExtraRow { order_item_id: string; extra_id: string; option_id: string | null; option_label: string | null; extra_name: string; unit_price_pesewas: number; quantity: number }
 interface EventRow { event: string; actor: string; note: string | null; created_at: Date }
 
@@ -92,8 +92,9 @@ async function loadLines(m: Runner, orderIds: string[]) {
 }
 function lineDto(i: ItemRow, extras: ItemExtraRow[]) {
   return {
-    mealId: i.meal_id, mealName: i.meal_name, imageUrl: resolveImageUrl(i.image_key), unitPriceGhs: pesewasToGhs(i.unit_price_pesewas),
+    mealId: i.meal_id, mealName: i.meal_name, forName: i.for_name ?? null, imageUrl: resolveImageUrl(i.image_key), unitPriceGhs: pesewasToGhs(i.unit_price_pesewas),
     extrasUnitGhs: pesewasToGhs(i.extras_unit_pesewas), quantity: i.quantity, lineTotalGhs: pesewasToGhs(i.line_total_pesewas),
+    deal: i.regular_unit_pesewas ? { regularUnitPriceGhs: pesewasToGhs(i.regular_unit_pesewas) } : null,
     extras: extras.map((e) => ({ extraId: e.extra_id, optionId: e.option_id, optionLabel: e.option_label, name: e.extra_name, displayName: extraDisplayName(e.extra_name, e.option_label), unitPriceGhs: pesewasToGhs(e.unit_price_pesewas), quantity: e.quantity })),
   };
 }
@@ -103,6 +104,7 @@ function baseDto(o: OrderRow, lines: ReturnType<typeof lineDto>[]) {
     id: o.id, code: o.code, orderNumber: o.daily_number === null || o.daily_number === undefined ? null : formatDailyNumber(o.daily_number),
     orderNumberDate: ymd(o.daily_date ?? null), status: o.status, paymentStatus: o.payment_status, paymentMode: o.payment_mode, fulfilment: o.fulfilment,
     vendor: { id: o.vendor_id, name: o.vendor_name },
+    groupOrderId: o.group_order_id ?? null,
     items: lines,
     itemsSubtotalGhs: pesewasToGhs(o.items_subtotal_pesewas), deliveryFeeGhs: pesewasToGhs(o.delivery_fee_pesewas), totalGhs: pesewasToGhs(o.total_pesewas),
     delivery: o.fulfilment === "DELIVERY" ? {

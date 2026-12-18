@@ -9,6 +9,7 @@ import type { AuthedContext, VendorContext } from "@/middleware/routes";
 import { AnalyticsService, rangeFrom } from "./analytics.service";
 import { PayoutsService } from "@/modules/payment/payouts.service";
 import { PaystackSyncService } from "@/modules/payment/paystackSync.service";
+import { InsightsService } from "@/modules/vendor/insights.service";
 import { ReliabilityService } from "@/modules/vendor/reliability.service";
 import { paginationFrom, buildPaginationMeta } from "@/lib/http/pagination";
 
@@ -27,6 +28,7 @@ export const AnalyticsController = {
   /** The store's real payout statuses, as reported by Paystack (?period=…, same as analytics). */
   async vendorPayouts(ctx: VendorContext) { const r = range(ctx.query); return respond.ok(await PayoutsService.forVendor(ctx.actor.vendor.vendorId, r.from, r.to)); },
   async adminVendorPayouts(ctx: AuthedContext) { const r = range(ctx.query); return respond.ok(await PayoutsService.forVendor(ctx.id(), r.from, r.to)); },
+  async vendorInsights(ctx: VendorContext) { return respond.ok(await InsightsService.forVendor(ctx.actor.vendor.vendorId, range(ctx.query))); },
   async vendorReliability(ctx: VendorContext) { return respond.ok(await ReliabilityService.forVendor(ctx.actor.vendor.vendorId, Number(qs(ctx.query, "days", 3)) || undefined)); },
   async adminVendorReliability(ctx: AuthedContext) { return respond.ok(await ReliabilityService.adminForVendor(ctx.id(), Number(qs(ctx.query, "days", 3)) || undefined)); },
   async adminReliability(ctx: AuthedContext) {
