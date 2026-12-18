@@ -20,10 +20,12 @@ export function ShareButton(props: Props) {
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState(false);
   const [showActions, setShowActions] = useState(false);
+  const [closingActions, setClosingActions] = useState(false);
   if (!enabled) return null;
 
   async function share() {
     if (loading) return;
+    setClosingActions(false);
     setShowActions(true);
     props.onExpandedChange?.(true);
     if (link) return;
@@ -69,14 +71,30 @@ export function ShareButton(props: Props) {
   }
 
   function closeActions() {
-    setShowActions(false);
+    setClosingActions(true);
     props.onExpandedChange?.(false);
   }
 
   return (
     <div className="flex items-start">
       {showActions ? (
-        <div className="flex flex-wrap items-center justify-end gap-2">
+        <div
+          className={`flex flex-wrap items-center justify-end gap-2 ${
+            closingActions
+              ? "animate-share-actions-out pointer-events-none"
+              : "animate-share-actions-in"
+          }`}
+          onAnimationEnd={(event) => {
+            if (
+              closingActions &&
+              event.target === event.currentTarget &&
+              event.animationName === "share-actions-out"
+            ) {
+              setShowActions(false);
+              setClosingActions(false);
+            }
+          }}
+        >
           <IconButton
             label="Share"
             title="Share"

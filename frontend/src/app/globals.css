@@ -37,6 +37,8 @@
 
   --animate-fade-in: fade-in 150ms var(--ease-out);
   --animate-fade-out: fade-out 120ms var(--ease-out) forwards;
+  --animate-share-actions-in: share-actions-in 220ms var(--ease-out);
+  --animate-share-actions-out: share-actions-out 180ms ease-in forwards;
   --animate-pop-in: pop-in 150ms var(--ease-out);
   --animate-sheet-up: sheet-up 240ms var(--ease-out);
   --animate-sheet-down: sheet-down 200ms var(--ease-out) forwards;
@@ -81,6 +83,26 @@
   @keyframes fade-out {
     to {
       opacity: 0;
+    }
+  }
+  @keyframes share-actions-in {
+    from {
+      opacity: 0;
+      transform: translateX(14px);
+    }
+    to {
+      opacity: 1;
+      transform: translateX(0);
+    }
+  }
+  @keyframes share-actions-out {
+    from {
+      opacity: 1;
+      transform: translateX(0);
+    }
+    to {
+      opacity: 0;
+      transform: translateX(14px);
     }
   }
   @keyframes pop-in {
