@@ -362,7 +362,7 @@ function DealForm({
   }
 
   return (
-    <Card className="to-gold-50/50 flex flex-col gap-5 border-gold/30 bg-gradient-to-br from-white via-white p-4 shadow-raised sm:p-6">
+    <div className="flex min-w-0 flex-col gap-4">
       <div className="flex items-start gap-3">
         <span className="text-gold-700 grid size-11 shrink-0 place-items-center rounded-xl bg-gold-100">
           <Plus size={21} strokeWidth={2} aria-hidden />
@@ -370,11 +370,10 @@ function DealForm({
         <div>
           <h2 className="text-[20px] leading-6 font-bold text-navy">Start a deal</h2>
           <p className="mt-1 text-[14px] leading-5 text-ink-muted">
-            Give a meal a temporary lower price to bring in more orders.
+            Set a temporary lower price for one or more meals.
           </p>
         </div>
       </div>
-
       <FormAlert tone="info">
         You give this discount from your own price. ChooLink&apos;s commission is worked out on the
         price the customer pays.
@@ -396,11 +395,14 @@ function DealForm({
         </FormAlert>
       ) : null}
 
-      <form className="flex flex-col gap-5" onSubmit={(event) => void submit(event)}>
+      <form
+        className="flex min-w-0 flex-col gap-4"
+        onSubmit={(event) => void submit(event)}
+      >
         <fieldset
           data-deal-field="meals"
           disabled={disabled || mutation.isPending}
-          className="flex flex-col gap-3 rounded-xl border border-line bg-white/80 p-4"
+          className="flex min-w-0 flex-col gap-3 rounded-xl border border-line bg-white/80 p-3 sm:p-4"
         >
           <legend className="mb-1 text-[15px] font-bold text-navy">Choose meals</legend>
           <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-white px-3">
@@ -455,7 +457,7 @@ function DealForm({
 
         <fieldset
           disabled={disabled || mutation.isPending}
-          className="flex flex-col gap-3 rounded-xl border border-line bg-white/80 p-4"
+          className="flex min-w-0 flex-col gap-3 rounded-xl border border-line bg-white/80 p-3 sm:p-4"
         >
           <legend className="mb-1 text-[15px] font-bold text-navy">Discount</legend>
           {singleMeal ? (
@@ -537,20 +539,20 @@ function DealForm({
             </FormField>
           )}
           {preview.length > 0 ? (
-            <div className="bg-gold-50/60 rounded-xl border border-gold/25 p-3">
+            <div className="bg-gold-50/60 min-w-0 max-w-full overflow-hidden rounded-xl border border-gold/25 p-3">
               <p className="mb-2 text-[13px] font-bold text-navy">Price preview</p>
               <ul className="flex flex-col gap-2">
                 {preview.map(({ meal, price }) => (
                   <li
                     key={meal.id}
-                    className="flex items-center justify-between gap-3 text-[14px] leading-5"
+                    className="grid min-w-0 gap-1 text-[14px] leading-5 sm:flex sm:items-center sm:justify-between sm:gap-3"
                   >
                     <span className="min-w-0 truncate font-medium text-ink">{meal.name}</span>
-                    <span className="shrink-0 text-right">
-                      <span className="mr-2 text-ink-muted line-through">
+                    <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 sm:shrink-0 sm:justify-end sm:text-right">
+                      <span className="text-ink-muted line-through">
                         {formatGhs(meal.priceGhs)}
                       </span>
-                      <span className="text-gold-700 font-bold">
+                      <span className="text-gold-700 min-w-0 font-bold [overflow-wrap:anywhere]">
                         {price ?? "No valid price at this discount"}
                       </span>
                     </span>
@@ -563,7 +565,7 @@ function DealForm({
 
         <fieldset
           disabled={disabled || mutation.isPending}
-          className="grid gap-4 rounded-xl border border-line bg-white/80 p-4 sm:grid-cols-2"
+          className="grid min-w-0 grid-cols-1 gap-4 rounded-xl border border-line bg-white/80 p-3 sm:grid-cols-2 sm:p-4"
         >
           <legend className="mb-1 text-[15px] font-bold text-navy sm:col-span-2">When</legend>
           <FormField label="Starts" error={fieldErrors.startsAt}>
@@ -612,19 +614,20 @@ function DealForm({
               Leave all days unchecked to run every day.
             </p>
           </div>
-          <div className="rounded-lg bg-navy-50/70 p-3 sm:col-span-2">
+          <div className="min-w-0 rounded-lg bg-navy-50/70 p-3 sm:col-span-2">
             <div className="mb-3">
               <p className="text-[14px] font-semibold text-ink">Daily time window</p>
               <p className="text-[12px] leading-4 text-ink-muted">
                 Optional. Set both hours, or leave both blank.
               </p>
             </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="flex flex-col gap-2" data-deal-field="dailyFrom">
+            <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="flex min-w-0 flex-col gap-2" data-deal-field="dailyFrom">
                 <FormField label="Daily from (Ghana time)" error={fieldErrors.dailyFrom}>
                   {(control) => (
                     <Input
                       {...control}
+                      className="min-w-0"
                       type="time"
                       value={dailyFrom}
                       onChange={(event) => {
@@ -650,11 +653,12 @@ function DealForm({
                   </Button>
                 ) : null}
               </div>
-              <div className="flex flex-col gap-2" data-deal-field="dailyTo">
+              <div className="flex min-w-0 flex-col gap-2" data-deal-field="dailyTo">
                 <FormField label="Daily to (Ghana time)" error={fieldErrors.dailyTo}>
                   {(control) => (
                     <Input
                       {...control}
+                      className="min-w-0"
                       type="time"
                       value={dailyTo}
                       onChange={(event) => {
@@ -686,7 +690,7 @@ function DealForm({
 
         <fieldset
           disabled={disabled || mutation.isPending}
-          className="flex flex-col gap-3 rounded-xl border border-line bg-white/80 p-4"
+          className="flex min-w-0 flex-col gap-3 rounded-xl border border-line bg-white/80 p-3 sm:p-4"
         >
           <legend className="mb-1 text-[15px] font-bold text-navy">Order limit</legend>
           <FormField
@@ -736,7 +740,7 @@ function DealForm({
           </Button>
         </div>
       </form>
-    </Card>
+    </div>
   );
 }
 
@@ -897,7 +901,8 @@ export function DealsView() {
         onOpenChange={setDealFormOpen}
         title="Start a deal"
         description="Set a temporary lower price for one or more meals."
-        className="max-w-3xl gap-5 p-4 sm:p-6"
+        hideHeader
+        className="max-h-[calc(100dvh-0.5rem)] w-[calc(100vw-0.5rem)] max-w-3xl gap-2 overflow-x-hidden p-2 sm:max-h-[calc(100dvh-2rem)] sm:w-[calc(100vw-2rem)] sm:gap-4 sm:p-4"
       >
         <DealForm
           meals={mealsQuery.data ?? []}

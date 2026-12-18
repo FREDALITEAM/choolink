@@ -16,6 +16,8 @@ type Props = {
   footer?: ReactNode;
   /** Set false for confirmations that must be answered with a button. */
   dismissible?: boolean;
+  /** Visually hide the heading while keeping an accessible dialog name. */
+  hideHeader?: boolean;
   className?: string;
 };
 
@@ -28,6 +30,7 @@ export function Dialog({
   children,
   footer,
   dismissible = true,
+  hideHeader = false,
   className,
 }: Props) {
   const restoreFocus = useRestoreFocus();
@@ -45,26 +48,43 @@ export function Dialog({
             className,
           )}
         >
-          <div className="flex items-start justify-between gap-4">
-            <div className="flex flex-col gap-1">
-              <RadixDialog.Title className="text-[18px] leading-6 font-bold text-navy">
-                {title}
-              </RadixDialog.Title>
+          {hideHeader ? (
+            <div className="-mb-2 flex justify-end">
+              <RadixDialog.Title className="sr-only">{title}</RadixDialog.Title>
               {description ? (
-                <RadixDialog.Description className="text-[15px] leading-[22px] text-ink-muted">
-                  {description}
-                </RadixDialog.Description>
+                <RadixDialog.Description className="sr-only">{description}</RadixDialog.Description>
+              ) : null}
+              {dismissible ? (
+                <RadixDialog.Close
+                  aria-label="Close"
+                  className="-mt-2 -mr-2 inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-navy hover:bg-navy-100 focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"
+                >
+                  <X size={20} strokeWidth={1.75} aria-hidden />
+                </RadixDialog.Close>
               ) : null}
             </div>
-            {dismissible ? (
-              <RadixDialog.Close
-                aria-label="Close"
-                className="-mt-2 -mr-2 inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-navy hover:bg-navy-100 focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"
-              >
-                <X size={20} strokeWidth={1.75} aria-hidden />
-              </RadixDialog.Close>
-            ) : null}
-          </div>
+          ) : (
+            <div className="flex items-start justify-between gap-4">
+              <div className="flex flex-col gap-1">
+                <RadixDialog.Title className="text-[18px] leading-6 font-bold text-navy">
+                  {title}
+                </RadixDialog.Title>
+                {description ? (
+                  <RadixDialog.Description className="text-[15px] leading-[22px] text-ink-muted">
+                    {description}
+                  </RadixDialog.Description>
+                ) : null}
+              </div>
+              {dismissible ? (
+                <RadixDialog.Close
+                  aria-label="Close"
+                  className="-mt-2 -mr-2 inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-navy hover:bg-navy-100 focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"
+                >
+                  <X size={20} strokeWidth={1.75} aria-hidden />
+                </RadixDialog.Close>
+              ) : null}
+            </div>
+          )}
           {children}
           {footer ? (
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">{footer}</div>
