@@ -12,6 +12,8 @@ import type { VendorShareDto } from "@/lib/api/types/engagement";
 import { useSetting } from "@/lib/config/ConfigProvider";
 import { toast } from "@/lib/toast";
 
+const INITIAL_MEAL_LINKS = 5;
+
 const whatsappShareUrl = (url: string) =>
   `https://api.whatsapp.com/send?text=${encodeURIComponent(url)}`;
 
@@ -25,6 +27,7 @@ export function VendorShareCard({ vendorId }: { vendorId: string }) {
       (await api.get<VendorShareDto>("vendor/share", { vendorId, signal })).data,
   });
   const [copied, setCopied] = useState<string | null>(null);
+  const [showAllMeals, setShowAllMeals] = useState(false);
 
   if (!sharingEnabled || share.data?.enabled === false) return null;
   if (share.isPending) return <Skeleton className="h-48 rounded-2xl" />;
@@ -44,6 +47,7 @@ export function VendorShareCard({ vendorId }: { vendorId: string }) {
   }
 
   const { store, topMeals, periodDays } = share.data;
+  const visibleMeals = showAllMeals ? topMeals : topMeals.slice(0, INITIAL_MEAL_LINKS);
   return (
     <Card className="flex flex-col gap-4 border-gold/30 bg-gold-100/40 p-4 md:p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -89,8 +93,13 @@ export function VendorShareCard({ vendorId }: { vendorId: string }) {
               {share.data.mealClicks} meal-link opens in the last {periodDays} days.
             </p>
           </div>
-          <ul className="flex flex-col divide-y divide-line">
-            {topMeals.map((meal) => (
+          <ul
+            id={`popular-meal-links-${vendorId}`}
+            className={`flex flex-col divide-y divide-line ${
+              showAllMeals ? "max-h-80 overflow-y-auto overscroll-contain pr-1" : ""
+            }`}
+          >
+            {visibleMeals.map((meal) => (
               <li
                 key={meal.mealId}
                 className="flex flex-wrap items-center justify-between gap-2 py-2.5"
@@ -131,6 +140,17 @@ export function VendorShareCard({ vendorId }: { vendorId: string }) {
               </li>
             ))}
           </ul>
+          {topMeals.length > INITIAL_MEAL_LINKS ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-expanded={showAllMeals}
+              aria-controls={`popular-meal-links-${vendorId}`}
+              onClick={() => setShowAllMeals((current) => !current)}
+            >
+              {showAllMeals ? "Show fewer" : `Show all ${topMeals.length} meal links`}
+            </Button>
+          ) : null}
         </div>
       ) : null}
     </Card>
