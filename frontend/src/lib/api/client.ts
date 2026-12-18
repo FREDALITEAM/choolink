@@ -4,6 +4,7 @@ import type { ApiEnvelope, ApiResult } from "./types/common";
 import { STALL_MS, browserOffline, recordResponseTime, recordStall } from "@/lib/hooks/useOnline";
 import { ACCESS_EXPIRY_COOKIE } from "@/lib/auth/session-cookies";
 import { clearUserData } from "@/lib/auth/user-data";
+import { observeServerTime } from "@/lib/time/server-clock";
 
 export const CLIENT_HEADER = "X-CL-Client";
 export const BFF_BASE = "/api/bff";
@@ -89,6 +90,13 @@ async function request<T>(
       signal: options.signal,
       cache: "no-store",
     });
+    if (base === BFF_BASE) {
+      observeServerTime(
+        response.headers.get("X-CL-Server-Time"),
+        startedAt,
+        performance.now(),
+      );
+    }
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") throw error;
     signalNetwork(false);

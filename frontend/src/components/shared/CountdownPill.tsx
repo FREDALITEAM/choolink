@@ -2,13 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { Timer } from "lucide-react";
+import { currentServerTimeMs } from "@/lib/time/server-clock";
 import { cn } from "@/lib/utils";
 
 type Props = {
   /** The server's deadline as an ISO timestamp, for example `acceptBy` or `expiresAt`. */
   until: string;
-  /** The server's clock when the data was fetched, so a wrong device clock does not skew the countdown. */
-  serverNow?: string;
   /** What the countdown is for, announced with the time: "to accept this order". */
   purpose: string;
   onExpire?: () => void;
@@ -24,24 +23,25 @@ function format(totalSeconds: number) {
 }
 
 /** mm:ss to a server timestamp. Turns danger in the last two minutes; screen readers hear it once a minute. */
-export function CountdownPill({ until, serverNow, purpose, onExpire, className }: Props) {
+export function CountdownPill({ until, purpose, onExpire, className }: Props) {
   // The clock is read after mount, never during render, so server and browser agree on the first paint.
-  const [clock, setClock] = useState<{ now: number; offsetMs: number } | null>(null);
+  const [now, setNow] = useState<number | null>(null);
 
   useEffect(() => {
-    const offsetMs = serverNow ? new Date(serverNow).getTime() - Date.now() : 0;
-    const tick = () => setClock({ now: Date.now(), offsetMs });
+    const tick = () => setNow(currentServerTimeMs());
     const first = setTimeout(tick, 0);
     const timer = setInterval(tick, 1000);
     return () => {
       clearTimeout(first);
       clearInterval(timer);
     };
-  }, [serverNow]);
+  }, []);
 
-  const seconds = clock
-    ? Math.max(0, Math.ceil((new Date(until).getTime() - (clock.now + clock.offsetMs)) / 1000))
-    : null;
+  const deadline = new Date(until).getTime();
+  const seconds =
+    now !== null && Number.isFinite(deadline)
+      ? Math.max(0, Math.ceil((deadline - now) / 1000))
+      : null;
   const expired = seconds === 0;
   const urgent = seconds !== null && !expired && seconds <= DANGER_SECONDS;
 

@@ -197,6 +197,7 @@ export async function callBackend(req: NextRequest, spec: Spec): Promise<Outcome
 
 /** Turns a backend response into the response sent to the browser, applying any cookie changes. */
 export function toNextResponse({ response, tokens, clear }: Outcome): NextResponse {
+  const upstreamServerTime = response instanceof NextResponse ? null : response.headers.get("date");
   const out =
     response instanceof NextResponse
       ? response
@@ -204,6 +205,7 @@ export function toNextResponse({ response, tokens, clear }: Outcome): NextRespon
           status: response.status,
           headers: relayHeaders(response),
         });
+  if (upstreamServerTime) out.headers.set("X-CL-Server-Time", upstreamServerTime);
   if (clear) clearSessionCookies(out);
   else if (tokens) setSessionCookies(out, tokens);
   return out;
