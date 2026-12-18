@@ -5,6 +5,7 @@ import type { Route } from "next";
 import { Bike, ShoppingBag, Store, Trash2 } from "lucide-react";
 import { FoodImage } from "@/components/shared/FoodImage";
 import { Price } from "@/components/shared/Price";
+import { DealPrice } from "@/components/shared/DealPrice";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { FormAlert } from "@/components/ui/FormAlert";
@@ -18,6 +19,7 @@ import type { QuoteDto, QuoteProblem } from "@/lib/api/types/order";
 import { vendorHref } from "@/lib/routes";
 import { describeOpening, nextOpening } from "@/lib/format/hours";
 import { formatGhs } from "@/lib/format/money";
+import { useSetting } from "@/lib/config/ConfigProvider";
 import { useNowMinute } from "@/lib/hooks/useNowMinute";
 import { mealHref } from "@/lib/routes";
 import { useCart, useCartVendor, useQuote } from "./hooks";
@@ -36,6 +38,7 @@ function lineProblems(problems: readonly QuoteProblem[], line: CartLine) {
 }
 
 export function CartView({ onNavigate }: Props) {
+  const dealsEnabled = useSetting("deals.enabled", false);
   const cart = useCart();
   const {
     quote,
@@ -196,7 +199,24 @@ export function CartView({ onNavigate }: Props) {
                     </p>
                   ) : null}
                   {quoted ? (
-                    <Price value={quoted.lineTotalGhs} size="card" />
+                    <>
+                      {dealsEnabled && (quoted.deal || quoted.dealNote) ? (
+                        <DealPrice
+                          priceGhs={quoted.unitPriceGhs}
+                          deal={quoted.deal}
+                          size="inline"
+                        />
+                      ) : null}
+                      <Price value={quoted.lineTotalGhs} size="card" />
+                      {dealsEnabled && quoted.dealNote ? (
+                        <p
+                          role="status"
+                          className="rounded-md bg-warning-50 px-2 py-1 text-[12px] leading-4 font-medium text-warning"
+                        >
+                          {quoted.dealNote}
+                        </p>
+                      ) : null}
+                    </>
                   ) : (
                     <p className="text-[13px] leading-[18px] font-medium text-ink-muted">
                       {formatGhs(line.unitPriceGhs)} each

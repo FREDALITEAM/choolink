@@ -19,7 +19,7 @@ import { LoadFailed } from "@/components/customer/LoadFailed";
 import { MealGrid, MealRow } from "@/components/customer/MealCards";
 import { SearchForm } from "@/components/customer/SearchForm";
 import { SectionHeader } from "@/components/shared/SectionHeader";
-import { Price } from "@/components/shared/Price";
+import { DealPrice } from "@/components/shared/DealPrice";
 import { Button } from "@/components/ui/Button";
 import { VendorCard } from "@/components/shared/VendorCard";
 import { RequestCard } from "@/features/community/RequestCard";
@@ -174,8 +174,10 @@ export default async function HomePage() {
                       {spotlight.vendor.name}
                     </span>
                   </div>
-                  <Price
-                    value={spotlight.priceGhs}
+                  <DealPrice
+                    priceGhs={spotlight.priceGhs}
+                    regularPriceGhs={spotlight.regularPriceGhs}
+                    deal={spotlight.deal}
                     size="inline"
                     className="shrink-0 rounded-lg bg-white px-3 py-2 text-navy"
                   />

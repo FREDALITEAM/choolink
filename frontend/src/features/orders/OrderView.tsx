@@ -11,6 +11,7 @@ import { HandoverCode } from "@/components/shared/HandoverCode";
 import { OrderNumber } from "@/components/shared/OrderNumber";
 import { OrderTimeline } from "@/components/shared/OrderTimeline";
 import { Price } from "@/components/shared/Price";
+import { DealPrice } from "@/components/shared/DealPrice";
 import { OrderReviewCard } from "./OrderReviewCard";
 import { ShareLinkCard } from "@/components/shared/ShareLinkCard";
 import { StatusBadge } from "@/components/shared/StatusBadge";
@@ -178,6 +179,7 @@ export function OrderView({ id }: { id: string }) {
   const router = useRouter();
   const params = useSearchParams();
   const reorderEnabled = useSetting("reorder.enabled", false);
+  const dealsEnabled = useSetting("deals.enabled", false);
   const order = useOrder(id);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [deliveryOpen, setDeliveryOpen] = useState(false);
@@ -422,6 +424,14 @@ export function OrderView({ id }: { id: string }) {
                         )
                         .join(", ")}
                     </p>
+                  ) : null}
+                  {dealsEnabled && line.deal ? (
+                    <DealPrice
+                      priceGhs={line.unitPriceGhs}
+                      deal={line.deal}
+                      size="inline"
+                      className="mt-1"
+                    />
                   ) : null}
                 </div>
                 <span className="shrink-0 text-[15px] tabular-nums">

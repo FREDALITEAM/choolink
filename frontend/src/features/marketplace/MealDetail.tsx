@@ -19,7 +19,7 @@ import {
   Store,
   Users,
 } from "lucide-react";
-import { Price } from "@/components/shared/Price";
+import { DealPrice } from "@/components/shared/DealPrice";
 import { ShareButton } from "@/components/shared/ShareButton";
 import { FavouriteButton } from "@/features/favourites/FavouriteButton";
 import { Button } from "@/components/ui/Button";
@@ -488,8 +488,10 @@ export function MealDetail({ meal, onAdded, priorityImage, showName = true }: Pr
               {reviewsEnabled ? <RatingSummary rating={meal.vendor.rating} /> : null}
             </span>
           </Link>
-          <Price
-            value={meal.priceGhs}
+          <DealPrice
+            priceGhs={meal.priceGhs}
+            regularPriceGhs={meal.regularPriceGhs}
+            deal={meal.deal}
             size="feature"
             className="shrink-0 pt-1 [&>span:last-child]:text-[22px]"
           />

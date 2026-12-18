@@ -20,6 +20,7 @@ import { vendorHref } from "@/lib/routes";
 import { startNavigationProgress } from "@/components/shared/NavigationProgress";
 import { useQuery } from "@tanstack/react-query";
 import { Spinner } from "@/components/ui/Spinner";
+import { DealPrice } from "@/components/shared/DealPrice";
 
 function reorderKey(id: string) {
   return ["orders", "reorder", id] as const;
@@ -54,6 +55,7 @@ function cartLines(data: ReorderDto): NewCartLine[] {
 export function ReorderView({ orderId }: { orderId: string }) {
   const router = useRouter();
   const enabled = useSetting("reorder.enabled", false);
+  const dealsEnabled = useSetting("deals.enabled", false);
   const cartHydrated = useCartStore((state) => state.hydrated);
   const reorder = useQuery({
     queryKey: reorderKey(orderId),
@@ -248,6 +250,19 @@ export function ReorderView({ orderId }: { orderId: string }) {
                   {line.priceChange ? (
                     <p className="mt-1 text-[13px] font-medium text-ink-muted">
                       Was GH₵{line.previousUnitTotalGhs}
+                    </p>
+                  ) : null}
+                  {dealsEnabled && line.deal ? (
+                    <DealPrice
+                      priceGhs={line.unitPriceGhs}
+                      deal={line.deal}
+                      size="inline"
+                      className="mt-1"
+                    />
+                  ) : null}
+                  {dealsEnabled && line.dealNote ? (
+                    <p className="mt-1 rounded-md bg-warning-50 px-2 py-1 text-[12px] leading-4 font-medium text-warning">
+                      {line.dealNote}
                     </p>
                   ) : null}
                   {line.status !== "OK" ? (

@@ -17,6 +17,7 @@ import {
   Store,
   Star,
   ShieldCheck,
+  Tag,
   Users,
 } from "lucide-react";
 import { NewOrderAlerts } from "@/features/vendor/orders/NewOrderAlerts";
@@ -36,6 +37,7 @@ import { cn } from "@/lib/utils";
 import { useVendor } from "@/features/vendor/VendorContext";
 import { useMyVendor, useVendorBalance, useVendorOrders } from "@/features/vendor/hooks";
 import { formatGhs } from "@/lib/format/money";
+import { useSetting } from "@/lib/config/ConfigProvider";
 
 type Item = {
   href: Route;
@@ -108,7 +110,15 @@ export function VendorShell({ children }: { children: ReactNode }) {
   const { vendors, active } = useVendor();
   const vendor = useMyVendor(active.id);
   const balance = useVendorBalance(active.id, active.role === "OWNER");
+  const dealsEnabled = useSetting("deals.enabled", false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const main = dealsEnabled
+    ? [
+        ...MAIN.slice(0, 3),
+        { href: "/vendor/deals" as Route, label: "Deals", icon: Tag },
+        ...MAIN.slice(3),
+      ]
+    : MAIN;
   const more = MORE.filter((item) => !item.ownerOnly || active.role === "OWNER");
   const moreActive = more.some((item) => isActive(item, pathname));
   // Same query as the new-order alerts (shared cache, no extra requests): orders still waiting to be accepted.
@@ -139,7 +149,7 @@ export function VendorShell({ children }: { children: ReactNode }) {
           <p className="px-3 pb-1 text-[11px] leading-4 font-bold tracking-[0.12em] text-ink-muted uppercase">
             Manage
           </p>
-          {MAIN.map((item) => {
+          {main.map((item) => {
             const current = isActive(item, pathname);
             return (
               <Link
@@ -253,7 +263,7 @@ export function VendorShell({ children }: { children: ReactNode }) {
       <BottomNav
         label="Vendor"
         items={[
-          ...MAIN.map((item) => ({
+          ...main.map((item) => ({
             label: item.label,
             icon: item.icon,
             href: item.href,

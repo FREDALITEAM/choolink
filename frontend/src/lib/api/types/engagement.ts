@@ -36,6 +36,8 @@ export type ReorderLineDto = {
   }[];
   lineTotalGhs: string;
   previousUnitTotalGhs: string;
+  deal: { regularUnitPriceGhs: string; endsAt: string | null } | null;
+  dealNote: string | null;
   priceChange: "UP" | "DOWN" | null;
   status: "OK" | "SOLD_OUT" | "EXTRA_UNAVAILABLE";
 };

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { FormAlert } from "@/components/ui/FormAlert";
 import { Price } from "@/components/shared/Price";
+import { DealPrice } from "@/components/shared/DealPrice";
 import { api } from "@/lib/api/client";
 import { ApiError, errorMessage } from "@/lib/api/errors";
 import type { MealDetailDto, StorefrontDto } from "@/lib/api/types/marketplace";
@@ -14,6 +15,7 @@ import type { OrderDto, QuoteDto } from "@/lib/api/types/order";
 import { useDebouncedValue } from "@/lib/hooks/useDebouncedValue";
 import { toast } from "@/lib/toast";
 import { formatGhs } from "@/lib/format/money";
+import { useSetting } from "@/lib/config/ConfigProvider";
 import { communityKeys } from "./hooks";
 
 type Props = {
@@ -41,6 +43,7 @@ function isEditable(order: OrderDto) {
 
 export function CommunityOrderEditor({ order, open, onOpenChange, onRemovePost }: Props) {
   const queryClient = useQueryClient();
+  const dealsEnabled = useSetting("deals.enabled", false);
   const [lines, setLines] = useState<EditLine[]>(() =>
     order.items.map((item, index) => ({
       key: `${item.mealId}-${index}`,
@@ -222,8 +225,9 @@ export function CommunityOrderEditor({ order, open, onOpenChange, onRemovePost }
         ) : null}
 
         <div className="flex flex-col gap-4">
-          {lines.map((line) => {
+          {lines.map((line, index) => {
             const meal = mealsById.get(line.mealId);
+            const quoteLine = quote.data?.lines[index];
             const mealName =
               meal?.name ??
               order.items.find((item) => item.mealId === line.mealId)?.mealName ??
@@ -244,8 +248,18 @@ export function CommunityOrderEditor({ order, open, onOpenChange, onRemovePost }
                         {mealName}
                       </h3>
                       {meal ? (
-                        <p className="mt-1 text-[13px] leading-4 text-ink-muted">
-                          {formatGhs(meal.priceGhs)} each
+                        <div className="mt-1">
+                          <DealPrice
+                            priceGhs={quoteLine?.unitPriceGhs ?? meal.priceGhs}
+                            regularPriceGhs={meal.regularPriceGhs}
+                            deal={quoteLine ? quoteLine.deal : meal.deal}
+                            size="inline"
+                          />
+                        </div>
+                      ) : null}
+                      {dealsEnabled && quoteLine?.dealNote ? (
+                        <p className="mt-1 rounded-md bg-warning-50 px-2 py-1 text-[12px] leading-4 font-medium text-warning">
+                          {quoteLine.dealNote}
                         </p>
                       ) : null}
                     </div>

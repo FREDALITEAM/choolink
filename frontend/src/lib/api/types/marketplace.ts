@@ -6,6 +6,8 @@ export type CardDto = {
   id: string;
   name: string;
   priceGhs: string;
+  regularPriceGhs?: string | null;
+  deal?: MealDealDto | null;
   imageUrl: string | null;
   categoryId: string | null;
   categoryName: string | null;
@@ -25,6 +27,12 @@ export type CardDto = {
     rating: RatingSummaryDto | null;
   };
   label: CardLabel | null;
+};
+
+export type MealDealDto = {
+  percentOff: number;
+  endsAt: string | null;
+  portionsLeft: number | null;
 };
 
 // mirrors imageDto() in menu.service.ts
@@ -107,6 +115,8 @@ export type MealDto = {
   name: string;
   description: string | null;
   priceGhs: string;
+  regularPriceGhs?: string | null;
+  deal?: MealDealDto | null;
   isAvailable: boolean;
   isArchived: boolean;
   prepMinutes: number | null;

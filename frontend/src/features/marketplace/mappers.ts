@@ -14,6 +14,8 @@ export function mealToCard(
     id: meal.id,
     name: meal.name,
     priceGhs: meal.priceGhs,
+    regularPriceGhs: meal.regularPriceGhs,
+    deal: meal.deal,
     imageUrl: meal.images[0]?.cardUrl ?? meal.images[0]?.url ?? null,
     categoryId: meal.categoryId,
     categoryName: meal.categoryName,

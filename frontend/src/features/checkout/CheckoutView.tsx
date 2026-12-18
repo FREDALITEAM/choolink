@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Bike, Check, HandCoins, ShieldCheck, Store, Users, Wallet } from "lucide-react";
 import { Price } from "@/components/shared/Price";
+import { DealPrice } from "@/components/shared/DealPrice";
 import { buttonVariants, Button } from "@/components/ui/Button";
 import { NetworkButton } from "@/components/ui/NetworkButton";
 import { Card } from "@/components/ui/Card";
@@ -124,8 +125,15 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
   const me = useMe();
   const config = useConfig();
   const communityEnabled = useSetting("community.enabled", true);
+  const dealsEnabled = useSetting("deals.enabled", false);
   const cart = useCart();
-  const { quote, isChecking, error: quoteError, body: quoteBody } = useQuote({ fresh: true });
+  const {
+    quote,
+    isChecking,
+    error: quoteError,
+    body: quoteBody,
+    refetch: refetchQuote,
+  } = useQuote({ fresh: true });
   const vendorQuery = useCartVendor(cart.vendorSlug);
   const delivery = cart.fulfilment === "DELIVERY";
   const addresses = useAddresses(delivery);
@@ -439,6 +447,11 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
       router.replace(`/orders/${result.order.id}?share=1` as Route);
     } catch (error) {
       submitting.current = false;
+      if (error instanceof ApiError && error.key === "deal_changed") {
+        await refetchQuote();
+        setFormError(error.message);
+        return;
+      }
       if (error instanceof ApiError && mode === "SELF" && ORDER_SAVED_KEYS.has(error.key)) {
         // The order exists; only the payment page failed. Never let the customer create it twice.
         store().clear();
@@ -555,6 +568,19 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
                         : (e.displayName ?? e.name),
                     )
                     .join(", ")}
+                </span>
+              ) : null}
+              {dealsEnabled && quote?.lines[index]?.deal ? (
+                <DealPrice
+                  priceGhs={quote.lines[index].unitPriceGhs}
+                  deal={quote.lines[index].deal}
+                  size="inline"
+                  className="mt-1"
+                />
+              ) : null}
+              {dealsEnabled && quote?.lines[index]?.dealNote ? (
+                <span className="mt-1 block rounded-md bg-warning-50 px-2 py-1 text-[12px] leading-4 font-medium text-warning">
+                  {quote.lines[index].dealNote}
                 </span>
               ) : null}
             </span>

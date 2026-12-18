@@ -4,13 +4,13 @@ import { Bike, ChevronRight, MapPin, Store } from "lucide-react";
 import { QuickAddButton } from "@/components/customer/QuickAddButton";
 import { FavouriteButton } from "@/features/favourites/FavouriteButton";
 import { Badge } from "@/components/ui/Badge";
+import { DealPrice } from "@/components/shared/DealPrice";
 import { Skeleton } from "@/components/ui/Skeleton";
 import type { CardDto, CardLabel } from "@/lib/api/types/marketplace";
 import { mealHref, vendorHref } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 import { FoodImage } from "./FoodImage";
 import { LinkPendingVeil } from "./LinkPendingVeil";
-import { Price } from "./Price";
 import { RatingSummary } from "./ReviewRating";
 
 type Props = {
@@ -144,7 +144,12 @@ export function FoodCard({ meal, quickAdd, priority, className }: Props) {
 
         <div className="mt-auto flex items-end justify-between gap-2 border-t border-line/70 pt-2.5">
           <div className="flex min-w-0 flex-col gap-1">
-            <Price value={meal.priceGhs} size="feature" />
+            <DealPrice
+              priceGhs={meal.priceGhs}
+              regularPriceGhs={meal.regularPriceGhs}
+              deal={meal.deal}
+              size="feature"
+            />
             {ways ? (
               <span
                 className="flex items-center gap-1.5 text-[11px] leading-4 font-semibold text-ink-muted"

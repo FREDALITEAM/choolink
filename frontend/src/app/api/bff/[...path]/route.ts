@@ -13,6 +13,7 @@ const ALLOWED_AREAS = new Set([
   "config",
   "delivery",
   "favourites",
+  "group-orders",
   "marketplace",
   "notifications",
   "orders",
@@ -22,6 +23,8 @@ const ALLOWED_AREAS = new Set([
   "payout",
   "push",
   "share",
+  "s",
+  "support",
   "vendor",
 ]);
 
@@ -55,6 +58,12 @@ function resolvePath(segments: string[], method: string): string | null {
       return null;
   }
   if (!ALLOWED_AREAS.has(segments[0])) return null;
+  if (
+    segments[0] === "s" &&
+    (method !== "GET" || segments.length !== 2 || !/^[a-z0-9]{4,12}$/i.test(segments[1]))
+  ) {
+    return null;
+  }
   const path = segments.join("/");
   if (TOKEN_ENDPOINTS.has(`${method} ${path}`)) return null;
   return segments.map(encodeURIComponent).join("/");

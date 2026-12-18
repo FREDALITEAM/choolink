@@ -27,6 +27,8 @@ export type QuoteDto = {
     extrasUnitGhs: string;
     quantity: number;
     lineTotalGhs: string;
+    deal: { regularUnitPriceGhs: string; endsAt: string | null } | null;
+    dealNote: string | null;
     extras: {
       extraId: string;
       optionId: string;
@@ -71,6 +73,7 @@ export type OrderLineDto = {
   extrasUnitGhs: string;
   quantity: number;
   lineTotalGhs: string;
+  deal: { regularUnitPriceGhs: string } | null;
   extras: {
     extraId: string;
     optionId: string;
