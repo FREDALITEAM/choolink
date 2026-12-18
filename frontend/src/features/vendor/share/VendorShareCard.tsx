@@ -12,6 +12,9 @@ import type { VendorShareDto } from "@/lib/api/types/engagement";
 import { useSetting } from "@/lib/config/ConfigProvider";
 import { toast } from "@/lib/toast";
 
+const whatsappShareUrl = (url: string) =>
+  `https://api.whatsapp.com/send?text=${encodeURIComponent(url)}`;
+
 export function VendorShareCard({ vendorId }: { vendorId: string }) {
   const sharingEnabled = useSetting("sharing.enabled", false);
   const share = useQuery({
@@ -67,11 +70,11 @@ export function VendorShareCard({ vendorId }: { vendorId: string }) {
           {copied === "store" ? "Copied" : "Copy store link"}
         </Button>
       </div>
-      {store.whatsappUrl ? (
+      {store.shortUrl ? (
         <a
-          href={store.whatsappUrl}
+          href={whatsappShareUrl(store.shortUrl)}
           target="_blank"
-          rel="noreferrer"
+          rel="noopener noreferrer"
           className="inline-flex w-fit items-center gap-1.5 text-[14px] font-semibold text-navy underline underline-offset-2"
         >
           Share store on WhatsApp
@@ -114,11 +117,11 @@ export function VendorShareCard({ vendorId }: { vendorId: string }) {
                     )}
                     {copied === `meal:${meal.mealId}` ? "Copied" : "Copy"}
                   </Button>
-                  {meal.whatsappUrl ? (
+                  {meal.shortUrl ? (
                     <a
-                      href={meal.whatsappUrl}
+                      href={whatsappShareUrl(meal.shortUrl)}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                       className="inline-flex h-9 items-center rounded-lg border border-line bg-white px-3 text-[13px] font-semibold text-navy hover:bg-navy-50"
                     >
                       WhatsApp
