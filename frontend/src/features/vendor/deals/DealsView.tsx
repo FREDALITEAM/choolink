@@ -3,12 +3,13 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Clock3, Plus, Tag, TriangleAlert } from "lucide-react";
+import { Check, Clock3, Plus, RotateCcw, Tag, TriangleAlert } from "lucide-react";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Checkbox } from "@/components/ui/Checkbox";
+import { Dialog } from "@/components/ui/Dialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorState } from "@/components/ui/ErrorState";
 import { FormAlert } from "@/components/ui/FormAlert";
@@ -22,11 +23,11 @@ import { marketKeys } from "@/features/marketplace/hooks";
 import { useMeals } from "@/features/vendor/hooks";
 import type { MealDto } from "@/lib/api/types/marketplace";
 import { api } from "@/lib/api/client";
-import { errorMessage } from "@/lib/api/errors";
+import { ApiError, errorMessage } from "@/lib/api/errors";
 import { useConfig, useSetting } from "@/lib/config/ConfigProvider";
 import { formatDateTime } from "@/lib/format/dates";
 import { formatGhs, ghsToPesewas, toMoneyString } from "@/lib/format/money";
-import { localDateTimeValue, previewDealPrice } from "@/lib/deals/pricing";
+import { previewDealPrice } from "@/lib/deals/pricing";
 import { toast } from "@/lib/toast";
 
 type DealState = "LIVE" | "SCHEDULED" | "WAITING" | "SOLD_OUT" | "ENDED" | "STOPPED";
@@ -76,6 +77,41 @@ type DealCreateBody = {
 
 type StopRequest = { dealIds: string[] } | { all: true };
 type ConfirmStop = { kind: "selected"; ids: string[] } | { kind: "all" };
+type DealField =
+  | "meals"
+  | "dealPriceGhs"
+  | "percentOff"
+  | "startsAt"
+  | "endsAt"
+  | "days"
+  | "dailyFrom"
+  | "dailyTo"
+  | "maxPortions";
+
+type DealFieldError = { field: DealField; message: string };
+
+function dealFieldFromApi(field?: string): DealField | null {
+  const fields: Record<string, DealField> = {
+    allmeals: "meals",
+    mealids: "meals",
+    meals: "meals",
+    dealpriceghs: "dealPriceGhs",
+    price: "dealPriceGhs",
+    percentoff: "percentOff",
+    discountpercent: "percentOff",
+    startsat: "startsAt",
+    endsat: "endsAt",
+    days: "days",
+    dailyfrom: "dailyFrom",
+    dailyto: "dailyTo",
+    maxportions: "maxPortions",
+  };
+  const keys = field?.toLowerCase().split(/[.[\]]+/).filter(Boolean) ?? [];
+  for (const key of keys.reverse()) {
+    if (fields[key]) return fields[key];
+  }
+  return null;
+}
 
 const DEAL_QUERY = (vendorId: string, scope: "current" | "past", page: number) =>
   ["vendor", vendorId, "deals", scope, page] as const;
@@ -110,14 +146,6 @@ function publicNumber(
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
-function initialSchedule(): { startsAt: string; endsAt: string } {
-  const now = new Date();
-  return {
-    startsAt: localDateTimeValue(now),
-    endsAt: localDateTimeValue(new Date(now.getTime() + 24 * 60 * 60_000)),
-  };
-}
-
 function parseIso(value: string): string | null {
   const timestamp = Date.parse(value);
   return Number.isNaN(timestamp) ? null : new Date(timestamp).toISOString();
@@ -130,6 +158,7 @@ function DealForm({
   maxDays,
   disabled,
   onCreated,
+  onCancel,
 }: {
   meals: MealDto[];
   minPercent?: number;
@@ -137,19 +166,21 @@ function DealForm({
   maxDays?: number;
   disabled: boolean;
   onCreated: (result: DealCreateResult) => void;
+  onCancel: () => void;
 }) {
   const [allMeals, setAllMeals] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [priceMode, setPriceMode] = useState<"price" | "percent">("percent");
   const [dealPrice, setDealPrice] = useState("");
   const [percentText, setPercentText] = useState("");
-  const [schedule, setSchedule] = useState(initialSchedule);
+  const [schedule, setSchedule] = useState({ startsAt: "", endsAt: "" });
   const { startsAt, endsAt } = schedule;
   const [days, setDays] = useState<number[]>([]);
   const [dailyFrom, setDailyFrom] = useState("");
   const [dailyTo, setDailyTo] = useState("");
   const [maxPortions, setMaxPortions] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<DealField, string>>>({});
   const [result, setResult] = useState<DealCreateResult | null>(null);
   const availableMeals = useMemo(() => meals.filter((meal) => !meal.isArchived), [meals]);
   const selectedMeals = useMemo(
@@ -160,6 +191,35 @@ function DealForm({
   const singleMeal = !allMeals && selectedMeals.length === 1;
   const percentOff = /^\d+$/.test(percentText) ? Number(percentText) : NaN;
   const priceAsMoney = toMoneyString(dealPrice);
+
+  function focusField(field: DealField) {
+    window.requestAnimationFrame(() => {
+      const container = document.querySelector<HTMLElement>(`[data-deal-field="${field}"]`);
+      container?.scrollIntoView({ behavior: "smooth", block: "center" });
+      const control = container?.matches("input, button, [tabindex]:not([tabindex='-1'])")
+        ? container
+        : container?.querySelector<HTMLElement>(
+            "input, button, [tabindex]:not([tabindex='-1'])",
+          );
+      control?.focus({ preventScroll: true });
+    });
+  }
+
+  function clearFieldError(field: DealField) {
+    setFieldErrors((current) => {
+      if (!current[field]) return current;
+      const next = { ...current };
+      delete next[field];
+      return next;
+    });
+  }
+
+  function rejectField(field: DealField, message: string) {
+    setFormError(message);
+    setFieldErrors({ [field]: message });
+    focusField(field);
+  }
+
   const mutation = useMutation({
     mutationFn: async (body: DealCreateBody) =>
       (await api.post<DealCreateResult>("vendor/deals", { body })).data,
@@ -170,6 +230,19 @@ function DealForm({
     },
     onError: (error) => {
       setFormError(errorMessage(error));
+      const firstFieldError =
+        error instanceof ApiError
+          ? error.details
+              .map((detail) => {
+                const field = dealFieldFromApi(detail.field);
+                return field ? { field, message: detail.message } : null;
+              })
+              .find((detail): detail is DealFieldError => detail !== null)
+          : undefined;
+      if (firstFieldError) {
+        setFieldErrors({ [firstFieldError.field]: firstFieldError.message });
+        focusField(firstFieldError.field);
+      }
     },
   });
 
@@ -218,52 +291,61 @@ function DealForm({
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setFormError(null);
+    setFieldErrors({});
     setResult(null);
 
     if (!allMeals && selectedIds.length === 0) {
-      setFormError("Choose one or more meals, or turn on All my meals.");
+      rejectField("meals", "Choose one or more meals, or turn on All my meals.");
       return;
     }
     if (priceMode === "price" && !singleMeal) {
-      setFormError(
+      rejectField(
+        "dealPriceGhs",
         "A fixed deal price can only be used for one meal. Choose a percentage for several meals.",
       );
       return;
     }
     if (priceMode === "price" && (!priceAsMoney || (ghsToPesewas(priceAsMoney) ?? 0) <= 0)) {
-      setFormError("Enter a valid deal price.");
+      rejectField("dealPriceGhs", "Enter a valid deal price.");
       return;
     }
     if (
       priceMode === "percent" &&
       (!Number.isInteger(percentOff) || percentOff < 1 || percentOff > 99)
     ) {
-      setFormError("Enter a whole-number percentage from 1 to 99.");
+      rejectField("percentOff", "Enter a whole-number percentage from 1 to 99.");
       return;
     }
     const endIso = parseIso(endsAt);
     const startIso = startsAt ? parseIso(startsAt) : null;
-    if (!endIso || (startsAt && !startIso)) {
-      setFormError("Enter a valid start and end date.");
+    if (startsAt && !startIso) {
+      rejectField("startsAt", "Enter a valid start date.");
+      return;
+    }
+    if (!endIso) {
+      rejectField("endsAt", "Enter a valid end date.");
       return;
     }
     if (Date.parse(endIso) <= (startIso ? Date.parse(startIso) : Date.now())) {
-      setFormError("The end date must be after the start date.");
+      rejectField("endsAt", "The end date must be after the start date.");
       return;
     }
     if (Boolean(dailyFrom) !== Boolean(dailyTo)) {
-      setFormError("Enter both daily start and end hours, or leave both blank.");
+      rejectField(
+        dailyFrom ? "dailyTo" : "dailyFrom",
+        "Enter both daily start and end hours, or leave both blank.",
+      );
       return;
     }
     if (dailyFrom && dailyTo && dailyTo <= dailyFrom) {
-      setFormError("The daily end hour must be later than the start hour.");
+      rejectField("dailyTo", "The daily end hour must be later than the start hour.");
       return;
     }
     if (
       maxPortions &&
       (!/^\d+$/.test(maxPortions) || Number(maxPortions) < 1 || Number(maxPortions) > 100_000)
     ) {
-      setFormError("Portion limit must be a whole number from 1 to 100,000.");
+      rejectField("maxPortions", "Portion limit must be a whole number from 1 to 100,000.");
       return;
     }
 
@@ -315,7 +397,11 @@ function DealForm({
       ) : null}
 
       <form className="flex flex-col gap-5" onSubmit={(event) => void submit(event)}>
-        <fieldset disabled={disabled || mutation.isPending} className="flex flex-col gap-3">
+        <fieldset
+          data-deal-field="meals"
+          disabled={disabled || mutation.isPending}
+          className="flex flex-col gap-3 rounded-xl border border-line bg-white/80 p-4"
+        >
           <legend className="mb-1 text-[15px] font-bold text-navy">Choose meals</legend>
           <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-white px-3">
             <span className="flex flex-col py-2">
@@ -367,48 +453,74 @@ function DealForm({
           )}
         </fieldset>
 
-        <fieldset disabled={disabled || mutation.isPending} className="flex flex-col gap-3">
+        <fieldset
+          disabled={disabled || mutation.isPending}
+          className="flex flex-col gap-3 rounded-xl border border-line bg-white/80 p-4"
+        >
           <legend className="mb-1 text-[15px] font-bold text-navy">Discount</legend>
-          <div className="flex flex-wrap gap-2">
-            {singleMeal ? (
+          {singleMeal ? (
+            <div className="flex flex-wrap gap-2">
               <Button
                 type="button"
                 size="sm"
                 variant={priceMode === "price" ? "primary" : "outline"}
-                onClick={() => setPriceMode("price")}
+                onClick={() => {
+                  setPriceMode("price");
+                  clearFieldError("dealPriceGhs");
+                  clearFieldError("percentOff");
+                }}
               >
                 Set a deal price
               </Button>
-            ) : null}
-            <Button
-              type="button"
-              size="sm"
-              variant={priceMode === "percent" ? "primary" : "outline"}
-              onClick={() => setPriceMode("percent")}
-            >
-              Set a percentage
-            </Button>
-          </div>
+              <Button
+                type="button"
+                size="sm"
+                variant={priceMode === "percent" ? "primary" : "outline"}
+                onClick={() => {
+                  setPriceMode("percent");
+                  clearFieldError("dealPriceGhs");
+                  clearFieldError("percentOff");
+                }}
+              >
+                Set a percentage
+              </Button>
+            </div>
+          ) : null}
           {priceMode === "price" && singleMeal ? (
-            <FormField label="Deal price" help="Enter the exact price customers will pay.">
+            <FormField
+              label="Deal price"
+              help="Enter the exact price customers will pay."
+              error={fieldErrors.dealPriceGhs}
+              className="scroll-mt-24"
+            >
               {(control) => (
                 <Input
                   {...control}
+                  data-deal-field="dealPriceGhs"
                   type="number"
                   min="0.01"
                   step="0.01"
                   inputMode="decimal"
                   prefix="GH₵"
                   value={dealPrice}
-                  onChange={(event) => setDealPrice(event.target.value)}
+                  onChange={(event) => {
+                    setDealPrice(event.target.value);
+                    clearFieldError("dealPriceGhs");
+                  }}
                 />
               )}
             </FormField>
           ) : (
-            <FormField label="Percentage off" help={rangeHint ?? undefined}>
+            <FormField
+              label="Percentage off"
+              help={rangeHint ?? undefined}
+              error={fieldErrors.percentOff}
+              className="scroll-mt-24"
+            >
               {(control) => (
                 <Input
                   {...control}
+                  data-deal-field="percentOff"
                   type="number"
                   min="1"
                   max="99"
@@ -416,7 +528,10 @@ function DealForm({
                   inputMode="numeric"
                   suffix="%"
                   value={percentText}
-                  onChange={(event) => setPercentText(event.target.value)}
+                  onChange={(event) => {
+                    setPercentText(event.target.value);
+                    clearFieldError("percentOff");
+                  }}
                 />
               )}
             </FormField>
@@ -446,33 +561,40 @@ function DealForm({
           ) : null}
         </fieldset>
 
-        <fieldset disabled={disabled || mutation.isPending} className="grid gap-4 sm:grid-cols-2">
+        <fieldset
+          disabled={disabled || mutation.isPending}
+          className="grid gap-4 rounded-xl border border-line bg-white/80 p-4 sm:grid-cols-2"
+        >
           <legend className="mb-1 text-[15px] font-bold text-navy sm:col-span-2">When</legend>
-          <FormField label="Starts">
+          <FormField label="Starts" error={fieldErrors.startsAt}>
             {(control) => (
               <Input
                 {...control}
+                data-deal-field="startsAt"
                 type="datetime-local"
                 value={startsAt}
-                onChange={(event) =>
-                  setSchedule((current) => ({ ...current, startsAt: event.target.value }))
-                }
+                onChange={(event) => {
+                  setSchedule((current) => ({ ...current, startsAt: event.target.value }));
+                  clearFieldError("startsAt");
+                }}
               />
             )}
           </FormField>
-          <FormField label="Ends" required>
+          <FormField label="Ends" required error={fieldErrors.endsAt}>
             {(control) => (
               <Input
                 {...control}
+                data-deal-field="endsAt"
                 type="datetime-local"
                 value={endsAt}
-                onChange={(event) =>
-                  setSchedule((current) => ({ ...current, endsAt: event.target.value }))
-                }
+                onChange={(event) => {
+                  setSchedule((current) => ({ ...current, endsAt: event.target.value }));
+                  clearFieldError("endsAt");
+                }}
               />
             )}
           </FormField>
-          <div className="sm:col-span-2">
+          <div className="rounded-lg bg-navy-50/70 p-3 sm:col-span-2" data-deal-field="days">
             <p className="mb-2 text-[14px] font-semibold text-ink">Optional weekdays</p>
             <div className="flex flex-wrap gap-x-4 gap-y-1">
               {WEEKDAYS.map(({ day, label }) => (
@@ -490,59 +612,129 @@ function DealForm({
               Leave all days unchecked to run every day.
             </p>
           </div>
+          <div className="rounded-lg bg-navy-50/70 p-3 sm:col-span-2">
+            <div className="mb-3">
+              <p className="text-[14px] font-semibold text-ink">Daily time window</p>
+              <p className="text-[12px] leading-4 text-ink-muted">
+                Optional. Set both hours, or leave both blank.
+              </p>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="flex flex-col gap-2" data-deal-field="dailyFrom">
+                <FormField label="Daily from (Ghana time)" error={fieldErrors.dailyFrom}>
+                  {(control) => (
+                    <Input
+                      {...control}
+                      type="time"
+                      value={dailyFrom}
+                      onChange={(event) => {
+                        setDailyFrom(event.target.value);
+                        clearFieldError("dailyFrom");
+                      }}
+                    />
+                  )}
+                </FormField>
+                {dailyFrom ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="self-start"
+                    onClick={() => {
+                      setDailyFrom("");
+                      clearFieldError("dailyFrom");
+                    }}
+                  >
+                    <RotateCcw size={15} aria-hidden />
+                    Clear time
+                  </Button>
+                ) : null}
+              </div>
+              <div className="flex flex-col gap-2" data-deal-field="dailyTo">
+                <FormField label="Daily to (Ghana time)" error={fieldErrors.dailyTo}>
+                  {(control) => (
+                    <Input
+                      {...control}
+                      type="time"
+                      value={dailyTo}
+                      onChange={(event) => {
+                        setDailyTo(event.target.value);
+                        clearFieldError("dailyTo");
+                      }}
+                    />
+                  )}
+                </FormField>
+                {dailyTo ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="self-start"
+                    onClick={() => {
+                      setDailyTo("");
+                      clearFieldError("dailyTo");
+                    }}
+                  >
+                    <RotateCcw size={15} aria-hidden />
+                    Clear time
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+          </div>
+        </fieldset>
+
+        <fieldset
+          disabled={disabled || mutation.isPending}
+          className="flex flex-col gap-3 rounded-xl border border-line bg-white/80 p-4"
+        >
+          <legend className="mb-1 text-[15px] font-bold text-navy">Order limit</legend>
           <FormField
-            label="Daily from (Ghana time)"
-            help="Optional. Set both hours for a daily window."
+            label="Limit portions"
+            help="Optional. Leave blank for no portion limit."
+            error={fieldErrors.maxPortions}
+            className="scroll-mt-24"
           >
             {(control) => (
               <Input
                 {...control}
-                type="time"
-                value={dailyFrom}
-                onChange={(event) => setDailyFrom(event.target.value)}
-              />
-            )}
-          </FormField>
-          <FormField label="Daily to (Ghana time)">
-            {(control) => (
-              <Input
-                {...control}
-                type="time"
-                value={dailyTo}
-                onChange={(event) => setDailyTo(event.target.value)}
+                data-deal-field="maxPortions"
+                type="number"
+                min="1"
+                max="100000"
+                step="1"
+                inputMode="numeric"
+                placeholder="For example, 20"
+                value={maxPortions}
+                onChange={(event) => {
+                  setMaxPortions(event.target.value);
+                  clearFieldError("maxPortions");
+                }}
               />
             )}
           </FormField>
         </fieldset>
 
-        <FormField label="Limit portions" help="Optional. Leave blank for no portion limit.">
-          {(control) => (
-            <Input
-              {...control}
-              type="number"
-              min="1"
-              max="100000"
-              step="1"
-              inputMode="numeric"
-              placeholder="For example, 20"
-              value={maxPortions}
-              onChange={(event) => setMaxPortions(event.target.value)}
-              disabled={disabled || mutation.isPending}
-            />
-          )}
-        </FormField>
-
-        <Button
-          type="submit"
-          size="lg"
-          loading={mutation.isPending}
-          loadingLabel="Starting deal…"
-          disabled={disabled || availableMeals.length === 0}
-          className="w-full sm:w-fit"
-        >
-          <Tag size={18} strokeWidth={1.8} aria-hidden />
-          Start deal
-        </Button>
+        <div className="flex flex-col-reverse gap-2 border-t border-line pt-4 sm:flex-row sm:justify-end">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={mutation.isPending}
+            onClick={onCancel}
+          >
+            Close
+          </Button>
+          <Button
+            type="submit"
+            size="lg"
+            loading={mutation.isPending}
+            loadingLabel="Starting deal…"
+            disabled={disabled || availableMeals.length === 0}
+          >
+            <Tag size={18} strokeWidth={1.8} aria-hidden />
+            Start deal
+          </Button>
+        </div>
       </form>
     </Card>
   );
@@ -636,6 +828,7 @@ export function DealsView() {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [confirmStop, setConfirmStop] = useState<ConfirmStop | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [dealFormOpen, setDealFormOpen] = useState(false);
   const listQuery = useQuery({
     queryKey: DEAL_QUERY(active.id, scope, page),
     enabled,
@@ -697,21 +890,30 @@ export function DealsView() {
       </p>
     </>
   );
-  const dealForm =
+  const dealDialog =
     apiEnabled === false ? null : (
-      <DealForm
-        meals={mealsQuery.data ?? []}
-        minPercent={minPercent}
-        maxPercent={maxPercent}
-        maxDays={maxDays}
-        disabled={mealsQuery.isError || mealsQuery.isPending}
-        onCreated={async () => {
-          await Promise.all([
-            queryClient.invalidateQueries({ queryKey: ["vendor", active.id, "deals"] }),
-            queryClient.invalidateQueries({ queryKey: marketKeys.all }),
-          ]);
-        }}
-      />
+      <Dialog
+        open={dealFormOpen}
+        onOpenChange={setDealFormOpen}
+        title="Start a deal"
+        description="Set a temporary lower price for one or more meals."
+        className="max-w-3xl gap-5 p-4 sm:p-6"
+      >
+        <DealForm
+          meals={mealsQuery.data ?? []}
+          minPercent={minPercent}
+          maxPercent={maxPercent}
+          maxDays={maxDays}
+          disabled={mealsQuery.isError || mealsQuery.isPending}
+          onCancel={() => setDealFormOpen(false)}
+          onCreated={async () => {
+            await Promise.all([
+              queryClient.invalidateQueries({ queryKey: ["vendor", active.id, "deals"] }),
+              queryClient.invalidateQueries({ queryKey: marketKeys.all }),
+            ]);
+          }}
+        />
+      </Dialog>
     );
 
   function changeScope(nextScope: string) {
@@ -745,7 +947,6 @@ export function DealsView() {
             onRetry={() => void listQuery.refetch()}
             retrying={listQuery.isFetching}
           />
-          {dealForm}
         </>
       ) : apiEnabled === false ? (
         <FormAlert tone="info">Deals are switched off by ChooLink right now.</FormAlert>
@@ -761,26 +962,32 @@ export function DealsView() {
                   Manage prices
                 </h2>
               </div>
-              {scope === "current" && activeDeals.length > 0 ? (
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={selectedIds.length === 0 || stopMutation.isPending}
-                    onClick={() => setConfirmStop({ kind: "selected", ids: selectedIds })}
-                  >
-                    Stop selected{selectedIds.length ? ` (${selectedIds.length})` : ""}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="danger"
-                    disabled={stopMutation.isPending}
-                    onClick={() => setConfirmStop({ kind: "all" })}
-                  >
-                    Stop all
-                  </Button>
-                </div>
-              ) : null}
+              <div className="flex flex-wrap gap-2">
+                <Button size="md" onClick={() => setDealFormOpen(true)}>
+                  <Plus size={18} strokeWidth={1.8} aria-hidden />
+                  Start a deal
+                </Button>
+                {scope === "current" && activeDeals.length > 0 ? (
+                  <>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={selectedIds.length === 0 || stopMutation.isPending}
+                      onClick={() => setConfirmStop({ kind: "selected", ids: selectedIds })}
+                    >
+                      Stop selected{selectedIds.length ? ` (${selectedIds.length})` : ""}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      disabled={stopMutation.isPending}
+                      onClick={() => setConfirmStop({ kind: "all" })}
+                    >
+                      Stop all
+                    </Button>
+                  </>
+                ) : null}
+              </div>
             </div>
 
             {actionError ? <FormAlert>{actionError}</FormAlert> : null}
@@ -820,7 +1027,7 @@ export function DealsView() {
                 title={scope === "current" ? "No running or upcoming deals" : "No past deals"}
                 description={
                   scope === "current"
-                    ? "Start a deal below whenever you want to offer a lower price."
+                  ? "Choose Start a deal whenever you want to offer a lower price."
                     : "Deals that have ended or been stopped will appear here."
                 }
               />
@@ -874,7 +1081,6 @@ export function DealsView() {
             ) : null}
           </section>
 
-          {dealForm}
           {mealsQuery.isError ? (
             <ErrorState
               error={mealsQuery.error}
@@ -885,6 +1091,7 @@ export function DealsView() {
         </>
       )}
 
+      {dealDialog}
       <ConfirmDialog
         open={confirmStop !== null}
         onOpenChange={(open) => {
