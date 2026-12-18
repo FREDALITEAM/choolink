@@ -90,7 +90,7 @@ export function ShareButton(props: Props) {
           </IconButton>
           {link ? (
             <a
-              href={`https://wa.me/?text=${encodeURIComponent(link.shortUrl)}`}
+              href={`https://api.whatsapp.com/send?text=${encodeURIComponent(link.shortUrl)}`}
               target="_blank"
               rel="noopener noreferrer"
               aria-label="Share on WhatsApp"
