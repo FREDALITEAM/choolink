@@ -2,5 +2,5 @@
 import { vendorRoute } from "@/middleware/routes";
 import { DealController } from "@/modules/deal/deal.controller";
 
-/** Stop deals now: {dealIds[]} or {groupId} or {all:true}. Placed orders keep their price */
+/** Stop deals now: {groupId} the whole deal, {dealIds[]} single meals inside a deal (the meals[].id from the detail), or {all:true}. Stopped deals stay in the list. Placed orders keep their price */
 export const POST = vendorRoute({}, (ctx) => DealController.stop(ctx));

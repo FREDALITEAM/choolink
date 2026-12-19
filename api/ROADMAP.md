@@ -9,7 +9,7 @@ Mark an item **Done** here when it ships. Money-touching items always get a test
 - Payment/refund safety: manual refund guard, amount check, audit log append-only, super-admin e-mails on money changes
 - Fair mix food list (settings: `marketplace.ranking`, `marketplace.rotation_hours`, `marketplace.new_vendor_days`)
 - Ratings and reviews (settings: `reviews.enabled`, `reviews.window_days`, `reviews.edit_hours`, `reviews.min_to_show`, `reviews.vendor_replies`, `marketplace.rating_lift`)
-- Favourites, reorder, share links; vendor slow-day deals (settings: `favourites.enabled`, `deals.*`)
+- Favourites, reorder, share links; vendor slow-day deals: named, editable, stoppable, run again, non-overlapping (settings: `favourites.enabled`, `deals.*`; the discount limits are public)
 - Group / office orders (settings: `group_orders.enabled`, `.max_people`, `.max_hours`, `.max_qty_per_person`; cron job `group-orders`)
 - Vendor tools: stock counts with sold-out and low-stock alerts (`menu.stock_tracking`, `menu.low_stock_threshold`), holiday closures, bulk menu edit, insights (best sellers, busiest hours, repeat customers)
 - Support: "report a problem" cases with vendor reply and admin decision (refund full/partial/none through the normal refund flow), WhatsApp support link (settings: `support.enabled`, `support.report_window_hours`, `support.whatsapp_number`)

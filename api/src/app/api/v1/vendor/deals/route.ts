@@ -2,8 +2,8 @@
 import { vendorRoute } from "@/middleware/routes";
 import { DealController } from "@/modules/deal/deal.controller";
 
-/** Start a slow-day deal: {mealIds[] | allMeals:true, dealPriceGhs (one meal) | percentOff, startsAt?, endsAt, days? (1=Mon..7=Sun), dailyFrom?/dailyTo? (HH:MM Ghana time), maxPortions?}. The vendor carries the discount. Returns created deals and skipped meals */
+/** Start a deal (a named container of meals): {name? (2-60, default 'Deal on N meals'), mealIds[] | allMeals:true, dealPriceGhs (one meal) | percentOff, startsAt?, endsAt, days? (1=Mon..7=Sun), dailyFrom?/dailyTo? (HH:MM Ghana time), maxPortions? (per meal: the first N portions of EACH meal)}. Two deals can share a meal only if they can never be on at the same moment; clashing meals are skipped with reason OVERLAPS_DEAL. Response: {groupId, deal, created[], skipped[]} */
 export const POST = vendorRoute({}, (ctx) => DealController.create(ctx));
 
-/** The store's deals (?scope=current|past|all). state: SCHEDULED, LIVE, WAITING (outside its days/hours), SOLD_OUT, ENDED, STOPPED */
+/** The store's deals, one row per DEAL (?scope=current|past|all). {id, name, state, discount{percentOff, dealPriceGhs, allMeals}, startsAt, endsAt, days, dailyFrom, dailyTo, maxPortionsPerMeal, mealCount, activeMealCount, portionsSold, previewMeals[], canEdit, canRerun, rerunOf}. state: LIVE, WAITING (outside its days/hours), SCHEDULED, SOLD_OUT, ENDED, STOPPED. meta.enabled=false when deals.enabled is off */
 export const GET = vendorRoute({}, (ctx) => DealController.list(ctx));

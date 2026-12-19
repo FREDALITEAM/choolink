@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, Check, Clock3, Plus, RotateCcw, Tag, TriangleAlert } from "lucide-react";
+import { CalendarDays, Clock3, Plus, RotateCcw, Tag, TriangleAlert } from "lucide-react";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -27,25 +27,42 @@ import { ApiError, errorMessage } from "@/lib/api/errors";
 import { useConfig, useSetting } from "@/lib/config/ConfigProvider";
 import { formatDateTime } from "@/lib/format/dates";
 import { formatGhs, ghsToPesewas, toMoneyString } from "@/lib/format/money";
-import { previewDealPrice } from "@/lib/deals/pricing";
+import { localDateTimeValue, previewDealPrice } from "@/lib/deals/pricing";
 import { toast } from "@/lib/toast";
 
 type DealState = "LIVE" | "SCHEDULED" | "WAITING" | "SOLD_OUT" | "ENDED" | "STOPPED";
 
 type DealDto = {
   id: string;
-  groupId: string;
-  mealId: string;
-  mealName: string;
-  dealPriceGhs: string;
-  regularPriceGhs: string;
-  percentOff: number;
+  name: string;
+  discount: {
+    percentOff: number | null;
+    dealPriceGhs: string | null;
+    allMeals: boolean;
+  };
   startsAt: string;
   endsAt: string;
   days: number[];
   dailyFrom: string | null;
   dailyTo: string | null;
-  maxPortions: number | null;
+  maxPortionsPerMeal: number | null;
+  mealCount: number;
+  activeMealCount: number;
+  portionsSold: number;
+  previewMeals: string[];
+  canEdit: boolean;
+  canRerun: boolean;
+  rerunOf: string | null;
+  state: DealState;
+  meals?: DealMealDto[];
+};
+
+type DealMealDto = {
+  id: string;
+  mealName: string;
+  dealPriceGhs: string;
+  regularPriceGhs: string;
+  percentOff: number;
   portionsSold: number;
   portionsLeft: number | null;
   state: DealState;
@@ -53,21 +70,23 @@ type DealDto = {
 
 type DealListResult = {
   data: DealDto[];
-  meta?: { page?: unknown; totalPages?: unknown; enabled?: unknown };
+  meta?: { page?: number; totalPages?: number; enabled?: boolean };
 };
 
 type DealCreateResult = {
   groupId: string;
-  created: DealDto[];
+  deal: DealDto;
+  created: DealMealDto[];
   skipped: { mealId: string; mealName: string; reason: string; message: string }[];
 };
 
 type DealCreateBody = {
+  name?: string;
   mealIds?: string[];
   allMeals?: true;
   dealPriceGhs?: string;
   percentOff?: number;
-  startsAt: string;
+  startsAt?: string;
   endsAt: string;
   days?: number[];
   dailyFrom?: string;
@@ -75,9 +94,13 @@ type DealCreateBody = {
   maxPortions?: number;
 };
 
-type StopRequest = { dealIds: string[] } | { all: true };
-type ConfirmStop = { kind: "selected"; ids: string[] } | { kind: "all" };
+type StopRequest = { groupId: string } | { dealIds: string[] } | { all: true };
+type ConfirmStop =
+  | { kind: "group"; id: string; name: string }
+  | { kind: "meal"; id: string; name: string }
+  | { kind: "all" };
 type DealField =
+  | "name"
   | "meals"
   | "dealPriceGhs"
   | "percentOff"
@@ -97,6 +120,7 @@ function DealPickerInput({
   value,
   placeholder,
   onChange,
+  disabled,
 }: {
   control: FieldControlProps;
   dataField?: DealField;
@@ -104,7 +128,9 @@ function DealPickerInput({
   value: string;
   placeholder: string;
   onChange: (value: string) => void;
+  disabled?: boolean;
 }) {
+  const inputRef = useRef<HTMLInputElement>(null);
   let displayValue = placeholder;
   if (value) {
     const parsed = type === "time" ? new Date(`1970-01-01T${value}`) : new Date(value);
@@ -123,27 +149,50 @@ function DealPickerInput({
   }
 
   const PickerIcon = type === "time" ? Clock3 : CalendarDays;
+
+  function openPicker() {
+    const input = inputRef.current;
+    if (!input || disabled) return;
+
+    if (typeof input.showPicker === "function") {
+      input.showPicker();
+    } else {
+      input.focus();
+      input.click();
+    }
+  }
+
   return (
     <div className="relative min-w-0" data-deal-field={dataField}>
       <input
-        {...control}
-        className="deal-picker-input absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0"
+        ref={inputRef}
+        aria-hidden="true"
+        tabIndex={-1}
+        className="pointer-events-none absolute h-px w-px opacity-0"
         type={type}
         value={value}
+        disabled={disabled}
         onChange={(event) => onChange(event.target.value)}
       />
-      <div className="deal-picker-display flex h-11 min-w-0 w-full items-center gap-2 rounded-lg border border-line bg-white px-3 text-base leading-[22px] text-ink">
+      <button
+        {...control}
+        type="button"
+        disabled={disabled}
+        onClick={openPicker}
+        className="deal-picker-display flex h-11 w-full min-w-0 items-center gap-2 rounded-lg border border-line bg-white px-3 text-left text-base leading-[22px] text-ink hover:border-navy focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+      >
         <PickerIcon size={18} className="shrink-0 text-ink-muted" aria-hidden />
         <span className={value ? "min-w-0 truncate" : "min-w-0 truncate text-ink-muted"}>
           {displayValue}
         </span>
-      </div>
+      </button>
     </div>
   );
 }
 
 function dealFieldFromApi(field?: string): DealField | null {
   const fields: Record<string, DealField> = {
+    name: "name",
     allmeals: "meals",
     mealids: "meals",
     meals: "meals",
@@ -157,8 +206,13 @@ function dealFieldFromApi(field?: string): DealField | null {
     dailyfrom: "dailyFrom",
     dailyto: "dailyTo",
     maxportions: "maxPortions",
+    addmealids: "meals",
   };
-  const keys = field?.toLowerCase().split(/[.[\]]+/).filter(Boolean) ?? [];
+  const keys =
+    field
+      ?.toLowerCase()
+      .split(/[.[\]]+/)
+      .filter(Boolean) ?? [];
   for (const key of keys.reverse()) {
     if (fields[key]) return fields[key];
   }
@@ -203,6 +257,10 @@ function parseIso(value: string): string | null {
   return Number.isNaN(timestamp) ? null : new Date(timestamp).toISOString();
 }
 
+function exceedsMaxDuration(startsAt: number, endsAt: number, maxDays?: number) {
+  return maxDays !== undefined && maxDays > 0 && endsAt - startsAt > maxDays * 24 * 60 * 60 * 1000;
+}
+
 function DealForm({
   meals,
   minPercent,
@@ -222,10 +280,14 @@ function DealForm({
 }) {
   const [allMeals, setAllMeals] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [name, setName] = useState("");
   const [priceMode, setPriceMode] = useState<"price" | "percent">("percent");
   const [dealPrice, setDealPrice] = useState("");
   const [percentText, setPercentText] = useState("");
-  const [schedule, setSchedule] = useState({ startsAt: "", endsAt: "" });
+  const [schedule, setSchedule] = useState({
+    startsAt: localDateTimeValue(new Date()),
+    endsAt: "",
+  });
   const { startsAt, endsAt } = schedule;
   const [days, setDays] = useState<number[]>([]);
   const [dailyFrom, setDailyFrom] = useState("");
@@ -250,9 +312,7 @@ function DealForm({
       container?.scrollIntoView({ behavior: "smooth", block: "center" });
       const control = container?.matches("input, button, [tabindex]:not([tabindex='-1'])")
         ? container
-        : container?.querySelector<HTMLElement>(
-            "input, button, [tabindex]:not([tabindex='-1'])",
-          );
+        : container?.querySelector<HTMLElement>("input, button, [tabindex]:not([tabindex='-1'])");
       control?.focus({ preventScroll: true });
     });
   }
@@ -298,10 +358,14 @@ function DealForm({
     },
   });
 
-  const rangeHint =
-    minPercent !== undefined && maxPercent !== undefined && maxDays !== undefined
-      ? `Allowed discount: ${minPercent}%–${maxPercent}% · Maximum length: ${maxDays} days.`
-      : null;
+  const rangeHint = [
+    minPercent !== undefined && maxPercent !== undefined
+      ? `Allowed discount: ${minPercent}%–${maxPercent}%.`
+      : null,
+    maxDays !== undefined ? `Maximum length: ${maxDays} days.` : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   const preview = useMemo(() => {
     if (priceMode === "price") {
@@ -363,17 +427,26 @@ function DealForm({
     }
     if (
       priceMode === "percent" &&
-      (!Number.isInteger(percentOff) || percentOff < 1 || percentOff > 99)
+      (!Number.isInteger(percentOff) ||
+        minPercent === undefined ||
+        maxPercent === undefined ||
+        percentOff < minPercent ||
+        percentOff > maxPercent)
     ) {
-      rejectField("percentOff", "Enter a whole-number percentage from 1 to 99.");
+      rejectField(
+        "percentOff",
+        minPercent !== undefined && maxPercent !== undefined
+          ? `Enter a whole-number percentage from ${minPercent} to ${maxPercent}.`
+          : "The allowed discount range is unavailable. Refresh and try again.",
+      );
       return;
     }
-    if (!startsAt) {
-      rejectField("startsAt", "Enter a start date.");
+    if (name.trim() && (name.trim().length < 2 || name.trim().length > 60)) {
+      rejectField("name", "A deal name must be between 2 and 60 characters.");
       return;
     }
-    const startIso = parseIso(startsAt);
-    if (!startIso) {
+    const startIso = startsAt ? parseIso(startsAt) : null;
+    if (startsAt && !startIso) {
       rejectField("startsAt", "Enter a valid start date.");
       return;
     }
@@ -382,8 +455,14 @@ function DealForm({
       rejectField("endsAt", "Enter a valid end date.");
       return;
     }
-    if (Date.parse(endIso) <= Date.parse(startIso)) {
+    if (Date.parse(endIso) <= (startIso ? Date.parse(startIso) : Date.now())) {
       rejectField("endsAt", "The end date must be after the start date.");
+      return;
+    }
+    if (
+      exceedsMaxDuration(startIso ? Date.parse(startIso) : Date.now(), Date.parse(endIso), maxDays)
+    ) {
+      rejectField("endsAt", `A deal can run for up to ${maxDays} days.`);
       return;
     }
     if (Boolean(dailyFrom) !== Boolean(dailyTo)) {
@@ -408,7 +487,8 @@ function DealForm({
     const body: DealCreateBody = {
       ...(allMeals ? { allMeals: true } : { mealIds: selectedIds }),
       ...(priceMode === "price" ? { dealPriceGhs: priceAsMoney! } : { percentOff }),
-      startsAt: startIso,
+      ...(name.trim() ? { name: name.trim() } : {}),
+      ...(startIso ? { startsAt: startIso } : {}),
       endsAt: endIso,
       ...(days.length > 0 ? { days } : {}),
       ...(dailyFrom ? { dailyFrom, dailyTo } : {}),
@@ -435,7 +515,9 @@ function DealForm({
         price the customer pays.
       </FormAlert>
       {rangeHint ? (
-        <p className="text-[13px] leading-[18px] font-semibold text-ink-muted">{rangeHint}</p>
+        <p className="rounded-lg border border-line bg-navy-50/60 px-3 py-2 text-[13px] leading-[18px] font-semibold text-ink-muted">
+          {rangeHint}
+        </p>
       ) : null}
       {formError ? <FormAlert>{formError}</FormAlert> : null}
       {result ? (
@@ -451,10 +533,32 @@ function DealForm({
         </FormAlert>
       ) : null}
 
-      <form
-        className="flex min-w-0 flex-col gap-4"
-        onSubmit={(event) => void submit(event)}
-      >
+      <form className="flex min-w-0 flex-col gap-4" onSubmit={(event) => void submit(event)}>
+        <fieldset className="flex min-w-0 flex-col gap-3 rounded-xl border border-line bg-white/80 p-3 sm:p-4">
+          <legend className="mb-1 text-[15px] font-bold text-navy">
+            Deal name <span className="font-medium text-ink-muted">Optional</span>
+          </legend>
+          <FormField
+            label="Deal name"
+            labelClassName="sr-only"
+            help="Give this group of meals a name. Leave it blank for an automatic name."
+            error={fieldErrors.name}
+          >
+            {(control) => (
+              <Input
+                {...control}
+                data-deal-field="name"
+                maxLength={60}
+                placeholder="For example, Lunch specials"
+                value={name}
+                onChange={(event) => {
+                  setName(event.target.value);
+                  clearFieldError("name");
+                }}
+              />
+            )}
+          </FormField>
+        </fieldset>
         <fieldset
           data-deal-field="meals"
           disabled={disabled || mutation.isPending}
@@ -580,8 +684,8 @@ function DealForm({
                   {...control}
                   data-deal-field="percentOff"
                   type="number"
-                  min="1"
-                  max="99"
+                  min={minPercent}
+                  max={maxPercent}
                   step="1"
                   inputMode="numeric"
                   suffix="%"
@@ -595,7 +699,7 @@ function DealForm({
             </FormField>
           )}
           {preview.length > 0 ? (
-            <div className="bg-gold-50/60 min-w-0 max-w-full overflow-hidden rounded-xl border border-gold/25 p-3">
+            <div className="bg-gold-50/60 max-w-full min-w-0 overflow-hidden rounded-xl border border-gold/25 p-3">
               <p className="mb-2 text-[13px] font-bold text-navy">Price preview</p>
               <ul className="flex flex-col gap-2">
                 {preview.map(({ meal, price }) => (
@@ -624,7 +728,7 @@ function DealForm({
           className="grid min-w-0 grid-cols-1 gap-4 rounded-xl border border-line bg-white/80 p-3 sm:grid-cols-2 sm:p-4"
         >
           <legend className="mb-1 text-[15px] font-bold text-navy sm:col-span-2">When</legend>
-          <FormField label="Starts" required error={fieldErrors.startsAt}>
+          <FormField label="Starts" hint="Leave blank to start now" error={fieldErrors.startsAt}>
             {(control) => (
               <DealPickerInput
                 control={{ ...control, "aria-invalid": fieldErrors.startsAt ? true : undefined }}
@@ -758,8 +862,8 @@ function DealForm({
         >
           <legend className="mb-1 text-[15px] font-bold text-navy">Order limit</legend>
           <FormField
-            label="Limit portions"
-            help="Optional. Leave blank for no portion limit."
+            label="Limit per meal"
+            help="The first N portions of EACH meal. Leave blank for no limit."
             error={fieldErrors.maxPortions}
             className="scroll-mt-24"
           >
@@ -784,12 +888,7 @@ function DealForm({
         </fieldset>
 
         <div className="flex flex-col-reverse gap-2 border-t border-line pt-4 sm:flex-row sm:justify-end">
-          <Button
-            type="button"
-            variant="outline"
-            disabled={mutation.isPending}
-            onClick={onCancel}
-          >
+          <Button type="button" variant="outline" disabled={mutation.isPending} onClick={onCancel}>
             Close
           </Button>
           <Button
@@ -808,38 +907,38 @@ function DealForm({
   );
 }
 
-function DealRow({
-  deal,
-  selected,
-  onSelect,
-}: {
-  deal: DealDto;
-  selected: boolean;
-  onSelect: (checked: boolean) => void;
-}) {
+function DealRow({ deal, onOpen }: { deal: DealDto; onOpen: () => void }) {
   const state = STATE_STYLE[deal.state];
   return (
-    <Card className="flex flex-col gap-3 p-3 sm:flex-row sm:items-center sm:p-4">
-      {deal.state === "LIVE" || deal.state === "SCHEDULED" || deal.state === "WAITING" ? (
-        <Checkbox checked={selected} onCheckedChange={onSelect} className="min-h-7 p-0">
-          <span className="sr-only">Select {deal.mealName}</span>
-        </Checkbox>
-      ) : null}
-      <div className="flex min-w-0 flex-1 items-start gap-3">
+    <Card className="overflow-hidden">
+      <button
+        type="button"
+        onClick={onOpen}
+        className="flex w-full min-w-0 flex-col gap-3 p-3 text-left transition-colors hover:bg-navy-50/50 focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none sm:flex-row sm:items-center sm:p-4"
+      >
         <div className="text-gold-700 grid size-16 shrink-0 place-items-center rounded-xl bg-gold-100">
           <Tag size={22} aria-hidden />
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="line-clamp-2 text-[15px] leading-5 font-bold text-navy">
-              {deal.mealName}
-            </h3>
+            <h3 className="line-clamp-2 text-[15px] leading-5 font-bold text-navy">{deal.name}</h3>
             <Badge tone={state.tone}>{state.label}</Badge>
+            {deal.discount.allMeals ? <Badge tone="neutral">All meals</Badge> : null}
           </div>
           <p className="mt-1 flex flex-wrap items-baseline gap-x-2 text-[14px] leading-5">
-            <span className="text-gold-700 font-bold">{formatGhs(deal.dealPriceGhs)}</span>
-            <span className="text-ink-muted line-through">{formatGhs(deal.regularPriceGhs)}</span>
-            <span className="font-semibold text-navy">−{deal.percentOff}%</span>
+            {deal.discount.percentOff !== null ? (
+              <span className="text-gold-700 font-bold">{deal.discount.percentOff}% off</span>
+            ) : deal.discount.dealPriceGhs ? (
+              <span className="text-gold-700 font-bold">
+                Deal price {formatGhs(deal.discount.dealPriceGhs)}
+              </span>
+            ) : null}
+          </p>
+          <p className="mt-1 text-[13px] leading-[18px] text-ink">
+            {deal.previewMeals.join(", ")}
+            {deal.mealCount > deal.previewMeals.length
+              ? ` +${deal.mealCount - deal.previewMeals.length}`
+              : ""}
           </p>
           <p className="mt-1 flex flex-wrap items-center gap-x-2 text-[12px] leading-4 text-ink-muted">
             <span className="inline-flex items-center gap-1">
@@ -861,10 +960,11 @@ function DealRow({
             </p>
           ) : null}
           <p className="mt-1 text-[12px] leading-4 text-ink-muted">
-            {deal.portionsSold} sold
-            {deal.maxPortions === null
-              ? " · No portion limit"
-              : ` · ${deal.portionsLeft ?? 0} left of ${deal.maxPortions}`}
+            {deal.activeMealCount} of {deal.mealCount} meals active · {deal.portionsSold} portions
+            sold
+            {deal.maxPortionsPerMeal === null
+              ? " · No per-meal limit"
+              : ` · Limit ${deal.maxPortionsPerMeal} per meal`}
           </p>
           {deal.state === "WAITING" ? (
             <p className="mt-1 flex items-center gap-1 text-[12px] leading-4 font-semibold text-warning">
@@ -873,14 +973,599 @@ function DealRow({
             </p>
           ) : null}
         </div>
-      </div>
-      {deal.state === "LIVE" ? (
-        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-success-50 px-2.5 py-1 text-[12px] font-semibold text-success">
-          <Check size={14} aria-hidden />
-          Live now
-        </span>
-      ) : null}
+        <span className="shrink-0 text-[13px] font-semibold text-navy">View deal</span>
+      </button>
     </Card>
+  );
+}
+
+type DealPatchBody = {
+  name?: string;
+  percentOff?: number;
+  dealPriceGhs?: string;
+  startsAt?: string;
+  endsAt?: string;
+  days?: number[];
+  dailyFrom?: string | null;
+  dailyTo?: string | null;
+  maxPortions?: number | null;
+  addMealIds?: string[];
+};
+
+function localDateTimeFromIso(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "" : localDateTimeValue(date);
+}
+
+function DealEditForm({
+  deal,
+  meals,
+  minPercent,
+  maxPercent,
+  maxDays,
+  onSaved,
+  onCancel,
+}: {
+  deal: DealDto;
+  meals: MealDto[];
+  minPercent?: number;
+  maxPercent?: number;
+  maxDays?: number;
+  onSaved: (deal: DealDto) => void | Promise<void>;
+  onCancel: () => void;
+}) {
+  const initialMeals = deal.meals ?? [];
+  const initialPercent = deal.discount.percentOff ?? initialMeals[0]?.percentOff ?? null;
+  const fixedPrice = deal.discount.dealPriceGhs;
+  const isRunning = deal.state === "LIVE" || deal.state === "WAITING";
+  const startLocked = deal.state !== "SCHEDULED";
+  const [name, setName] = useState(deal.name);
+  const [priceMode, setPriceMode] = useState<"price" | "percent">(fixedPrice ? "price" : "percent");
+  const [dealPrice, setDealPrice] = useState(fixedPrice ?? initialMeals[0]?.dealPriceGhs ?? "");
+  const [percentText, setPercentText] = useState(initialPercent?.toString() ?? "");
+  const [startsAt, setStartsAt] = useState(localDateTimeFromIso(deal.startsAt));
+  const [endsAt, setEndsAt] = useState(localDateTimeFromIso(deal.endsAt));
+  const [days, setDays] = useState<number[]>(deal.days);
+  const [dailyFrom, setDailyFrom] = useState(deal.dailyFrom ?? "");
+  const [dailyTo, setDailyTo] = useState(deal.dailyTo ?? "");
+  const [maxPortions, setMaxPortions] = useState(deal.maxPortionsPerMeal?.toString() ?? "");
+  const [addMealIds, setAddMealIds] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const percentOff = /^\d+$/.test(percentText) ? Number(percentText) : NaN;
+  const priceAsMoney = toMoneyString(dealPrice);
+  const addableMeals = meals.filter((meal) => !meal.isArchived);
+  const maxSold = Math.max(0, ...initialMeals.map((meal) => meal.portionsSold));
+
+  const mutation = useMutation({
+    mutationFn: async (body: DealPatchBody) =>
+      (await api.patch<DealDto>(`vendor/deals/${deal.id}`, { body })).data,
+    onSuccess: async (updated) => {
+      setError(null);
+      await onSaved(updated);
+    },
+    onError: (reason) => setError(errorMessage(reason)),
+  });
+
+  function toggleDay(day: number, checked: boolean) {
+    setDays((current) =>
+      checked ? [...new Set([...current, day])].sort() : current.filter((value) => value !== day),
+    );
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError(null);
+    if (name.trim().length < 2 || name.trim().length > 60) {
+      setError("A deal name must be between 2 and 60 characters.");
+      return;
+    }
+    if (
+      priceMode === "percent" &&
+      (!Number.isInteger(percentOff) ||
+        minPercent === undefined ||
+        maxPercent === undefined ||
+        percentOff < minPercent ||
+        percentOff > maxPercent)
+    ) {
+      setError(
+        minPercent !== undefined && maxPercent !== undefined
+          ? `Enter a whole-number percentage from ${minPercent} to ${maxPercent}.`
+          : "The allowed discount range is unavailable. Refresh and try again.",
+      );
+      return;
+    }
+    if (priceMode === "price" && (!priceAsMoney || (ghsToPesewas(priceAsMoney) ?? 0) <= 0)) {
+      setError("Enter a valid deal price.");
+      return;
+    }
+    const discountChanged =
+      priceMode === "percent"
+        ? percentOff !== deal.discount.percentOff
+        : priceAsMoney !== fixedPrice;
+    if (isRunning && discountChanged) {
+      const makesAnyMealMoreExpensive =
+        priceMode === "percent"
+          ? initialMeals.some((meal) => {
+              const nextPrice = previewDealPrice(
+                meal.regularPriceGhs,
+                percentOff,
+                minPercent,
+                maxPercent,
+              );
+              const next = nextPrice ? ghsToPesewas(nextPrice) : null;
+              const current = ghsToPesewas(meal.dealPriceGhs);
+              return next !== null && current !== null && next >= current;
+            })
+          : initialMeals.some((meal) => {
+              const next = priceAsMoney ? ghsToPesewas(priceAsMoney) : null;
+              const current = ghsToPesewas(meal.dealPriceGhs);
+              return next !== null && current !== null && next >= current;
+            });
+      if (makesAnyMealMoreExpensive) {
+        setError(
+          "A running deal's price can only go down. To raise it, stop the deal and run it again.",
+        );
+        return;
+      }
+    }
+    if (addMealIds.length > 0 && priceMode !== "percent") {
+      setError("Choose a percentage discount before adding meals.");
+      return;
+    }
+    const startIso = startsAt ? parseIso(startsAt) : null;
+    const endIso = parseIso(endsAt);
+    if (!startLocked && startsAt && !startIso) {
+      setError("Enter a valid start date.");
+      return;
+    }
+    if (!endIso) {
+      setError("Enter a valid end date.");
+      return;
+    }
+    if (Date.parse(endIso) <= (startIso ? Date.parse(startIso) : Date.parse(deal.startsAt))) {
+      setError("The end date must be after the start date.");
+      return;
+    }
+    const originalStartIso = new Date(deal.startsAt).toISOString();
+    const originalEndIso = new Date(deal.endsAt).toISOString();
+    const startChanged = !startLocked && startIso !== null && startIso !== originalStartIso;
+    const endChanged = endIso !== originalEndIso;
+    if (
+      (startChanged || endChanged) &&
+      exceedsMaxDuration(
+        startChanged && startIso ? Date.parse(startIso) : Date.parse(deal.startsAt),
+        Date.parse(endIso),
+        maxDays,
+      )
+    ) {
+      setError(`A deal can run for up to ${maxDays} days.`);
+      return;
+    }
+    if (Boolean(dailyFrom) !== Boolean(dailyTo)) {
+      setError("Enter both daily start and end hours, or leave both blank.");
+      return;
+    }
+    if (dailyFrom && dailyTo && dailyTo <= dailyFrom) {
+      setError("The daily end hour must be later than the start hour.");
+      return;
+    }
+    if (
+      maxPortions &&
+      (!/^\d+$/.test(maxPortions) ||
+        Number(maxPortions) < Math.max(1, maxSold) ||
+        Number(maxPortions) > 100_000)
+    ) {
+      setError(
+        maxSold > 0
+          ? `The per-meal limit cannot be lower than the ${maxSold} portions already sold by a meal in this deal.`
+          : "The per-meal limit must be a whole number from 1 to 100,000.",
+      );
+      return;
+    }
+
+    const body: DealPatchBody = {};
+    if (name.trim() !== deal.name) body.name = name.trim();
+    if (priceMode === "percent" && percentOff !== deal.discount.percentOff) {
+      body.percentOff = percentOff;
+    }
+    if (priceMode === "price" && priceAsMoney !== fixedPrice) body.dealPriceGhs = priceAsMoney!;
+    if (!startLocked && startIso && startIso !== new Date(deal.startsAt).toISOString()) {
+      body.startsAt = startIso;
+    }
+    if (endIso !== new Date(deal.endsAt).toISOString()) body.endsAt = endIso;
+    if (days.join(",") !== deal.days.join(",")) body.days = days;
+    if (dailyFrom !== (deal.dailyFrom ?? "") || dailyTo !== (deal.dailyTo ?? "")) {
+      body.dailyFrom = dailyFrom || null;
+      body.dailyTo = dailyTo || null;
+    }
+    if (maxPortions !== (deal.maxPortionsPerMeal?.toString() ?? "")) {
+      body.maxPortions = maxPortions ? Number(maxPortions) : null;
+    }
+    if (addMealIds.length) body.addMealIds = addMealIds;
+    if (Object.keys(body).length === 0) {
+      setError("Make at least one change before saving.");
+      return;
+    }
+    await mutation.mutateAsync(body).catch(() => undefined);
+  }
+
+  return (
+    <form className="flex flex-col gap-4" onSubmit={(event) => void submit(event)}>
+      {error ? <FormAlert>{error}</FormAlert> : null}
+      <fieldset className="flex min-w-0 flex-col gap-3 rounded-xl border border-line p-3 sm:p-4">
+        <legend className="mb-1 text-[15px] font-bold text-navy">Deal name</legend>
+        <FormField label="Deal name" labelClassName="sr-only" required help="2 to 60 characters">
+          {(control) => (
+            <Input
+              {...control}
+              maxLength={60}
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+            />
+          )}
+        </FormField>
+      </fieldset>
+      <fieldset className="flex flex-col gap-3 rounded-xl border border-line p-3 sm:p-4">
+        <legend className="text-[15px] font-bold text-navy">Discount</legend>
+        {fixedPrice ? (
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant={priceMode === "price" ? "primary" : "outline"}
+              onClick={() => setPriceMode("price")}
+            >
+              Deal price
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={priceMode === "percent" ? "primary" : "outline"}
+              onClick={() => setPriceMode("percent")}
+            >
+              Percentage
+            </Button>
+          </div>
+        ) : null}
+        {priceMode === "price" ? (
+          <FormField label="Deal price" help="The price customers will pay">
+            {(control) => (
+              <Input
+                {...control}
+                type="number"
+                min="0.01"
+                step="0.01"
+                inputMode="decimal"
+                prefix="GH₵"
+                value={dealPrice}
+                onChange={(event) => setDealPrice(event.target.value)}
+              />
+            )}
+          </FormField>
+        ) : (
+          <FormField
+            label="Percentage off"
+            help={
+              minPercent !== undefined && maxPercent !== undefined
+                ? `Allowed discount: ${minPercent}%–${maxPercent}%`
+                : undefined
+            }
+          >
+            {(control) => (
+              <Input
+                {...control}
+                type="number"
+                min={minPercent}
+                max={maxPercent}
+                step="1"
+                inputMode="numeric"
+                suffix="%"
+                value={percentText}
+                onChange={(event) => setPercentText(event.target.value)}
+              />
+            )}
+          </FormField>
+        )}
+        {isRunning ? (
+          <p className="text-[12px] leading-4 text-ink-muted">
+            A running deal can only get cheaper. To raise the price, stop it and run it again.
+          </p>
+        ) : null}
+      </fieldset>
+      <fieldset className="grid min-w-0 grid-cols-1 gap-4 rounded-xl border border-line p-3 sm:grid-cols-2 sm:p-4">
+        <legend className="text-[15px] font-bold text-navy">When</legend>
+        <FormField label="Starts" hint={startLocked ? "Locked after it starts" : undefined}>
+          {(control) => (
+            <DealPickerInput
+              control={control}
+              dataField="startsAt"
+              type="datetime-local"
+              value={startsAt}
+              placeholder="Choose start date and time"
+              onChange={setStartsAt}
+              disabled={startLocked}
+            />
+          )}
+        </FormField>
+        <FormField label="Ends" required>
+          {(control) => (
+            <DealPickerInput
+              control={control}
+              dataField="endsAt"
+              type="datetime-local"
+              value={endsAt}
+              placeholder="Choose end date and time"
+              onChange={setEndsAt}
+            />
+          )}
+        </FormField>
+        <div className="rounded-lg bg-navy-50/70 p-3 sm:col-span-2">
+          <p className="mb-2 text-[14px] font-semibold text-ink">Optional weekdays</p>
+          <div className="flex flex-wrap gap-x-4 gap-y-1">
+            {WEEKDAYS.map(({ day, label }) => (
+              <Checkbox
+                key={day}
+                checked={days.includes(day)}
+                onCheckedChange={(checked) => toggleDay(day, checked)}
+                className="min-h-9 items-center py-1"
+              >
+                {label}
+              </Checkbox>
+            ))}
+          </div>
+          <p className="mt-1 text-[12px] leading-4 text-ink-muted">
+            Leave all days unchecked to run every day.
+          </p>
+        </div>
+        <div className="rounded-lg bg-navy-50/70 p-3 sm:col-span-2">
+          <p className="mb-3 text-[14px] font-semibold text-ink">Daily time window</p>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <FormField label="Daily from (Ghana time)">
+              {(control) => (
+                <DealPickerInput
+                  control={control}
+                  type="time"
+                  value={dailyFrom}
+                  placeholder="Choose start time"
+                  onChange={setDailyFrom}
+                />
+              )}
+            </FormField>
+            <FormField label="Daily to (Ghana time)">
+              {(control) => (
+                <DealPickerInput
+                  control={control}
+                  type="time"
+                  value={dailyTo}
+                  placeholder="Choose end time"
+                  onChange={setDailyTo}
+                />
+              )}
+            </FormField>
+          </div>
+        </div>
+      </fieldset>
+      <FormField
+        label="Limit per meal"
+        help="The first N portions of EACH meal. Leave blank for no limit."
+      >
+        {(control) => (
+          <Input
+            {...control}
+            type="number"
+            min={Math.max(1, maxSold)}
+            max="100000"
+            step="1"
+            inputMode="numeric"
+            value={maxPortions}
+            onChange={(event) => setMaxPortions(event.target.value)}
+          />
+        )}
+      </FormField>
+      <fieldset className="rounded-xl border border-line p-3 sm:p-4">
+        <legend className="text-[15px] font-bold text-navy">Add meals</legend>
+        {fixedPrice ? (
+          <p className="text-[13px] leading-[18px] text-ink-muted">
+            Switch to a percentage discount before adding meals.
+          </p>
+        ) : addableMeals.length ? (
+          <div className="grid gap-1 sm:grid-cols-2">
+            {addableMeals.map((meal) => (
+              <Checkbox
+                key={meal.id}
+                checked={addMealIds.includes(meal.id)}
+                disabled={priceMode !== "percent"}
+                onCheckedChange={(checked) =>
+                  setAddMealIds((current) =>
+                    checked
+                      ? [...new Set([...current, meal.id])]
+                      : current.filter((id) => id !== meal.id),
+                  )
+                }
+              >
+                {meal.name}
+              </Checkbox>
+            ))}
+          </div>
+        ) : (
+          <p className="text-[13px] leading-[18px] text-ink-muted">
+            There are no other meals to add.
+          </p>
+        )}
+      </fieldset>
+      <p className="text-[12px] leading-4 text-ink-muted">
+        {maxDays ? `A deal can run for up to ${maxDays} days. ` : ""}
+        Changes to a running price apply to new orders; existing orders keep their price.
+      </p>
+      <div className="flex flex-col-reverse gap-2 border-t border-line pt-4 sm:flex-row sm:justify-end">
+        <Button type="button" variant="outline" onClick={onCancel} disabled={mutation.isPending}>
+          Cancel
+        </Button>
+        <Button type="submit" loading={mutation.isPending} loadingLabel="Saving changes…">
+          Save changes
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function DealRerunForm({
+  deal,
+  minPercent,
+  maxPercent,
+  maxDays,
+  onCreated,
+  onCancel,
+}: {
+  deal: DealDto;
+  minPercent?: number;
+  maxPercent?: number;
+  maxDays?: number;
+  onCreated: (result: DealCreateResult) => void | Promise<void>;
+  onCancel: () => void;
+}) {
+  const [name, setName] = useState(deal.name);
+  const [startsAt, setStartsAt] = useState(localDateTimeValue(new Date()));
+  const [endsAt, setEndsAt] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const mutation = useMutation({
+    mutationFn: async (body: { name?: string; startsAt?: string; endsAt: string }) =>
+      (await api.post<DealCreateResult>(`vendor/deals/${deal.id}/rerun`, { body })).data,
+    onSuccess: async (result) => {
+      setError(null);
+      await onCreated(result);
+    },
+    onError: (reason) => setError(errorMessage(reason)),
+  });
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError(null);
+    if (name.trim().length < 2 || name.trim().length > 60) {
+      setError("A deal name must be between 2 and 60 characters.");
+      return;
+    }
+    const endIso = parseIso(endsAt);
+    const startIso = startsAt ? parseIso(startsAt) : null;
+    if (!endIso || (startsAt && !startIso)) {
+      setError("Enter a valid end date and time.");
+      return;
+    }
+    if (Date.parse(endIso) <= (startIso ? Date.parse(startIso) : Date.now())) {
+      setError("The end date must be after the start date.");
+      return;
+    }
+    if (
+      exceedsMaxDuration(startIso ? Date.parse(startIso) : Date.now(), Date.parse(endIso), maxDays)
+    ) {
+      setError(`A deal can run for up to ${maxDays} days.`);
+      return;
+    }
+    await mutation
+      .mutateAsync({
+        name: name.trim() === deal.name ? undefined : name.trim(),
+        ...(startIso ? { startsAt: startIso } : {}),
+        endsAt: endIso,
+      })
+      .catch(() => undefined);
+  }
+
+  return (
+    <form className="flex flex-col gap-4" onSubmit={(event) => void submit(event)}>
+      <p className="text-[13px] leading-[18px] text-ink-muted">
+        The previous deal’s meals, discount, weekdays, daily hours, and per-meal limit will be
+        copied. Only its dates and optional name can change.
+      </p>
+      <div className="rounded-xl border border-line bg-navy-50/60 p-3 text-[13px] leading-5 text-ink">
+        <p>
+          <strong>Meals:</strong> {deal.previewMeals.join(", ")}
+          {deal.mealCount > deal.previewMeals.length
+            ? ` +${deal.mealCount - deal.previewMeals.length}`
+            : ""}
+        </p>
+        <p>
+          <strong>Discount:</strong>{" "}
+          {deal.discount.percentOff !== null
+            ? `${deal.discount.percentOff}% off`
+            : `Deal price ${formatGhs(deal.discount.dealPriceGhs ?? "0")}`}
+        </p>
+        <p>
+          <strong>Schedule:</strong>{" "}
+          {deal.days
+            .map((day) => WEEKDAYS[day - 1]?.label)
+            .filter(Boolean)
+            .join(", ") || "Every day"}
+          {deal.dailyFrom && deal.dailyTo ? ` · ${deal.dailyFrom}–${deal.dailyTo} Ghana time` : ""}
+        </p>
+        <p>
+          <strong>Limit per meal:</strong> {deal.maxPortionsPerMeal ?? "No limit"}
+        </p>
+      </div>
+      <fieldset className="flex min-w-0 flex-col gap-3 rounded-xl border border-line p-3 sm:p-4">
+        <legend className="mb-1 text-[15px] font-bold text-navy">Deal name</legend>
+        <FormField label="Deal name" labelClassName="sr-only" required>
+          {(control) => (
+            <Input
+              {...control}
+              maxLength={60}
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+            />
+          )}
+        </FormField>
+      </fieldset>
+      {error ? <FormAlert>{error}</FormAlert> : null}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <FormField label="Starts" hint="Leave blank to start now">
+          {(control) => (
+            <DealPickerInput
+              control={control}
+              type="datetime-local"
+              value={startsAt}
+              placeholder="Starts now"
+              onChange={setStartsAt}
+            />
+          )}
+        </FormField>
+        <FormField label="Ends" required>
+          {(control) => (
+            <DealPickerInput
+              control={control}
+              type="datetime-local"
+              value={endsAt}
+              placeholder="Choose end date and time"
+              onChange={setEndsAt}
+            />
+          )}
+        </FormField>
+      </div>
+      {maxDays ? (
+        <p className="text-[12px] leading-4 text-ink-muted">Maximum duration: {maxDays} days.</p>
+      ) : null}
+      {minPercent !== undefined &&
+      maxPercent !== undefined &&
+      deal.discount.percentOff !== null &&
+      (deal.discount.percentOff < minPercent || deal.discount.percentOff > maxPercent) ? (
+        <FormAlert>
+          The original discount is now outside the current allowed range ({minPercent}%–{maxPercent}
+          %). The server will validate whether it can be run again.
+        </FormAlert>
+      ) : null}
+      <div className="flex flex-col-reverse gap-2 border-t border-line pt-4 sm:flex-row sm:justify-end">
+        <Button type="button" variant="outline" onClick={onCancel} disabled={mutation.isPending}>
+          Cancel
+        </Button>
+        <Button
+          type="submit"
+          loading={mutation.isPending}
+          loadingLabel="Starting deal…"
+          className="shadow-sm"
+        >
+          <RotateCcw size={17} strokeWidth={2} aria-hidden />
+          Run again
+        </Button>
+      </div>
+    </form>
   );
 }
 
@@ -893,10 +1578,13 @@ export function DealsView() {
   const mealsQuery = useMeals(active.id);
   const [scope, setScope] = useState<"current" | "past">("current");
   const [page, setPage] = useState(1);
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [confirmStop, setConfirmStop] = useState<ConfirmStop | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [dealFormOpen, setDealFormOpen] = useState(false);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [editDeal, setEditDeal] = useState<DealDto | null>(null);
+  const [rerunDeal, setRerunDeal] = useState<DealDto | null>(null);
+  const [createNotice, setCreateNotice] = useState<DealCreateResult | null>(null);
   const listQuery = useQuery({
     queryKey: DEAL_QUERY(active.id, scope, page),
     enabled,
@@ -909,18 +1597,28 @@ export function DealsView() {
     },
     staleTime: 15_000,
   });
+  const detailQuery = useQuery({
+    queryKey: ["vendor", active.id, "deal", detailId],
+    enabled: enabled && detailId !== null,
+    queryFn: async ({ signal }) =>
+      (await api.get<DealDto>(`vendor/deals/${detailId}`, { signal })).data,
+  });
   const stopMutation = useMutation({
     mutationFn: async (body: StopRequest) =>
       (await api.post<{ stopped: number }>("vendor/deals/stop", { body })).data,
     onSuccess: async (result) => {
       setActionError(null);
-      setSelectedIds([]);
+      setCreateNotice(null);
+      setDealFormOpen(false);
+      setEditDeal(null);
+      setRerunDeal(null);
       setConfirmStop(null);
       toast.success(
-        `${result.stopped} ${result.stopped === 1 ? "deal stopped" : "deals stopped"}.`,
+        `${result.stopped} ${result.stopped === 1 ? "meal stopped" : "meals stopped"}.`,
       );
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["vendor", active.id, "deals"] }),
+        queryClient.invalidateQueries({ queryKey: ["vendor", active.id, "deal"] }),
         queryClient.invalidateQueries({ queryKey: marketKeys.all }),
       ]);
     },
@@ -937,8 +1635,6 @@ export function DealsView() {
   const maxDays = publicNumber(settings, "deals.max_days");
   const deals = listQuery.data?.data ?? [];
   const activeDeals = deals.filter((deal) => ["LIVE", "SCHEDULED", "WAITING"].includes(deal.state));
-  const allCurrentSelected =
-    activeDeals.length > 0 && activeDeals.every((deal) => selectedIds.includes(deal.id));
   const totalPages =
     typeof listQuery.data?.meta?.totalPages === "number" && listQuery.data.meta.totalPages > 0
       ? listQuery.data.meta.totalPages
@@ -954,7 +1650,8 @@ export function DealsView() {
         description="Offer a temporary lower price to bring in orders during a slow day."
       />
       <p className="-mt-3 text-[13px] leading-[18px] text-ink-muted">
-        Deals can&apos;t be edited. Stop a deal and start a new one to change it.
+        Group meals into named deals. You can edit running deals, stop them, or run them again
+        later.
       </p>
     </>
   );
@@ -975,7 +1672,8 @@ export function DealsView() {
           maxDays={maxDays}
           disabled={mealsQuery.isError || mealsQuery.isPending}
           onCancel={() => setDealFormOpen(false)}
-          onCreated={async () => {
+          onCreated={async (result) => {
+            setCreateNotice(result);
             setDealFormOpen(false);
             await Promise.all([
               queryClient.invalidateQueries({ queryKey: ["vendor", active.id, "deals"] }),
@@ -989,14 +1687,17 @@ export function DealsView() {
   function changeScope(nextScope: string) {
     setScope(nextScope === "past" ? "past" : "current");
     setPage(1);
-    setSelectedIds([]);
     setActionError(null);
   }
 
   async function stopConfirmed() {
     if (!confirmStop) return;
     const body: StopRequest =
-      confirmStop.kind === "all" ? { all: true } : { dealIds: confirmStop.ids };
+      confirmStop.kind === "all"
+        ? { all: true }
+        : confirmStop.kind === "group"
+          ? { groupId: confirmStop.id }
+          : { dealIds: [confirmStop.id] };
     await stopMutation.mutateAsync(body).catch(() => undefined);
   }
 
@@ -1038,29 +1739,49 @@ export function DealsView() {
                   Start a deal
                 </Button>
                 {scope === "current" && activeDeals.length > 0 ? (
-                  <>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={selectedIds.length === 0 || stopMutation.isPending}
-                      onClick={() => setConfirmStop({ kind: "selected", ids: selectedIds })}
-                    >
-                      Stop selected{selectedIds.length ? ` (${selectedIds.length})` : ""}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="danger"
-                      disabled={stopMutation.isPending}
-                      onClick={() => setConfirmStop({ kind: "all" })}
-                    >
-                      Stop all
-                    </Button>
-                  </>
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    disabled={stopMutation.isPending}
+                    onClick={() => setConfirmStop({ kind: "all" })}
+                  >
+                    Stop all
+                  </Button>
                 ) : null}
               </div>
             </div>
 
             {actionError ? <FormAlert>{actionError}</FormAlert> : null}
+            {createNotice ? (
+              <div className="flex flex-col gap-2">
+                {createNotice.created.length > 0 ? (
+                  <FormAlert tone="success">
+                    Deal started with {createNotice.created.length}{" "}
+                    {createNotice.created.length === 1 ? "meal" : "meals"}.
+                  </FormAlert>
+                ) : null}
+                {createNotice.skipped.length > 0 ? (
+                  <FormAlert tone="info">
+                    <p>Some meals were not added:</p>
+                    <ul className="mt-1 list-disc pl-5">
+                      {createNotice.skipped.map((item) => (
+                        <li key={item.mealId}>
+                          {item.mealName}: {item.message || item.reason}
+                        </li>
+                      ))}
+                    </ul>
+                  </FormAlert>
+                ) : null}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="self-start"
+                  onClick={() => setCreateNotice(null)}
+                >
+                  Dismiss
+                </Button>
+              </div>
+            ) : null}
             <div aria-label="Deal history filters" className="flex gap-1 border-b border-line">
               {[
                 { value: "current", label: "Running & coming" },
@@ -1081,23 +1802,12 @@ export function DealsView() {
                 </button>
               ))}
             </div>
-            {scope === "current" && activeDeals.length > 0 ? (
-              <Checkbox
-                checked={allCurrentSelected}
-                onCheckedChange={(checked) =>
-                  setSelectedIds(checked ? activeDeals.map((deal) => deal.id) : [])
-                }
-                className="min-h-9 py-1"
-              >
-                Select all deals on this page
-              </Checkbox>
-            ) : null}
             {deals.length === 0 ? (
               <EmptyState
                 title={scope === "current" ? "No running or upcoming deals" : "No past deals"}
                 description={
                   scope === "current"
-                  ? "Choose Start a deal whenever you want to offer a lower price."
+                    ? "Choose Start a deal whenever you want to offer a lower price."
                     : "Deals that have ended or been stopped will appear here."
                 }
               />
@@ -1105,17 +1815,7 @@ export function DealsView() {
               <ul className="flex flex-col gap-3">
                 {deals.map((deal) => (
                   <li key={deal.id}>
-                    <DealRow
-                      deal={deal}
-                      selected={selectedIds.includes(deal.id)}
-                      onSelect={(checked) =>
-                        setSelectedIds((current) =>
-                          checked
-                            ? [...new Set([...current, deal.id])]
-                            : current.filter((id) => id !== deal.id),
-                        )
-                      }
-                    />
+                    <DealRow deal={deal} onOpen={() => setDetailId(deal.id)} />
                   </li>
                 ))}
               </ul>
@@ -1128,7 +1828,6 @@ export function DealsView() {
                   disabled={page <= 1 || listQuery.isFetching}
                   onClick={() => {
                     setPage((current) => Math.max(1, current - 1));
-                    setSelectedIds([]);
                   }}
                 >
                   Previous
@@ -1142,7 +1841,6 @@ export function DealsView() {
                   disabled={page >= totalPages || listQuery.isFetching}
                   onClick={() => {
                     setPage((current) => Math.min(totalPages, current + 1));
-                    setSelectedIds([]);
                   }}
                 >
                   Next
@@ -1162,12 +1860,182 @@ export function DealsView() {
       )}
 
       {dealDialog}
+      <Dialog
+        open={detailId !== null}
+        onOpenChange={(open) => {
+          if (!open) setDetailId(null);
+        }}
+        title={detailQuery.data?.name ?? "Deal details"}
+        description="Review this deal and its meals."
+        className="max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-2xl overflow-y-auto"
+      >
+        {detailQuery.isPending ? (
+          <div aria-busy="true" className="flex flex-col gap-3">
+            <Skeleton className="h-16 rounded-xl" />
+            <Skeleton className="h-24 rounded-xl" />
+          </div>
+        ) : detailQuery.isError ? (
+          <ErrorState
+            error={detailQuery.error}
+            onRetry={() => void detailQuery.refetch()}
+            retrying={detailQuery.isFetching}
+          />
+        ) : detailQuery.data ? (
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-wrap gap-2">
+              {detailQuery.data.canEdit ? (
+                <Button size="sm" onClick={() => setEditDeal(detailQuery.data!)}>
+                  Edit deal
+                </Button>
+              ) : null}
+              {detailQuery.data.canRerun ? (
+                <Button
+                  size="sm"
+                  variant="primary"
+                  className="shadow-sm"
+                  onClick={() => setRerunDeal(detailQuery.data!)}
+                >
+                  <RotateCcw size={16} strokeWidth={2} aria-hidden />
+                  Run again
+                </Button>
+              ) : null}
+              {detailQuery.data.canEdit ? (
+                <Button
+                  size="sm"
+                  variant="danger"
+                  onClick={() =>
+                    setConfirmStop({
+                      kind: "group",
+                      id: detailQuery.data!.id,
+                      name: detailQuery.data!.name,
+                    })
+                  }
+                >
+                  Stop deal
+                </Button>
+              ) : null}
+            </div>
+            <div className="grid gap-2 rounded-xl bg-navy-50/60 p-3 text-[13px] leading-5 sm:grid-cols-2">
+              <p>
+                <strong>Status:</strong> {STATE_STYLE[detailQuery.data.state].label}
+              </p>
+              <p>
+                <strong>Dates:</strong> {formatDateTime(detailQuery.data.startsAt)} –{" "}
+                {formatDateTime(detailQuery.data.endsAt)}
+              </p>
+              <p>
+                <strong>Discount:</strong>{" "}
+                {detailQuery.data.discount.percentOff !== null
+                  ? `${detailQuery.data.discount.percentOff}% off`
+                  : `Deal price ${formatGhs(detailQuery.data.discount.dealPriceGhs ?? "0")}`}
+              </p>
+              <p>
+                <strong>Limit per meal:</strong> {detailQuery.data.maxPortionsPerMeal ?? "No limit"}
+              </p>
+            </div>
+            <ul className="flex flex-col gap-2">
+              {(detailQuery.data.meals ?? []).map((meal) => (
+                <li
+                  key={meal.id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line p-3"
+                >
+                  <div className="min-w-0">
+                    <p className="font-semibold text-navy">{meal.mealName}</p>
+                    <p className="text-[12px] leading-4 text-ink-muted">
+                      {formatGhs(meal.dealPriceGhs)} (regular {formatGhs(meal.regularPriceGhs)}) ·{" "}
+                      {meal.portionsSold} sold
+                      {meal.portionsLeft !== null ? ` · ${meal.portionsLeft} left` : ""}
+                    </p>
+                  </div>
+                  {["LIVE", "SCHEDULED", "WAITING"].includes(meal.state) ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={stopMutation.isPending}
+                      onClick={() =>
+                        setConfirmStop({ kind: "meal", id: meal.id, name: meal.mealName })
+                      }
+                    >
+                      Stop this meal
+                    </Button>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+      </Dialog>
+      {editDeal ? (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setEditDeal(null);
+          }}
+          title={`Edit ${editDeal.name}`}
+          className="max-h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] max-w-3xl overflow-y-auto"
+          hideHeader
+        >
+          <DealEditForm
+            deal={editDeal}
+            meals={mealsQuery.data ?? []}
+            minPercent={minPercent}
+            maxPercent={maxPercent}
+            maxDays={maxDays}
+            onCancel={() => setEditDeal(null)}
+            onSaved={async () => {
+              setEditDeal(null);
+              await Promise.all([
+                queryClient.invalidateQueries({ queryKey: ["vendor", active.id, "deals"] }),
+                queryClient.invalidateQueries({ queryKey: ["vendor", active.id, "deal"] }),
+                queryClient.invalidateQueries({ queryKey: marketKeys.all }),
+              ]);
+            }}
+          />
+        </Dialog>
+      ) : null}
+      {rerunDeal ? (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setRerunDeal(null);
+          }}
+          title={`Run ${rerunDeal.name} again`}
+          className="max-h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] max-w-2xl overflow-y-auto"
+        >
+          <DealRerunForm
+            deal={rerunDeal}
+            minPercent={minPercent}
+            maxPercent={maxPercent}
+            maxDays={maxDays}
+            onCancel={() => setRerunDeal(null)}
+            onCreated={async (result) => {
+              setCreateNotice(result);
+              setRerunDeal(null);
+              setDetailId(null);
+              setScope("current");
+              setPage(1);
+              await Promise.all([
+                queryClient.invalidateQueries({ queryKey: ["vendor", active.id, "deals"] }),
+                queryClient.invalidateQueries({ queryKey: marketKeys.all }),
+              ]);
+            }}
+          />
+        </Dialog>
+      ) : null}
       <ConfirmDialog
         open={confirmStop !== null}
         onOpenChange={(open) => {
           if (!open && !stopMutation.isPending) setConfirmStop(null);
         }}
-        title={confirmStop?.kind === "all" ? "Stop all current deals?" : "Stop selected deals?"}
+        title={
+          confirmStop?.kind === "all"
+            ? "Stop all current deals?"
+            : confirmStop?.kind === "group"
+              ? `Stop ${confirmStop.name}?`
+              : confirmStop?.kind === "meal"
+                ? `Stop ${confirmStop.name}?`
+                : "Stop deal?"
+        }
         description="Orders already placed keep their price."
         confirmLabel="Stop deal"
         onConfirm={() => void stopConfirmed()}

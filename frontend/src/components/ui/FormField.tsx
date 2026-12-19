@@ -17,12 +17,22 @@ type Props = {
   /** Shown after the label, for example "(optional)". */
   hint?: string;
   className?: string;
+  labelClassName?: string;
   /** Receives the ids to spread on the control so the label, help and error are wired. */
   children: (control: FieldControlProps) => ReactNode;
 };
 
 /** Label above, help below, error in danger with an icon. One place wires the ids. */
-export function FormField({ label, help, error, required, hint, className, children }: Props) {
+export function FormField({
+  label,
+  help,
+  error,
+  required,
+  hint,
+  className,
+  labelClassName,
+  children,
+}: Props) {
   const id = useId();
   const helpId = `${id}-help`;
   const errorId = `${id}-error`;
@@ -44,7 +54,10 @@ export function FormField({ label, help, error, required, hint, className, child
 
   return (
     <div className={cn("flex min-w-0 flex-col gap-1", className)}>
-      <label htmlFor={id} className="text-[13px] leading-[18px] font-semibold text-ink">
+      <label
+        htmlFor={id}
+        className={cn("text-[13px] leading-[18px] font-semibold text-ink", labelClassName)}
+      >
         {label}
         {hint ? <span className="ml-1 font-medium text-ink-muted">{hint}</span> : null}
       </label>

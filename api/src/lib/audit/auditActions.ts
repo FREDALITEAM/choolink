@@ -77,6 +77,7 @@ export const AuditAction = {
   MEALS_BULK_EDITED: "meal.bulk",
   SUPPORT_CASE_OPENED: "support.open",
   SUPPORT_CASE_RESOLVED: "support.resolve",
+  DEAL_EDITED: "deal.edit",
   GROUP_ORDER_PLACED: "group.place",
   GROUP_ORDER_CANCELLED: "group.cancel",
   CLOSURE_ADDED: "vendor.closure.add",
