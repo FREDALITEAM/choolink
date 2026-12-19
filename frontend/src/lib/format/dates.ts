@@ -53,44 +53,49 @@ export function formatTime(value: string | Date): string {
   return date ? timeOnly.format(date) : "";
 }
 
-const accraDateKey = new Intl.DateTimeFormat("en-CA", {
-  timeZone: TIME_ZONE,
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-});
 const shortDealDate = new Intl.DateTimeFormat(LOCALE, {
-  timeZone: TIME_ZONE,
   day: "numeric",
   month: "short",
 });
 const shortDealDateWithYear = new Intl.DateTimeFormat(LOCALE, {
-  timeZone: TIME_ZONE,
   day: "numeric",
   month: "short",
   year: "numeric",
 });
 const calendarYear = new Intl.DateTimeFormat("en", {
-  timeZone: TIME_ZONE,
   year: "numeric",
 });
+const localDealTime = new Intl.DateTimeFormat(LOCALE, {
+  hour: "numeric",
+  minute: "2-digit",
+});
 
-/** Deal expiry phrasing in Accra time: "today at 1:43 pm", "tomorrow at 1:43 pm", or an absolute date. */
+function isSameLocalDay(left: Date, right: Date): boolean {
+  return (
+    left.getFullYear() === right.getFullYear() &&
+    left.getMonth() === right.getMonth() &&
+    left.getDate() === right.getDate()
+  );
+}
+
+/** Deal expiry phrasing in the user's local time, including clear wording for midnight. */
 export function formatDealExpiry(value: string | Date, now: Date = new Date()): string {
   const date = toDate(value);
   if (!date) return "";
 
-  const todayKey = accraDateKey.format(now);
-  const expiryKey = accraDateKey.format(date);
-  const tomorrow = new Date(now.getTime() + DAY * 1_000);
-  const tomorrowKey = accraDateKey.format(tomorrow);
-  const time = timeOnly.format(date);
+  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  const midnight = date.getHours() === 0 && date.getMinutes() === 0;
+  const time = localDealTime.format(date);
 
-  if (expiryKey === todayKey) return `today at ${time}`;
-  if (expiryKey === tomorrowKey) return `tomorrow at ${time}`;
+  if (isSameLocalDay(date, now)) return midnight ? "tonight" : `today at ${time}`;
+  if (isSameLocalDay(date, tomorrow)) {
+    return `tomorrow at ${midnight ? "12:00 am" : time}`;
+  }
 
   const sameYear = calendarYear.format(now) === calendarYear.format(date);
-  return `${(sameYear ? shortDealDate : shortDealDateWithYear).format(date)} at ${time}`;
+  return `${(sameYear ? shortDealDate : shortDealDateWithYear).format(date)} at ${
+    midnight ? "midnight" : time
+  }`;
 }
 
 const MINUTE = 60;

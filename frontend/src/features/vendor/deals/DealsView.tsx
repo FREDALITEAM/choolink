@@ -232,6 +232,16 @@ const WEEKDAYS = [
   { day: 7, label: "Sun" },
 ] as const;
 
+const WEEKDAY_NAMES: Record<number, string> = {
+  1: "Monday",
+  2: "Tuesday",
+  3: "Wednesday",
+  4: "Thursday",
+  5: "Friday",
+  6: "Saturday",
+  7: "Sunday",
+};
+
 const STATE_STYLE: Record<
   DealState,
   { label: string; tone: "success" | "warning" | "neutral" | "danger" | "info" }
@@ -259,6 +269,60 @@ function parseIso(value: string): string | null {
 
 function exceedsMaxDuration(startsAt: number, endsAt: number, maxDays?: number) {
   return maxDays !== undefined && maxDays > 0 && endsAt - startsAt > maxDays * 24 * 60 * 60 * 1000;
+}
+
+function formatScheduleTime(value: string) {
+  const time = new Date(`1970-01-01T${value}`);
+  if (Number.isNaN(time.getTime())) return null;
+  return new Intl.DateTimeFormat("en-GH", {
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(time);
+}
+
+function formatScheduleSummary(
+  startsAt: string,
+  endsAt: string,
+  days: number[],
+  dailyFrom: string,
+  dailyTo: string,
+) {
+  const startDate = new Date(startsAt);
+  const endDate = new Date(endsAt);
+  if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) return null;
+  const includeYear = startDate.getFullYear() !== endDate.getFullYear();
+  const dateOptions: Intl.DateTimeFormatOptions = {
+    day: "numeric",
+    month: "short",
+    ...(includeYear ? { year: "numeric" } : {}),
+  };
+  const dateFormatter = new Intl.DateTimeFormat("en-GB", dateOptions);
+  const start = dateFormatter.format(startDate);
+  const end = dateFormatter.format(endDate);
+
+  const selectedDays = [...new Set(days)].sort((a, b) => a - b);
+  const selectedDayNames = selectedDays
+    .map((day) => WEEKDAY_NAMES[day])
+    .filter((day): day is string => day !== undefined)
+    .map((day) => `${day}s`);
+  const selectedDayPhrase =
+    selectedDayNames.length > 1
+      ? `${selectedDayNames.slice(0, -1).join(", ")}, and ${selectedDayNames.at(-1)}`
+      : selectedDayNames[0];
+  const daySummary =
+    selectedDayNames.length === 0 || selectedDayNames.length === WEEKDAYS.length
+      ? "Every day"
+      : `On ${selectedDayPhrase}`;
+
+  const from = dailyFrom ? formatScheduleTime(dailyFrom) : null;
+  const to = dailyTo ? formatScheduleTime(dailyTo) : null;
+  const hours =
+    from && to
+      ? `, ${from} to ${to} Ghana time`
+      : dailyFrom || dailyTo
+        ? ", choose both daily hours to complete the schedule"
+        : "";
+  return `${daySummary}, from ${start} to ${end}${hours}.`;
 }
 
 function DealForm({
@@ -727,7 +791,10 @@ function DealForm({
           disabled={disabled || mutation.isPending}
           className="grid min-w-0 grid-cols-1 gap-4 rounded-xl border border-line bg-white/80 p-3 sm:grid-cols-2 sm:p-4"
         >
-          <legend className="mb-1 text-[15px] font-bold text-navy sm:col-span-2">When</legend>
+          <legend className="mb-1 text-[15px] font-bold text-navy sm:col-span-2">Dates</legend>
+          <p className="text-[13px] leading-[18px] text-ink-muted sm:col-span-2">
+            These dates set how long the deal lasts.
+          </p>
           <FormField label="Starts" hint="Leave blank to start now" error={fieldErrors.startsAt}>
             {(control) => (
               <DealPickerInput
@@ -758,8 +825,22 @@ function DealForm({
               />
             )}
           </FormField>
-          <div className="rounded-lg bg-navy-50/70 p-3 sm:col-span-2" data-deal-field="days">
-            <p className="mb-2 text-[14px] font-semibold text-ink">Optional weekdays</p>
+        </fieldset>
+
+        <fieldset
+          disabled={disabled || mutation.isPending}
+          className="grid min-w-0 grid-cols-1 gap-4 rounded-xl border border-line bg-white/80 p-3 sm:grid-cols-2 sm:p-4"
+          data-deal-field="days"
+        >
+          <legend className="mb-1 text-[15px] font-bold text-navy sm:col-span-2">
+            Repeat only on certain days <span className="font-medium text-ink-muted">Optional</span>
+          </legend>
+          <p className="text-[13px] leading-[18px] text-ink-muted sm:col-span-2">
+            For a deal that repeats every week. If you only want one day, just pick that day in the
+            dates above.
+          </p>
+          <div className="rounded-lg bg-navy-50/70 p-3 sm:col-span-2">
+            <p className="mb-2 text-[14px] font-semibold text-ink">Weekdays</p>
             <div className="flex flex-wrap gap-x-4 gap-y-1">
               {WEEKDAYS.map(({ day, label }) => (
                 <Checkbox
@@ -772,9 +853,6 @@ function DealForm({
                 </Checkbox>
               ))}
             </div>
-            <p className="mt-1 text-[12px] leading-4 text-ink-muted">
-              Leave all days unchecked to run every day.
-            </p>
           </div>
           <div className="min-w-0 rounded-lg bg-navy-50/70 p-3 sm:col-span-2">
             <div className="mb-3">
@@ -854,6 +932,10 @@ function DealForm({
               </div>
             </div>
           </div>
+          <p className="rounded-lg border border-line bg-white px-3 py-2 text-[13px] leading-5 text-ink sm:col-span-2">
+            {formatScheduleSummary(startsAt, endsAt, days, dailyFrom, dailyTo) ??
+              "Choose start and end dates to preview the schedule."}
+          </p>
         </fieldset>
 
         <fieldset
@@ -1273,7 +1355,10 @@ function DealEditForm({
         ) : null}
       </fieldset>
       <fieldset className="grid min-w-0 grid-cols-1 gap-4 rounded-xl border border-line p-3 sm:grid-cols-2 sm:p-4">
-        <legend className="text-[15px] font-bold text-navy">When</legend>
+        <legend className="text-[15px] font-bold text-navy">Dates</legend>
+        <p className="text-[13px] leading-[18px] text-ink-muted sm:col-span-2">
+          These dates set how long the deal lasts.
+        </p>
         <FormField label="Starts" hint={startLocked ? "Locked after it starts" : undefined}>
           {(control) => (
             <DealPickerInput
@@ -1299,8 +1384,20 @@ function DealEditForm({
             />
           )}
         </FormField>
+      </fieldset>
+      <fieldset
+        data-deal-field="days"
+        className="grid min-w-0 grid-cols-1 gap-4 rounded-xl border border-line p-3 sm:grid-cols-2 sm:p-4"
+      >
+        <legend className="text-[15px] font-bold text-navy sm:col-span-2">
+          Repeat only on certain days <span className="font-medium text-ink-muted">Optional</span>
+        </legend>
+        <p className="text-[13px] leading-[18px] text-ink-muted sm:col-span-2">
+          For a deal that repeats every week. If you only want one day, just pick that day in the
+          dates above.
+        </p>
         <div className="rounded-lg bg-navy-50/70 p-3 sm:col-span-2">
-          <p className="mb-2 text-[14px] font-semibold text-ink">Optional weekdays</p>
+          <p className="mb-2 text-[14px] font-semibold text-ink">Weekdays</p>
           <div className="flex flex-wrap gap-x-4 gap-y-1">
             {WEEKDAYS.map(({ day, label }) => (
               <Checkbox
@@ -1313,9 +1410,6 @@ function DealEditForm({
               </Checkbox>
             ))}
           </div>
-          <p className="mt-1 text-[12px] leading-4 text-ink-muted">
-            Leave all days unchecked to run every day.
-          </p>
         </div>
         <div className="rounded-lg bg-navy-50/70 p-3 sm:col-span-2">
           <p className="mb-3 text-[14px] font-semibold text-ink">Daily time window</p>
@@ -1344,6 +1438,10 @@ function DealEditForm({
             </FormField>
           </div>
         </div>
+        <p className="rounded-lg border border-line bg-white px-3 py-2 text-[13px] leading-5 text-ink sm:col-span-2">
+          {formatScheduleSummary(startsAt, endsAt, days, dailyFrom, dailyTo) ??
+            "Choose start and end dates to preview the schedule."}
+        </p>
       </fieldset>
       <FormField
         label="Limit per meal"
@@ -1441,7 +1539,7 @@ function DealRerunForm({
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
-    if (name.trim().length < 2 || name.trim().length > 60) {
+    if (name.trim() && (name.trim().length < 2 || name.trim().length > 60)) {
       setError("A deal name must be between 2 and 60 characters.");
       return;
     }
@@ -1463,7 +1561,7 @@ function DealRerunForm({
     }
     await mutation
       .mutateAsync({
-        name: name.trim() === deal.name ? undefined : name.trim(),
+        ...(name.trim() && name.trim() !== deal.name ? { name: name.trim() } : {}),
         ...(startIso ? { startsAt: startIso } : {}),
         endsAt: endIso,
       })
@@ -1490,20 +1588,18 @@ function DealRerunForm({
             : `Deal price ${formatGhs(deal.discount.dealPriceGhs ?? "0")}`}
         </p>
         <p>
-          <strong>Schedule:</strong>{" "}
-          {deal.days
-            .map((day) => WEEKDAYS[day - 1]?.label)
-            .filter(Boolean)
-            .join(", ") || "Every day"}
-          {deal.dailyFrom && deal.dailyTo ? ` · ${deal.dailyFrom}–${deal.dailyTo} Ghana time` : ""}
-        </p>
-        <p>
           <strong>Limit per meal:</strong> {deal.maxPortionsPerMeal ?? "No limit"}
         </p>
       </div>
       <fieldset className="flex min-w-0 flex-col gap-3 rounded-xl border border-line p-3 sm:p-4">
-        <legend className="mb-1 text-[15px] font-bold text-navy">Deal name</legend>
-        <FormField label="Deal name" labelClassName="sr-only" required>
+        <legend className="mb-1 text-[15px] font-bold text-navy">
+          Deal name <span className="font-medium text-ink-muted">Optional</span>
+        </legend>
+        <FormField
+          label="Deal name"
+          labelClassName="sr-only"
+          help="Leave blank to keep the current name."
+        >
           {(control) => (
             <Input
               {...control}
@@ -1515,7 +1611,11 @@ function DealRerunForm({
         </FormField>
       </fieldset>
       {error ? <FormAlert>{error}</FormAlert> : null}
-      <div className="grid gap-4 sm:grid-cols-2">
+      <fieldset className="grid gap-4 rounded-xl border border-line p-3 sm:grid-cols-2 sm:p-4">
+        <legend className="text-[15px] font-bold text-navy">New dates</legend>
+        <p className="text-[13px] leading-[18px] text-ink-muted sm:col-span-2">
+          These dates set how long the new deal lasts.
+        </p>
         <FormField label="Starts" hint="Leave blank to start now">
           {(control) => (
             <DealPickerInput
@@ -1538,7 +1638,22 @@ function DealRerunForm({
             />
           )}
         </FormField>
-      </div>
+      </fieldset>
+      <fieldset className="flex flex-col gap-3 rounded-xl border border-line p-3 sm:p-4">
+        <legend className="text-[15px] font-bold text-navy">Repeat settings (copied)</legend>
+        <p className="text-[13px] leading-[18px] text-ink-muted">
+          The previous deal&apos;s repeating weekdays and hours are carried over unchanged.
+        </p>
+        <p className="rounded-lg border border-line bg-white px-3 py-2 text-[13px] leading-5 text-ink">
+          {formatScheduleSummary(
+            startsAt,
+            endsAt,
+            deal.days,
+            deal.dailyFrom ?? "",
+            deal.dailyTo ?? "",
+          ) ?? "Choose start and end dates to preview the schedule."}
+        </p>
+      </fieldset>
       {maxDays ? (
         <p className="text-[12px] leading-4 text-ink-muted">Maximum duration: {maxDays} days.</p>
       ) : null}

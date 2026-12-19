@@ -41,16 +41,22 @@ describe("formatLongDate", () => {
 });
 
 describe("formatDealExpiry", () => {
-  const now = new Date("2026-03-10T12:00:00Z");
+  const now = new Date(2026, 2, 10, 12, 0);
 
-  it("uses today and tomorrow in Accra time", () => {
-    expect(formatDealExpiry("2026-03-10T13:43:00Z", now)).toBe("today at 1:43 pm");
-    expect(formatDealExpiry("2026-03-11T13:43:00Z", now)).toBe("tomorrow at 1:43 pm");
+  it("uses the user's local date and time for today and tomorrow", () => {
+    expect(formatDealExpiry(new Date(2026, 2, 10, 13, 43), now)).toBe("today at 1:43 pm");
+    expect(formatDealExpiry(new Date(2026, 2, 11, 13, 43), now)).toBe("tomorrow at 1:43 pm");
+  });
+
+  it("uses plain-language wording when the expiry is at midnight", () => {
+    expect(formatDealExpiry(new Date(2026, 2, 10, 0, 0), now)).toBe("tonight");
+    expect(formatDealExpiry(new Date(2026, 2, 11, 0, 0), now)).toBe("tomorrow at 12:00 am");
+    expect(formatDealExpiry(new Date(2026, 2, 12, 0, 0), now)).toBe("12 Mar at midnight");
   });
 
   it("uses an unambiguous date for later expiries", () => {
-    expect(formatDealExpiry("2026-03-12T13:43:00Z", now)).toBe("12 Mar at 1:43 pm");
-    expect(formatDealExpiry("2027-03-12T13:43:00Z", now)).toBe("12 Mar 2027 at 1:43 pm");
+    expect(formatDealExpiry(new Date(2026, 2, 12, 13, 43), now)).toBe("12 Mar at 1:43 pm");
+    expect(formatDealExpiry(new Date(2027, 2, 12, 13, 43), now)).toBe("12 Mar 2027 at 1:43 pm");
   });
 
   it("returns an empty string for invalid dates", () => {
