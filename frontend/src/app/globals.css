@@ -220,7 +220,13 @@
   }
 }
 
-.deal-picker-display[aria-invalid="true"] {
+.deal-picker-input:focus-visible + .deal-picker-display {
+  border-color: var(--color-navy);
+  outline: 2px solid var(--color-gold);
+  outline-offset: 2px;
+}
+
+.deal-picker-input[aria-invalid="true"] + .deal-picker-display {
   border-color: var(--color-danger);
 }
 

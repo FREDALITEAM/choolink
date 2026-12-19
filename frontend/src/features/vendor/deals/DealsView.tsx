@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarDays, Clock3, Plus, RotateCcw, Tag, TriangleAlert } from "lucide-react";
@@ -130,7 +130,6 @@ function DealPickerInput({
   onChange: (value: string) => void;
   disabled?: boolean;
 }) {
-  const inputRef = useRef<HTMLInputElement>(null);
   let displayValue = placeholder;
   if (value) {
     const parsed = type === "time" ? new Date(`1970-01-01T${value}`) : new Date(value);
@@ -150,42 +149,25 @@ function DealPickerInput({
 
   const PickerIcon = type === "time" ? Clock3 : CalendarDays;
 
-  function openPicker() {
-    const input = inputRef.current;
-    if (!input || disabled) return;
-
-    if (typeof input.showPicker === "function") {
-      input.showPicker();
-    } else {
-      input.focus();
-      input.click();
-    }
-  }
-
   return (
     <div className="relative min-w-0" data-deal-field={dataField}>
       <input
-        ref={inputRef}
-        aria-hidden="true"
-        tabIndex={-1}
-        className="pointer-events-none absolute h-px w-px opacity-0"
+        {...control}
+        className="deal-picker-input absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
         type={type}
         value={value}
         disabled={disabled}
         onChange={(event) => onChange(event.target.value)}
       />
-      <button
-        {...control}
-        type="button"
-        disabled={disabled}
-        onClick={openPicker}
-        className="deal-picker-display flex h-11 w-full min-w-0 items-center gap-2 rounded-lg border border-line bg-white px-3 text-left text-base leading-[22px] text-ink hover:border-navy focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+      <div
+        aria-hidden="true"
+        className="deal-picker-display flex h-11 w-full min-w-0 items-center gap-2 rounded-lg border border-line bg-white px-3 text-left text-base leading-[22px] text-ink"
       >
         <PickerIcon size={18} className="shrink-0 text-ink-muted" aria-hidden />
         <span className={value ? "min-w-0 truncate" : "min-w-0 truncate text-ink-muted"}>
           {displayValue}
         </span>
-      </button>
+      </div>
     </div>
   );
 }
