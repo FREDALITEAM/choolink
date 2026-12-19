@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider, focusManager } from "@tanstack/react-
 import { ApiError } from "@/lib/api/errors";
 import { Toaster } from "@/components/ui/Toaster";
 import { SessionRefresh } from "@/components/shared/SessionRefresh";
+import { ThemeRuntime } from "@/lib/theme/theme";
 
 function makeQueryClient() {
   return new QueryClient({
@@ -42,6 +43,7 @@ export function Providers({ children }: { children: ReactNode }) {
     <QueryClientProvider client={queryClient}>
       {children}
       <SessionRefresh />
+      <ThemeRuntime />
       <Toaster />
     </QueryClientProvider>
   );

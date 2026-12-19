@@ -14,9 +14,12 @@ import {
   LogOut,
   MailOpen,
   MapPin,
+  Monitor,
+  Moon,
   Package,
   Phone,
   ShieldCheck,
+  Sun,
   Store,
 } from "lucide-react";
 import { ImageUploader } from "@/components/shared/ImageUploader";
@@ -36,6 +39,7 @@ import type { MeDto } from "@/lib/api/types/auth";
 import { formatPhone } from "@/lib/format/phone";
 import { EmailConfirmBanner } from "./EmailConfirmBanner";
 import { useMyStaffInvites, useRemoveAvatar, useUpdateProfile } from "./hooks";
+import { setThemePreference, useThemePreference, type ThemePreference } from "@/lib/theme/theme";
 
 // mirrors AccountController.updateProfile()
 const profileSchema = z.object({
@@ -154,6 +158,62 @@ function NavRow({
 
 const icon = { size: 20, strokeWidth: 1.75, "aria-hidden": true } as const;
 
+const themeChoices: {
+  value: ThemePreference;
+  label: string;
+  description: string;
+  Icon: typeof Sun;
+}[] = [
+  { value: "system", label: "System", description: "Follow your device setting", Icon: Monitor },
+  { value: "light", label: "Light", description: "Use the light appearance", Icon: Sun },
+  { value: "dark", label: "Dark", description: "Use the dark appearance", Icon: Moon },
+];
+
+function AppearanceSettings() {
+  const preference = useThemePreference();
+  const [storageWarning, setStorageWarning] = useState(false);
+
+  return (
+    <Card className="flex flex-col gap-4 p-4 md:p-5">
+      <div>
+        <h2 className="text-[18px] leading-6 font-bold text-navy">Appearance</h2>
+        <p className="mt-1 text-[14px] leading-5 text-ink-muted">
+          Choose how ChooLink looks on this device.
+        </p>
+      </div>
+      <div role="group" aria-label="Theme preference" className="grid gap-2 sm:grid-cols-3">
+        {themeChoices.map(({ value, label, description, Icon }) => {
+          const selected = preference === value;
+          return (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={selected}
+              onClick={() => setStorageWarning(!setThemePreference(value))}
+              className={`flex min-h-[76px] items-center gap-3 rounded-xl border p-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none ${
+                selected
+                  ? "border-navy bg-navy-50 text-navy"
+                  : "border-line bg-white text-ink hover:bg-navy-50"
+              }`}
+            >
+              <Icon size={20} strokeWidth={1.75} aria-hidden className="shrink-0" />
+              <span className="flex min-w-0 flex-col">
+                <span className="text-[15px] leading-5 font-semibold">{label}</span>
+                <span className="text-[12px] leading-4 text-ink-muted">{description}</span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      {storageWarning ? (
+        <FormAlert tone="info">
+          Your choice is active, but this browser did not allow it to be saved for your next visit.
+        </FormAlert>
+      ) : null}
+    </Card>
+  );
+}
+
 export function AccountView() {
   const queryClient = useQueryClient();
   const me = useMe();
@@ -213,6 +273,8 @@ export function AccountView() {
         <ProfileForm me={user} />
       </Card>
 
+      <AppearanceSettings />
+
       <Card className="p-2">
         <ul className="flex flex-col">
           <NavRow href={"/orders" as Route} icon={<Package {...icon} />} label="Orders" />
@@ -262,11 +324,7 @@ export function AccountView() {
         </ul>
       </Card>
 
-      <Button
-        variant="outline"
-        onClick={() => logout.mutate(undefined)}
-        loading={logout.isPending}
-      >
+      <Button variant="outline" onClick={() => logout.mutate(undefined)} loading={logout.isPending}>
         <LogOut size={18} strokeWidth={1.75} aria-hidden />
         Sign out
       </Button>

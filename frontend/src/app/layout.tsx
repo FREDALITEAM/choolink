@@ -101,7 +101,11 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en-GH" className={`${plusJakartaSans.variable} h-full antialiased`}>
+    <html
+      lang="en-GH"
+      suppressHydrationWarning
+      className={`${plusJakartaSans.variable} h-full antialiased`}
+    >
       <head>
         <Script id="cl-boot-watchdog" strategy="beforeInteractive">
           {`(() => {
@@ -134,8 +138,25 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             });
           })();`}
         </Script>
+        <Script id="cl-theme-init" strategy="beforeInteractive">
+          {`(() => {
+            let preference = "light";
+            try {
+              const stored = localStorage.getItem("choolink.theme");
+              if (stored === "system" || stored === "light" || stored === "dark") preference = stored;
+            } catch {}
+            const dark = preference === "dark" ||
+              (preference === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+            const root = document.documentElement;
+            root.dataset.themePreference = preference;
+            root.dataset.theme = dark ? "dark" : "light";
+            root.style.colorScheme = dark ? "dark" : "light";
+            const themeColor = document.querySelector('meta[name="theme-color"]');
+            if (themeColor) themeColor.content = dark ? "#101722" : "#F5F7FA";
+          })();`}
+        </Script>
         <style>{`
-          html,body{min-height:100%;margin:0;background:#F5F7FA}
+          html,body{min-height:100%;margin:0;background:var(--color-canvas,#F5F7FA)}
           #cl-boot{position:fixed;inset:0;z-index:9999;box-sizing:border-box;display:grid;place-items:center;overflow:hidden;padding:max(24px,env(safe-area-inset-top)) 24px max(24px,env(safe-area-inset-bottom));background:radial-gradient(ellipse at 50% 40%,#fff 0%,#f7f9fd 48%,#eaf0f8 100%);transition:opacity .25s ease}
           #cl-boot.cl-boot-ready{opacity:0;pointer-events:none}
           .cl-boot-inner{position:relative;z-index:1;display:grid;justify-items:center;gap:22px;box-sizing:border-box;width:min(100%,360px);padding:36px 28px 30px;border:1px solid rgba(255,255,255,.9);border-radius:32px;background:rgba(255,255,255,.78);box-shadow:0 24px 80px rgba(16,45,89,.1),inset 0 1px 0 #fff;color:#102D59;font:500 15px/1.5 system-ui,sans-serif;text-align:center;backdrop-filter:blur(16px)}

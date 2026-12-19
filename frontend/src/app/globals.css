@@ -7,7 +7,9 @@
   --color-navy-100: #e3e9f3;
   --color-navy-50: #f0f4fa;
   --color-gold: #ddaf36;
+  --color-gold-700: #9a7415;
   --color-gold-600: #c79a24;
+  --color-gold-50: #fffaf0;
   --color-gold-100: #fbf1d6;
   --color-canvas: #f5f7fa;
   --color-ink: #333333;
@@ -183,6 +185,28 @@
   }
 }
 
+html[data-theme="dark"] {
+  --color-canvas: #101722;
+  --color-ink: #edf2f8;
+  --color-ink-muted: #aab7c8;
+  --color-line: #344153;
+  --color-navy: #e4ecf7;
+  --color-navy-700: #c4d2e5;
+  --color-navy-100: #29374a;
+  --color-navy-50: #1d2938;
+  --color-gold-100: #44391f;
+  --color-gold-50: #302a1d;
+  --color-gold-700: #f0c85e;
+  --color-success: #74d69a;
+  --color-success-50: #1b3929;
+  --color-warning: #ffd36b;
+  --color-warning-50: #3c321b;
+  --color-danger: #ff938b;
+  --color-danger-50: #402522;
+  --color-info: #91bdff;
+  --color-info-50: #1e324c;
+}
+
 @layer base {
   html {
     color-scheme: light;
@@ -204,6 +228,10 @@
     font-weight: 400;
   }
 
+  html[data-theme="dark"] {
+    color-scheme: dark;
+  }
+
   h1,
   h2,
   h3 {
@@ -218,6 +246,25 @@
     outline: 2px solid var(--color-gold);
     outline-offset: 2px;
   }
+}
+
+html[data-theme="dark"] [class~="bg-white"],
+html[data-theme="dark"] [class~="bg-white/80"],
+html[data-theme="dark"] [class~="bg-white/90"],
+html[data-theme="dark"] [class~="bg-white/95"] {
+  background-color: #182332;
+}
+
+html[data-theme="dark"] [class~="bg-navy"] {
+  background-color: #243b5d;
+}
+
+html[data-theme="dark"] [class~="bg-navy-700"] {
+  background-color: #314b70;
+}
+
+html[data-theme="dark"] [class~="bg-gold"].text-navy {
+  color: #102d59;
 }
 
 .deal-picker-input:focus-visible + .deal-picker-display {
