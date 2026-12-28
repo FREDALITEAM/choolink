@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 import { FoodImage } from "./FoodImage";
 import { LinkPendingVeil } from "./LinkPendingVeil";
 import { RatingSummary } from "./ReviewRating";
+import { StockLeft } from "./StockLeft";
 
 type Props = {
   meal: CardDto;
@@ -94,11 +95,7 @@ export function FoodCard({ meal, quickAdd, priority, className }: Props) {
             </span>
           </span>
         ) : null}
-        <FavouriteButton
-          kind="meal"
-          id={meal.id}
-          className="absolute top-2 right-2"
-        />
+        <FavouriteButton kind="meal" id={meal.id} className="absolute top-2 right-2" />
       </div>
 
       <div className="flex flex-1 flex-col gap-2 p-3 sm:p-3.5">
@@ -150,6 +147,7 @@ export function FoodCard({ meal, quickAdd, priority, className }: Props) {
               deal={meal.deal}
               size="feature"
             />
+            <StockLeft value={meal.stockLeft} />
             {ways ? (
               <span
                 className="flex items-center gap-1.5 text-[11px] leading-4 font-semibold text-ink-muted"

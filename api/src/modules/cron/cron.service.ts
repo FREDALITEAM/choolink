@@ -1,4 +1,5 @@
 import { getDataSource } from "@/database/data-source";
+import { rowsOf } from "@/lib/money/money";
 import { flushStorageDeletes } from "@/lib/storage/deleteQueue";
 import { dispatchQueuedSms, smsBacklog } from "@/lib/notifications/smsDispatcher";
 import { dispatchQueuedPush, purgePushData, pushBacklog } from "@/lib/push/pushDispatcher";
@@ -21,8 +22,15 @@ export const JOB_NAMES: readonly JobName[] = ["payments-reconcile", "acceptance-
 
 const count = (r: unknown) => (Array.isArray(r) ? Number(r[1] ?? 0) : 0); // pg driver returns [rows, affected] for DELETE/UPDATE
 
-async function purge() {
+/** Housekeeping does not need to run every tick: once about every day is plenty (and every skipped run is one less thing waking the database). */
+const PURGE_EVERY_HOURS = 23;
+
+async function purge(force: boolean) {
   const db = await getDataSource();
+  if (!force) {
+    const last = rowsOf<{ due: boolean }>(await db.query(`SELECT COALESCE(ok_at <= now() - make_interval(hours => $2::int), true) AS due FROM paystack_sync_state WHERE key = $1`, ["purge", PURGE_EVERY_HOURS]))[0];
+    if (last && !last.due) return { skipped: `already ran in the last ${PURGE_EVERY_HOURS} hours` };
+  }
   const tokens = await db.query(`DELETE FROM user_tokens WHERE expires_at < now() - interval '7 days' OR (used_at IS NOT NULL AND used_at < now() - interval '7 days') OR (revoked_at IS NOT NULL AND revoked_at < now() - interval '7 days')`);
   const sessions = await db.query(`DELETE FROM user_sessions WHERE expires_at < now() - interval '30 days' OR (revoked_at IS NOT NULL AND revoked_at < now() - interval '30 days')`);
   const otps = await db.query(`DELETE FROM user_otps WHERE created_at < now() - interval '2 days'`);
@@ -40,7 +48,11 @@ async function purge() {
     tokensDeleted: count(tokens), sessionsDeleted: count(sessions), otpsDeleted: count(otps), notificationsDeleted: count(notes), otpSmsCleared: count(otpSms),
     viewStatsDeleted: count(views), abandonedSignupsClosed: count(abandoned), emailLinksDeleted: count(emailLinks), pushNotificationsDeleted: push.notifications, pushSubscriptionsDeleted: push.subscriptions,
   };
-  await writeAuditLog({ category: AuditCategory.SYSTEM, action: AuditAction.CRON_PURGE, summary: "Purged expired tokens, sessions, codes and old notifications", newValues: result });
+  // Written only when something was removed, so an uneventful day leaves no audit row. The time is recorded after the work, so a failed run is tried again on the next tick.
+  if (Object.values(result).some((n) => n > 0)) {
+    await writeAuditLog({ category: AuditCategory.SYSTEM, action: AuditAction.CRON_PURGE, summary: "Purged expired tokens, sessions, codes and old notifications", newValues: result });
+  }
+  await db.query(`INSERT INTO paystack_sync_state (key, ok_at) VALUES ('purge', now()) ON CONFLICT (key) DO UPDATE SET ok_at = now()`);
   return result;
 }
 
@@ -59,9 +71,10 @@ async function exclusively(job: JobName, fn: () => Promise<Record<string, unknow
 }
 
 export const CronService = {
-  run(job: JobName): Promise<Record<string, unknown>> { return exclusively(job, () => this.runJob(job)); },
+  /** `force` is for one job called on purpose (POST /cron/{job}): it skips a job's own "ran recently" throttle. The tick never forces. */
+  run(job: JobName, opts: { force?: boolean } = {}): Promise<Record<string, unknown>> { return exclusively(job, () => this.runJob(job, opts)); },
 
-  async runJob(job: JobName): Promise<Record<string, unknown>> {
+  async runJob(job: JobName, opts: { force?: boolean } = {}): Promise<Record<string, unknown>> {
     switch (job) {
       case "payments-reconcile": return { ...(await PaymentService.reconcilePending()) };
       case "acceptance-timeout": return { ...(await OrderService.rejectTimedOut()) };
@@ -74,7 +87,7 @@ export const CronService = {
       case "sms-dispatch": return { ...(await dispatchQueuedSms({ limit: 200 })), backlog: await smsBacklog() };
       case "push-dispatch": return { ...(await dispatchQueuedPush({ limit: 500 })), backlog: await pushBacklog() };
       case "storage-cleanup": return { ...(await flushStorageDeletes(150)) };
-      case "purge": return purge();
+      case "purge": return purge(!!opts.force);
     }
   },
 

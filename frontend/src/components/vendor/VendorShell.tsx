@@ -7,6 +7,7 @@ import { useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   BarChart3,
+  CalendarDays,
   ChefHat,
   ClipboardList,
   Ellipsis,
@@ -18,6 +19,7 @@ import {
   Star,
   ShieldCheck,
   Tag,
+  TrendingUp,
   Users,
 } from "lucide-react";
 import { NewOrderAlerts } from "@/features/vendor/orders/NewOrderAlerts";
@@ -55,9 +57,21 @@ const MAIN: Item[] = [
 ];
 const MORE: Item[] = [
   { href: "/vendor/analytics" as Route, label: "Analytics", icon: BarChart3 },
+  { href: "/vendor/insights" as Route, label: "Insights", icon: TrendingUp },
   { href: "/vendor/reviews" as Route, label: "Reviews", icon: Star },
   { href: "/vendor/payouts" as Route, label: "Payouts", icon: Landmark, ownerOnly: true },
-  { href: "/vendor/settings/payout" as Route, label: "Payout account", icon: Landmark, ownerOnly: true },
+  {
+    href: "/vendor/settings/payout" as Route,
+    label: "Payout account",
+    icon: Landmark,
+    ownerOnly: true,
+  },
+  {
+    href: "/vendor/settings/closures" as Route,
+    label: "Holiday closures",
+    icon: CalendarDays,
+    ownerOnly: true,
+  },
   { href: "/vendor/balance" as Route, label: "What you owe", icon: HandCoins, ownerOnly: true },
   { href: "/vendor/settings/staff" as Route, label: "Staff", icon: Users, ownerOnly: true },
   {

@@ -165,6 +165,7 @@ export const VendorDebtService = {
   async runDue(): Promise<{ evaluated: number; reminded: number }> {
     const db = await getDataSource();
     const vendors = (await db.query(`SELECT id FROM vendors WHERE debt_since IS NOT NULL OR debt_hold_at IS NOT NULL ORDER BY debt_since NULLS LAST LIMIT 500`)) as { id: string }[];
+    if (!vendors.length) return { evaluated: 0, reminded: 0 }; // nobody owes anything: no reminder can be due either (it needs debt_since), so nothing else to read or write
     const newlyHeld: string[] = [];
     for (const v of vendors) {
       try {
@@ -204,7 +205,7 @@ export const VendorDebtService = {
         for (const o of ownerRows) if (o.email) emails.push({ to: o.email, name: v.name, amount, by, held: !!v.debt_hold_at });
       }
     });
-    dispatchAfterCommit();
+    if (reminded) dispatchAfterCommit();
     for (const e of emails) {
       await EmailService.sendNotice(e.to, {
         subject: `${env.appName}: ${e.name} owes ${formatGhs(e.amount)} after refunds`, title: e.held ? "Your store is paused until you repay" : "Money owed to ChooLink",

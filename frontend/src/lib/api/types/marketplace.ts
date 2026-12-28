@@ -14,6 +14,8 @@ export type CardDto = {
   hasExtras: boolean;
   available: boolean;
   soldOut: boolean;
+  /** Present when stock tracking is enabled; only exposed at ten portions or fewer. */
+  stockLeft?: number | null;
   storeOpen: boolean;
   pickupEnabled: boolean;
   deliveryEnabled: boolean;
@@ -119,6 +121,11 @@ export type MealDto = {
   deal?: MealDealDto | null;
   isAvailable: boolean;
   isArchived: boolean;
+  /** null means the vendor is not counting portions. */
+  stockQuantity?: number | null;
+  soldOutBySystem?: boolean;
+  /** Customer-facing count, present only when ten or fewer portions remain. */
+  stockLeft?: number | null;
   prepMinutes: number | null;
   sortOrder: number;
   images: ImageDto[];
@@ -178,6 +185,7 @@ export type PublicVendorDto = {
   isOpen: boolean;
   canOrder: boolean;
   availability: AvailabilityReason;
+  closure?: { until: string; reason: string | null } | null;
   rating: RatingSummaryDto | null;
   hours: HourRangeDto[];
 };

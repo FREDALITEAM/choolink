@@ -690,13 +690,16 @@ export const OrderService = {
   /** Paid orders the vendor did not accept in time are rejected and refunded automatically. */
   async rejectTimedOut(): Promise<{ rejected: number; reminded: number }> {
     const db = await getDataSource();
-    // Last call: one high-priority push + in-app alert about 2 minutes before an order would time out (claimed once per order).
+    // Last call: one high-priority push + in-app alert shortly before an order would time out (claimed once per order). The reminder must fall
+    // on a tick that still comes before the deadline, so the window is as long as the interval between ticks (at least 2 minutes), and an order
+    // with under 30 seconds left is not worth a push.
+    const leadMinutes = Math.max(2, env.cronIntervalMinutes);
     const reminded = await db.transaction(async (m) => {
       const rows = rowsOf<{ id: string; code: string; vendor_id: string; total_pesewas: number; accept_by: Date }>(await m.query(
         `UPDATE orders SET accept_reminded_at = now()
-          WHERE id IN (SELECT id FROM orders WHERE status = 'AWAITING_ACCEPTANCE' AND accept_reminded_at IS NULL AND accept_by > now()
-                         AND accept_by <= now() + interval '2 minutes' AND paid_at <= now() - interval '1 minute' ORDER BY accept_by LIMIT 100 FOR UPDATE SKIP LOCKED)
-         RETURNING id, code, vendor_id, total_pesewas, accept_by`));
+          WHERE id IN (SELECT id FROM orders WHERE status = 'AWAITING_ACCEPTANCE' AND accept_reminded_at IS NULL AND accept_by > now() + interval '30 seconds'
+                         AND accept_by <= now() + make_interval(mins => $1::int) AND paid_at <= now() - interval '1 minute' ORDER BY accept_by LIMIT 100 FOR UPDATE SKIP LOCKED)
+         RETURNING id, code, vendor_id, total_pesewas, accept_by`, [leadMinutes]));
       for (const o of rows) {
         const secs = Math.max(0, Math.round((new Date(o.accept_by).getTime() - Date.now()) / 1000));
         await notify(m, { type: NotificationType.VENDOR_ORDER_REMINDER, userIds: await vendorMemberIds(m, o.vendor_id), vendorId: o.vendor_id,

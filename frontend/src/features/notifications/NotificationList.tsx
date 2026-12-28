@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   Ban,
   Bell,
+  Boxes,
   Bike,
   CheckCircle2,
   ChefHat,
@@ -57,6 +58,7 @@ const ICONS: Record<string, LucideIcon> = {
   VENDOR_PAYOUT_UPDATE: Landmark,
   VENDOR_NEW_REVIEW: MessageSquareWarning,
   VENDOR_RELIABILITY: CheckCircle2,
+  VENDOR_LOW_STOCK: Boxes,
 };
 
 const dayKey = (iso: string | number) => new Date(iso).toISOString().slice(0, 10); // UTC = Ghana time
@@ -90,14 +92,16 @@ export function NotificationItems({
       case "REVIEW_REPLY":
       case "REVIEW_HIDDEN":
         target =
-          n.url ??
-          (typeof n.data?.orderId === "string" ? `/orders/${n.data.orderId}` : undefined);
+          n.url ?? (typeof n.data?.orderId === "string" ? `/orders/${n.data.orderId}` : undefined);
         break;
       case "VENDOR_NEW_REVIEW":
         target = "/vendor/reviews";
         break;
       case "VENDOR_RELIABILITY":
         target = "/vendor";
+        break;
+      case "VENDOR_LOW_STOCK":
+        target = "/vendor/menu";
         break;
       case "VENDOR_POLICY_UPDATE":
         target = "/vendor/refund-policy";
@@ -111,9 +115,7 @@ export function NotificationItems({
             ? n.url
             : undefined) ??
           n.url ??
-          (typeof n.data?.refundId === "string"
-            ? `/admin/refunds/${n.data.refundId}`
-            : undefined);
+          (typeof n.data?.refundId === "string" ? `/admin/refunds/${n.data.refundId}` : undefined);
         break;
       default:
         target = n.url;

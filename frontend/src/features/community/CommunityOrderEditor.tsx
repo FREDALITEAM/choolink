@@ -157,7 +157,10 @@ export function CommunityOrderEditor({ order, open, onOpenChange, onRemovePost }
       );
       onOpenChange(false);
     } catch (failure) {
-      if (failure instanceof ApiError && failure.status >= 500) {
+      if (failure instanceof ApiError && failure.key === "stock_changed") {
+        await quote.refetch();
+        setSaveError(failure.message);
+      } else if (failure instanceof ApiError && failure.status >= 500) {
         setSaveError("We couldn't save your changes right now. Please try again.");
       } else {
         setSaveError(errorMessage(failure));
@@ -232,6 +235,11 @@ export function CommunityOrderEditor({ order, open, onOpenChange, onRemovePost }
               meal?.name ??
               order.items.find((item) => item.mealId === line.mealId)?.mealName ??
               "Meal";
+            const stockProblems =
+              quote.data?.problems.filter(
+                (problem) =>
+                  problem.code === "INSUFFICIENT_STOCK" && problem.mealId === line.mealId,
+              ) ?? [];
             return (
               <section
                 key={line.key}
@@ -247,6 +255,15 @@ export function CommunityOrderEditor({ order, open, onOpenChange, onRemovePost }
                       <h3 className="mt-0.5 text-[16px] leading-5 font-bold text-navy">
                         {mealName}
                       </h3>
+                      {stockProblems.map((problem, problemIndex) => (
+                        <p
+                          key={`${problem.code}-${problemIndex}`}
+                          role="alert"
+                          className="mt-1 text-[13px] leading-[18px] font-semibold text-danger"
+                        >
+                          {problem.message}
+                        </p>
+                      ))}
                       {meal ? (
                         <div className="mt-1">
                           <DealPrice
@@ -354,11 +371,13 @@ export function CommunityOrderEditor({ order, open, onOpenChange, onRemovePost }
                                 return (
                                   <li
                                     key={option.id}
-                                    className="flex items-center justify-between gap-2 py-2 pl-5 pr-3"
+                                    className="flex items-center justify-between gap-2 py-2 pr-3 pl-5"
                                   >
                                     <span className="min-w-0 text-[13px] leading-5 text-ink">
                                       {option.label || extra.name} · {formatGhs(option.priceGhs)}
-                                      {!extra.isAvailable || !option.isAvailable ? " · Sold out" : ""}
+                                      {!extra.isAvailable || !option.isAvailable
+                                        ? " · Sold out"
+                                        : ""}
                                     </span>
                                     <div
                                       className="flex h-10 shrink-0 items-center rounded-xl border border-line bg-white p-0.5"
@@ -478,9 +497,11 @@ export function CommunityOrderEditor({ order, open, onOpenChange, onRemovePost }
         {quote.isError ? <FormAlert>{errorMessage(quote.error)}</FormAlert> : null}
         {quote.data ? (
           <>
-            {quote.data.problems.map((problem, index) => (
-              <FormAlert key={`${problem.code}-${index}`}>{problem.message}</FormAlert>
-            ))}
+            {quote.data.problems
+              .filter((problem) => problem.code !== "INSUFFICIENT_STOCK" || !problem.mealId)
+              .map((problem, index) => (
+                <FormAlert key={`${problem.code}-${index}`}>{problem.message}</FormAlert>
+              ))}
             <div className="flex items-center justify-between rounded-xl bg-navy-50 px-4 py-3">
               <span className="font-semibold text-navy">New total</span>
               <Price value={quote.data.totalGhs} size="detail" />

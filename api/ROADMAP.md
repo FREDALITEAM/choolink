@@ -13,6 +13,7 @@ Mark an item **Done** here when it ships. Money-touching items always get a test
 - Group / office orders (settings: `group_orders.enabled`, `.max_people`, `.max_hours`, `.max_qty_per_person`; cron job `group-orders`)
 - Vendor tools: stock counts with sold-out and low-stock alerts (`menu.stock_tracking`, `menu.low_stock_threshold`), holiday closures, bulk menu edit, insights (best sellers, busiest hours, repeat customers)
 - Support: "report a problem" cases with vendor reply and admin decision (refund full/partial/none through the normal refund flow), WhatsApp support link (settings: `support.enabled`, `support.report_window_hours`, `support.whatsapp_number`)
+- Cron tidy-up after the Neon compute investigation (2026-12-27): vendor "still waiting" reminder now follows the tick interval (`CRON_INTERVAL_MINUTES`), `purge` runs about daily and audits only when it removed something, no needless SMS/push passes in `group-orders`, `vendor-debt` and `paystack-sync`
 - Vendor reliability score + admin alerts (settings: `vendors.reliability_alerts`, `_window_days`, `_min_orders`, `_min_percent`, `_notify_vendor`)
 
 ## Later (not now)

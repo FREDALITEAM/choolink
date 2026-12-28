@@ -320,12 +320,7 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
       (chosenAddress === NEW && !newAddress.area.trim()) ||
       Boolean(phoneFieldError(phoneValue, true)));
   const pending = createOrder.isPending || saveAddress.isPending;
-  const blocked =
-    !quote ||
-    !quote.canOrder ||
-    isChecking ||
-    selfBlocked ||
-    pending;
+  const blocked = !quote || !quote.canOrder || isChecking || selfBlocked || pending;
 
   function updateExistingError(field: keyof Errors, message?: string) {
     setErrors((previous) => {
@@ -447,7 +442,10 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
       router.replace(`/orders/${result.order.id}?share=1` as Route);
     } catch (error) {
       submitting.current = false;
-      if (error instanceof ApiError && error.key === "deal_changed") {
+      if (
+        error instanceof ApiError &&
+        (error.key === "deal_changed" || error.key === "stock_changed")
+      ) {
         await refetchQuote();
         setFormError(error.message);
         return;
@@ -474,7 +472,8 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
           setValidationAttempt((attempt) => attempt + 1);
         }
         const optionDetail = error.details.find(
-          (detail) => detail.field === "optionId" || /(?:extras\[\d+\]\.)?optionId$/.test(detail.field ?? ""),
+          (detail) =>
+            detail.field === "optionId" || /(?:extras\[\d+\]\.)?optionId$/.test(detail.field ?? ""),
         );
         if (optionDetail) {
           const indexes = optionDetail.field?.match(/items\[(\d+)\]\.extras\[(\d+)\]/);
@@ -553,44 +552,59 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
         </span>
       </div>
       <ul className="flex flex-col gap-2">
-        {cart.lines.map((line, index) => (
-          <li key={line.lineId} className="flex justify-between gap-3 text-[15px]">
-            <span className="min-w-0">
-              <span className="font-semibold text-ink">
-                {line.quantity} × {line.name}
+        {cart.lines.map((line, index) => {
+          const stockProblems =
+            quote?.problems.filter(
+              (problem) => problem.code === "INSUFFICIENT_STOCK" && problem.mealId === line.mealId,
+            ) ?? [];
+          return (
+            <li key={line.lineId} className="flex justify-between gap-3 text-[15px]">
+              <span className="min-w-0">
+                <span className="font-semibold text-ink">
+                  {line.quantity} × {line.name}
+                </span>
+                {line.extras.length > 0 ? (
+                  <span className="block text-[13px] leading-[18px] text-ink-muted">
+                    {line.extras
+                      .map((e) =>
+                        e.quantity > 1
+                          ? `${e.quantity} × ${e.displayName ?? e.name}`
+                          : (e.displayName ?? e.name),
+                      )
+                      .join(", ")}
+                  </span>
+                ) : null}
+                {stockProblems.map((problem, problemIndex) => (
+                  <span
+                    key={`${problem.code}-${problemIndex}`}
+                    role="alert"
+                    className="mt-1 block text-[13px] leading-[18px] font-semibold text-danger"
+                  >
+                    {problem.message}
+                  </span>
+                ))}
+                {dealsEnabled && quote?.lines[index]?.deal ? (
+                  <DealPrice
+                    priceGhs={quote.lines[index].unitPriceGhs}
+                    deal={quote.lines[index].deal}
+                    size="inline"
+                    className="mt-1"
+                  />
+                ) : null}
+                {dealsEnabled && quote?.lines[index]?.dealNote ? (
+                  <span className="mt-1 block rounded-md bg-warning-50 px-2 py-1 text-[12px] leading-4 font-medium text-warning">
+                    {quote.lines[index].dealNote}
+                  </span>
+                ) : null}
               </span>
-              {line.extras.length > 0 ? (
-                <span className="block text-[13px] leading-[18px] text-ink-muted">
-                  {line.extras
-                    .map((e) =>
-                      e.quantity > 1
-                        ? `${e.quantity} × ${e.displayName ?? e.name}`
-                        : (e.displayName ?? e.name),
-                    )
-                    .join(", ")}
+              {quote?.lines[index] ? (
+                <span className="shrink-0 tabular-nums">
+                  {formatGhs(quote.lines[index].lineTotalGhs)}
                 </span>
               ) : null}
-              {dealsEnabled && quote?.lines[index]?.deal ? (
-                <DealPrice
-                  priceGhs={quote.lines[index].unitPriceGhs}
-                  deal={quote.lines[index].deal}
-                  size="inline"
-                  className="mt-1"
-                />
-              ) : null}
-              {dealsEnabled && quote?.lines[index]?.dealNote ? (
-                <span className="mt-1 block rounded-md bg-warning-50 px-2 py-1 text-[12px] leading-4 font-medium text-warning">
-                  {quote.lines[index].dealNote}
-                </span>
-              ) : null}
-            </span>
-            {quote?.lines[index] ? (
-              <span className="shrink-0 tabular-nums">
-                {formatGhs(quote.lines[index].lineTotalGhs)}
-              </span>
-            ) : null}
-          </li>
-        ))}
+            </li>
+          );
+        })}
       </ul>
       {quote ? (
         <dl className="flex flex-col gap-1 border-t border-line pt-3 text-[15px]">
@@ -623,9 +637,11 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
         </p>
       )}
       {/* two problems can share a message, so the key is the position */}
-      {quote?.problems.map((p, i) => (
-        <FormAlert key={`${p.code}-${i}`}>{p.message}</FormAlert>
-      ))}
+      {quote?.problems
+        .filter((problem) => problem.code !== "INSUFFICIENT_STOCK" || !problem.mealId)
+        .map((p, i) => (
+          <FormAlert key={`${p.code}-${i}`}>{p.message}</FormAlert>
+        ))}
       {quoteError ? <FormAlert>{errorMessage(quoteError)}</FormAlert> : null}
     </div>
   );
@@ -973,7 +989,9 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
                 {optionSelectionError ? (
                   <p className="mt-2">
                     <Link
-                      href={`${mealHref(optionSelectionError.mealId)}?chooseExtra=${encodeURIComponent(optionSelectionError.extraId)}` as Route}
+                      href={
+                        `${mealHref(optionSelectionError.mealId)}?chooseExtra=${encodeURIComponent(optionSelectionError.extraId)}` as Route
+                      }
                       className="font-semibold underline underline-offset-4"
                     >
                       {optionSelectionError.message} Choose an available price

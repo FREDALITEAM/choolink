@@ -153,11 +153,56 @@ export type DispatchResultDto = {
 
 export type AnalyticsPeriod = "today" | "week" | "month" | "last30" | "custom";
 
-export type VendorPayoutStatus =
-  | "PENDING_PAYOUT"
-  | "PAID_OUT"
-  | "PAYOUT_BLOCKED"
-  | "PAYOUT_FAILED";
+export type VendorClosureDto = {
+  id: string;
+  startsOn: string;
+  endsOn: string;
+  reason: string | null;
+  days?: number;
+  isActiveNow?: boolean;
+  createdAt?: string;
+};
+
+export type VendorInsightsDto = {
+  summary: {
+    orders: number;
+    salesGhs: string;
+    averageOrderGhs: string;
+    enoughOrdersForPatterns: boolean;
+    minOrdersForPatterns: number;
+  };
+  byHour: { hour: number | string; orders: number }[];
+  byWeekday: { day: number | string; orders: number; salesGhs?: string }[];
+  busiestHours?: { hour: number | string; orders: number }[];
+  busiestDays?: { day: number | string; orders: number }[];
+  slowestDays?: { day: number | string; orders: number }[];
+  customers: {
+    ordered: number;
+    repeat: number;
+    returning: number;
+    new: number;
+    repeatRatePercent: number;
+    topRepeat: {
+      name?: string;
+      firstName?: string;
+      initial?: string;
+      lastInitial?: string;
+      orders: number;
+    }[];
+  };
+  neverSold: { id?: string; mealId?: string; name?: string; mealName?: string }[];
+  lowStock: {
+    id?: string;
+    mealId?: string;
+    name?: string;
+    mealName?: string;
+    stockQuantity: number;
+  }[];
+  period?: { from: string; to: string; label: string };
+  notes: string | null;
+};
+
+export type VendorPayoutStatus = "PENDING_PAYOUT" | "PAID_OUT" | "PAYOUT_BLOCKED" | "PAYOUT_FAILED";
 
 export type VendorPayoutRefundDeductionDto = {
   orderCode: string;
@@ -289,6 +334,7 @@ export type MealInput = {
   categoryId: string | null;
   priceGhs: string;
   prepMinutes: number | null;
+  stockQuantity?: number | null;
   isAvailable?: boolean;
   extras: {
     id?: string;

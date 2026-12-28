@@ -8,7 +8,8 @@ export type QuoteProblemCode =
   | "FULFILMENT_UNAVAILABLE"
   | "MIN_ORDER"
   | "NOT_SELLING"
-  | "OWN_STORE";
+  | "OWN_STORE"
+  | "INSUFFICIENT_STOCK";
 
 export type QuoteProblem = {
   code: QuoteProblemCode;

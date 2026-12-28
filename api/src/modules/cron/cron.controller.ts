@@ -13,6 +13,6 @@ export const CronController = {
     assertCronAuthorized(ctx.req);
     const name = ctx.params.job as JobName;
     if (!JOB_NAMES.includes(name)) throw Errors.notFound("Job");
-    return respond.ok(await CronService.run(name), `Job ${name} executed`);
+    return respond.ok(await CronService.run(name, { force: true }), `Job ${name} executed`);
   },
 };

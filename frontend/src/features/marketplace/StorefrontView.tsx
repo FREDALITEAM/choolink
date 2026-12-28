@@ -12,6 +12,7 @@ import { Card } from "@/components/ui/Card";
 import type { StorefrontDto } from "@/lib/api/types/marketplace";
 import { dayName, shortTime } from "@/lib/format/hours";
 import { formatGhs } from "@/lib/format/money";
+import { formatDate } from "@/lib/format/dates";
 import { useNowMinute } from "@/lib/hooks/useNowMinute";
 import { cn } from "@/lib/utils";
 import { useSetting } from "@/lib/config/ConfigProvider";
@@ -159,11 +160,7 @@ export function StorefrontView({ data }: { data: StorefrontDto }) {
                 {vendor.name}
               </h1>
               <div className="flex shrink-0 items-start gap-2">
-                <ShareButton
-                  kind="vendor"
-                  slug={vendor.slug}
-                  onExpandedChange={setShareOpen}
-                />
+                <ShareButton kind="vendor" slug={vendor.slug} onExpandedChange={setShareOpen} />
                 {!shareOpen ? <FavouriteButton kind="vendor" id={vendor.id} /> : null}
               </div>
             </div>
@@ -216,6 +213,28 @@ export function StorefrontView({ data }: { data: StorefrontDto }) {
           </Button>
         </div>
       </header>
+
+      {vendor.closure ? (
+        <aside
+          role="status"
+          className="flex items-start gap-3 rounded-xl border border-warning/30 bg-warning-50 px-4 py-3.5 text-warning"
+        >
+          <Store size={20} strokeWidth={1.75} aria-hidden className="mt-0.5 shrink-0" />
+          <div className="flex flex-col gap-0.5">
+            <p className="font-bold">This store is temporarily closed</p>
+            <p className="text-[14px] leading-5 text-ink">
+              {vendor.closure.reason ? `${vendor.closure.reason}. ` : ""}
+              Back on{" "}
+              {formatDate(
+                vendor.closure.until.length === 10
+                  ? `${vendor.closure.until}T12:00:00Z`
+                  : vendor.closure.until,
+              )}
+              .
+            </p>
+          </div>
+        </aside>
+      ) : null}
 
       {reviewsEnabled ? <ReviewsSection slug={vendor.slug} /> : null}
 

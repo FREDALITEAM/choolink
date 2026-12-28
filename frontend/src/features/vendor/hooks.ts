@@ -18,6 +18,7 @@ import type {
   VendorProfileInput,
   VendorPayoutsDto,
   VendorReliabilityDto,
+  VendorInsightsDto,
   ZoneInput,
 } from "@/lib/api/types/vendor";
 import type { HourRangeDto } from "@/lib/format/hours";
@@ -44,6 +45,8 @@ export const vendorKeys = {
   staff: (vendorId: string) => [...vendorKeys.all, vendorId, "staff"] as const,
   analytics: (vendorId: string, range: AnalyticsRange) =>
     [...vendorKeys.all, vendorId, "analytics", range] as const,
+  insights: (vendorId: string, range: string) =>
+    [...vendorKeys.all, vendorId, "insights", range] as const,
   reliability: (vendorId: string) => [...vendorKeys.all, vendorId, "reliability"] as const,
   banks: ["payout", "banks"] as const,
   categories: ["marketplace", "categories"] as const,
@@ -51,6 +54,7 @@ export const vendorKeys = {
 
 export type OrderBucket = "new" | "active" | "history";
 export type AnalyticsRange = { period: AnalyticsPeriod; from?: string; to?: string };
+export type InsightsRange = "today" | "week" | "month" | "last30";
 export type VendorNotificationSettingsDto = {
   enabled: boolean;
   blockedByChooLink: boolean;
@@ -66,6 +70,19 @@ export function useVendorNotificationSettings(vendorId: string) {
     queryFn: async ({ signal }) =>
       (await api.get<VendorNotificationSettingsDto>("vendor/notification-settings", { signal }))
         .data,
+  });
+}
+
+export function useVendorInsights(vendorId: string, range: InsightsRange = "last30") {
+  return useQuery({
+    queryKey: vendorKeys.insights(vendorId, range),
+    queryFn: async ({ signal }) =>
+      (
+        await api.get<VendorInsightsDto>("vendor/insights", {
+          query: { period: range },
+          signal,
+        })
+      ).data,
   });
 }
 

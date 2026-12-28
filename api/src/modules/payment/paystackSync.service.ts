@@ -186,7 +186,7 @@ async function resolveUndecidedRefunds(): Promise<{ checked: number; resolved: n
       resolved += 1;
     } catch (e) { console.error("refund debt resolve failed", row.id, e instanceof Error ? e.message : e); }
   }
-  dispatchAfterCommit();
+  if (resolved || stillUnknown) dispatchAfterCommit();
   return { checked: rows.length, resolved, stillUnknown };
 }
 
@@ -250,7 +250,7 @@ async function resolveVendorRefundFees(): Promise<{ charged: number; borne: numb
       });
     } catch (e) { console.error("vendor refund fee decision failed", o.id, e instanceof Error ? e.message : e); }
   }
-  dispatchAfterCommit();
+  if (out.charged || out.review) dispatchAfterCommit();
   return out;
 }
 
@@ -298,7 +298,7 @@ async function alertBlockedPayouts(): Promise<{ alerted: number }> {
     });
     alerted += 1;
   }
-  dispatchAfterCommit();
+  if (alerted) dispatchAfterCommit();
   return { alerted };
 }
 

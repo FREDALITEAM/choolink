@@ -52,6 +52,8 @@ export const env = {
 
   // --- background jobs
   get cronSecret() { return str("CRON_SECRET"); },
+  /** How often your scheduler calls POST /cron/tick (minutes). Only used to time the vendor "still waiting" reminder so that it falls on the last tick before an order times out. */
+  get cronIntervalMinutes() { return Math.min(60, int("CRON_INTERVAL_MINUTES", 10)); },
 
   // --- sms behaviour
   get smsMaxAttempts() { return int("SMS_MAX_ATTEMPTS", 3); },

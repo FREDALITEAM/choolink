@@ -24,6 +24,7 @@ export function mealToCard(
     ),
     available: meal.isAvailable && vendor.canOrder,
     soldOut: !meal.isAvailable,
+    stockLeft: meal.stockLeft,
     storeOpen: vendor.canOrder,
     pickupEnabled: vendor.pickupEnabled,
     deliveryEnabled: vendor.deliveryEnabled,

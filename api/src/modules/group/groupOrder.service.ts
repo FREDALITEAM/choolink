@@ -311,7 +311,7 @@ export const GroupOrderService = {
       }
       return due.length;
     });
-    dispatchAfterCommit();
+    if (n) dispatchAfterCommit();
     return { expired: n };
   },
 };

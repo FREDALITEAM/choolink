@@ -33,6 +33,7 @@ import type { MealInput } from "@/lib/api/types/vendor";
 import { toMoneyString } from "@/lib/format/money";
 import { useUnsavedChanges } from "@/lib/hooks/useUnsavedChanges";
 import { toast } from "@/lib/toast";
+import { useSetting } from "@/lib/config/ConfigProvider";
 import { useVendor } from "../VendorContext";
 import {
   useArchiveMeal,
@@ -70,6 +71,13 @@ const schema = z.object({
   priceGhs: money("price", false),
   description: z.string().max(1000, "Keep the description under 1000 characters."),
   prepMinutes: minutes,
+  stockQuantity: z
+    .string()
+    .refine(
+      (value) =>
+        value === "" || (/^\d+$/.test(value) && Number(value) >= 0 && Number(value) <= 100000),
+      "Enter a whole number from 0 to 100,000, or leave it empty.",
+    ),
   extras: z
     .array(
       z.object({
@@ -148,6 +156,10 @@ function toForm(meal: MealDto | null): Form {
     priceGhs: meal?.priceGhs ?? "",
     description: meal?.description ?? "",
     prepMinutes: meal?.prepMinutes ? String(meal.prepMinutes) : "",
+    stockQuantity:
+      meal?.stockQuantity == null || meal.stockQuantity === undefined
+        ? ""
+        : String(meal.stockQuantity),
     extras:
       meal?.extras.map((e) => ({
         id: e.id,
@@ -164,13 +176,16 @@ function toForm(meal: MealDto | null): Form {
   };
 }
 
-function toInput(values: Form): MealInput {
+function toInput(values: Form, stockTracking: boolean): MealInput {
   return {
     name: values.name.trim(),
     description: values.description.trim() || null,
     categoryId: values.categoryId === NONE ? null : values.categoryId,
     priceGhs: toMoneyString(values.priceGhs) ?? values.priceGhs,
     prepMinutes: values.prepMinutes ? Number(values.prepMinutes) : null,
+    ...(stockTracking
+      ? { stockQuantity: values.stockQuantity === "" ? null : Number(values.stockQuantity) }
+      : {}),
     extras: values.extras.map((e) => ({
       ...(e.id ? { id: e.id } : {}),
       name: e.name.trim(),
@@ -237,6 +252,7 @@ function Photos({ meal }: { meal: MealDto }) {
 function EditorForm({ meal }: { meal: MealDto | null }) {
   const router = useRouter();
   const { active } = useVendor();
+  const stockTracking = useSetting("menu.stock_tracking", false);
   const categories = useCategories();
   const save = useSaveMeal(active.id);
   const archive = useArchiveMeal(active.id);
@@ -264,7 +280,10 @@ function EditorForm({ meal }: { meal: MealDto | null }) {
   async function onSubmit(values: Form) {
     setFormError(null);
     try {
-      const saved = await save.mutateAsync({ id: meal?.id, input: toInput(values) });
+      const saved = await save.mutateAsync({
+        id: meal?.id,
+        input: toInput(values, stockTracking),
+      });
       if (meal) {
         reset(toForm(saved));
         toast.success("Meal saved.");
@@ -280,14 +299,18 @@ function EditorForm({ meal }: { meal: MealDto | null }) {
       if (error instanceof ApiError) {
         for (const detail of error.details) {
           const field = detail.field?.replace(/\[(\d+)\]/g, ".$1");
-          if (field && /^extras\.\d+\.(name|maxQuantity|options\.\d+\.(label|priceGhs))$/.test(field)) {
+          if (
+            field &&
+            /^extras\.\d+\.(name|maxQuantity|options\.\d+\.(label|priceGhs))$/.test(field)
+          ) {
             setError(field as Path<Form>, { type: "server", message: detail.message });
             nestedPlaced = true;
           }
         }
       }
       if (!placed && !nestedPlaced) {
-        const duplicateName = error instanceof ApiError && error.message.toLowerCase().includes("unique");
+        const duplicateName =
+          error instanceof ApiError && error.message.toLowerCase().includes("unique");
         setFormError(
           duplicateName
             ? "Each extra needs a unique name. To offer different prices for one extra, add price options to it."
@@ -377,6 +400,27 @@ function EditorForm({ meal }: { meal: MealDto | null }) {
             )}
           </FormField>
         </div>
+        {stockTracking ? (
+          <FormField
+            label="Portions left"
+            hint="(optional)"
+            help="Leave empty if you are not counting portions. Set it to 0 when sold out."
+            error={errors.stockQuantity?.message}
+          >
+            {(c) => (
+              <Input
+                {...c}
+                type="number"
+                inputMode="numeric"
+                min={0}
+                max={100000}
+                step={1}
+                className="max-w-40"
+                {...register("stockQuantity")}
+              />
+            )}
+          </FormField>
+        ) : null}
         <FormField label="Description" hint="(optional)" error={errors.description?.message}>
           {(c) => (
             <Textarea
@@ -565,10 +609,7 @@ function EditorForm({ meal }: { meal: MealDto | null }) {
                       onClick={() =>
                         setValue(
                           `extras.${index}.options`,
-                          [
-                            ...optionValues,
-                            { label: "", priceGhs: "", isAvailable: true },
-                          ],
+                          [...optionValues, { label: "", priceGhs: "", isAvailable: true }],
                           { shouldDirty: true, shouldValidate: true },
                         )
                       }
