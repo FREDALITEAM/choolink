@@ -4,6 +4,7 @@ Agreed: we build all of this over time, one solid piece at a time, each with tes
 Mark an item **Done** here when it ships. Money-touching items always get a test against real figures first.
 
 ## Done
+- Messages from administrators to administrators, vendors and customers by email, SMS and push: audience picker, preview, safe batch delivery (no duplicates, retries, cancel, retry-failed), unsubscribe + account preference
 - Paystack fee payer setting, extras with up to 3 price options, duplicate image fix, daily order numbers, stronger notifications/push/SMS
 - "Time up" order status; payouts, debts and refunds from real Paystack data; refund-fee policy ("whoever caused it pays")
 - Payment/refund safety: manual refund guard, amount check, audit log append-only, super-admin e-mails on money changes

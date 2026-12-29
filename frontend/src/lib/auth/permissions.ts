@@ -16,6 +16,7 @@ export const Permission = {
   SETTINGS_MANAGE: "admin.settings.manage",
   STAFF_MANAGE: "admin.staff.manage",
   AUDIT_VIEW: "admin.audit.view",
+  MESSAGES_SEND: "admin.messages.send",
 } as const;
 
 export type PermissionCode = (typeof Permission)[keyof typeof Permission];

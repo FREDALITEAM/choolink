@@ -19,6 +19,7 @@ export const Permission = {
   SETTINGS_MANAGE: "admin.settings.manage",
   STAFF_MANAGE: "admin.staff.manage",
   AUDIT_VIEW: "admin.audit.view",
+  MESSAGES_SEND: "admin.messages.send",
 } as const;
 export type PermissionCode = (typeof Permission)[keyof typeof Permission];
 
@@ -39,6 +40,7 @@ export const PERMISSION_CATALOG: { code: PermissionCode; name: string; group: st
   { code: Permission.SETTINGS_MANAGE, name: "Change platform settings (commission, time limits)", group: "platform", groupLabel: "Platform", groupOrder: 8 },
   { code: Permission.STAFF_MANAGE, name: "Manage administrator accounts", group: "platform", groupLabel: "Platform", groupOrder: 8 },
   { code: Permission.AUDIT_VIEW, name: "See the audit log", group: "platform", groupLabel: "Platform", groupOrder: 8 },
+  { code: Permission.MESSAGES_SEND, name: "Send messages to administrators, vendors and customers (email, SMS, push)", group: "messages", groupLabel: "Messages", groupOrder: 9 },
 ];
 
 /** System administrator roles (seeded). New roles can be added later without code changes to the permission checks. */

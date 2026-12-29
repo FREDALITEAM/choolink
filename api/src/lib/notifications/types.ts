@@ -37,6 +37,8 @@ export const NotificationType = {
   GROUP_ORDER: "GROUP_ORDER",
   // administrators
   ADMIN_ALERT: "ADMIN_ALERT",
+  /** A message an administrator sent on purpose (announcement, notice or offer). */
+  ADMIN_MESSAGE: "ADMIN_MESSAGE",
   TEST: "TEST",
 } as const;
 export type NotificationTypeName = (typeof NotificationType)[keyof typeof NotificationType];

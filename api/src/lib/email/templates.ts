@@ -69,6 +69,32 @@ export function noticeTemplate(p: { subject: string; title: string; intro: strin
   return { subject: p.subject, html, text };
 }
 
+/** Paragraphs from plain text: blank lines separate paragraphs, single line breaks stay line breaks. Everything is escaped. */
+function paragraphs(text: string, style: string): string {
+  return text.replace(/\r\n?/g, "\n").split(/\n{2,}/).map((p) => p.trim()).filter(Boolean)
+    .map((p) => `<p style="${style}">${esc(p).replace(/\n/g, "<br>")}</p>`).join("");
+}
+
+/**
+ * A message an administrator wrote: the text is shown exactly as written (escaped, never interpreted as HTML), with an optional button.
+ * Promotional mail carries an unsubscribe link; a service message says why it was sent and has none (it cannot be switched off).
+ */
+export function announcementTemplate(p: { subject: string; body: string; actionLabel?: string; actionUrl?: string; promotional: boolean; unsubscribeUrl?: string }): Template {
+  const url = p.actionUrl ? safeUrl(p.actionUrl) : null;
+  const unsub = p.promotional ? safeUrl(p.unsubscribeUrl) : null;
+  const footer = p.promotional
+    ? `You are receiving this because you have a ${esc(env.appName)} account.${unsub ? ` <a href="${esc(unsub)}" style="color:${MUTED};">Unsubscribe from offers and news</a>.` : ""}`
+    : `This is a service message about your ${esc(env.appName)} account.`;
+  const html = wrap(
+    `${paragraphs(p.body, "margin:0 0 14px;")}
+     ${url && p.actionLabel ? button(p.actionLabel, url) : ""}
+     <p style="margin:18px 0 0;color:${MUTED};font-size:12px;line-height:18px;">${footer}</p>`,
+    p.body.replace(/\s+/g, " ").slice(0, 90));
+  const text = [p.body.replace(/\r\n?/g, "\n").trim(), url && p.actionLabel ? `\n${p.actionLabel}: ${url}` : "",
+    p.promotional ? `\nYou are receiving this because you have a ${env.appName} account.${unsub ? ` Unsubscribe from offers and news: ${unsub}` : ""}` : `\nThis is a service message about your ${env.appName} account.`].join("\n");
+  return { subject: p.subject, html, text };
+}
+
 /** Invitation for a platform administrator account: set a password through the link. */
 export function adminActivationTemplate(p: { firstName: string; activationUrl: string; expiresInHours: number }): Template {
   return noticeTemplate({

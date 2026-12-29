@@ -38,6 +38,7 @@ import { applyApiErrors } from "@/lib/api/forms";
 import type { MeDto } from "@/lib/api/types/auth";
 import { formatPhone } from "@/lib/format/phone";
 import { EmailConfirmBanner } from "./EmailConfirmBanner";
+import { MessagePreferences } from "./MessagePreferences";
 import { useMyStaffInvites, useRemoveAvatar, useUpdateProfile } from "./hooks";
 import { setThemePreference, useThemePreference, type ThemePreference } from "@/lib/theme/theme";
 
@@ -274,6 +275,8 @@ export function AccountView() {
       </Card>
 
       <AppearanceSettings />
+
+      <MessagePreferences />
 
       <Card className="p-2">
         <ul className="flex flex-col">

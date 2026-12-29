@@ -128,6 +128,12 @@ const ITEMS: Item[] = [
     exact: true,
   },
   {
+    href: "/admin/messages" as Route,
+    label: "Messages",
+    icon: MessagesSquare,
+    perm: Permission.MESSAGES_SEND,
+  },
+  {
     href: "/admin/settings/vendor-refund-policy" as Route,
     label: "Refund policy",
     icon: ShieldCheck,

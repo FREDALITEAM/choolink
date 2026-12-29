@@ -14,6 +14,7 @@ import {
   HandCoins,
   Landmark,
   MessageSquareWarning,
+  Megaphone,
   RotateCcw,
   Store,
   ShieldCheck,
@@ -59,6 +60,8 @@ const ICONS: Record<string, LucideIcon> = {
   VENDOR_NEW_REVIEW: MessageSquareWarning,
   VENDOR_RELIABILITY: CheckCircle2,
   VENDOR_LOW_STOCK: Boxes,
+  ADMIN_MESSAGE: Megaphone,
+  TEST: Megaphone,
 };
 
 const dayKey = (iso: string | number) => new Date(iso).toISOString().slice(0, 10); // UTC = Ghana time
@@ -190,6 +193,9 @@ export function NotificationItems({
                         </span>
                       ) : null}
                       <span className="text-[12px] leading-4 text-ink-muted">
+                        {n.type === "ADMIN_MESSAGE" || n.type === "TEST" ? (
+                          <span className="mr-1 font-semibold text-navy">Announcement ·</span>
+                        ) : null}
                         {now === null ? "" : formatRelative(n.createdAt, new Date(now))}
                       </span>
                     </span>

@@ -1,5 +1,7 @@
+import { processMessageCampaigns } from "@/modules/message/message.worker";
 import { getDataSource } from "@/database/data-source";
 import { rowsOf } from "@/lib/money/money";
+import { exclusively } from "@/lib/cron/exclusive";
 import { flushStorageDeletes } from "@/lib/storage/deleteQueue";
 import { dispatchQueuedSms, smsBacklog } from "@/lib/notifications/smsDispatcher";
 import { dispatchQueuedPush, purgePushData, pushBacklog } from "@/lib/push/pushDispatcher";
@@ -17,8 +19,8 @@ import { RefundService } from "@/modules/payment/refund.service";
  * Background jobs. Order matters in `tick`: payments are settled first (so a just-paid order is never expired), then time-outs,
  * then refunds created by those time-outs are sent, then the outboxes are flushed.
  */
-export type JobName = "payments-reconcile" | "acceptance-timeout" | "expire-unpaid" | "group-orders" | "refunds" | "vendor-debt" | "vendor-reliability" | "paystack-sync" | "sms-dispatch" | "push-dispatch" | "storage-cleanup" | "purge";
-export const JOB_NAMES: readonly JobName[] = ["payments-reconcile", "acceptance-timeout", "expire-unpaid", "group-orders", "refunds", "vendor-debt", "vendor-reliability", "paystack-sync", "sms-dispatch", "push-dispatch", "storage-cleanup", "purge"];
+export type JobName = "payments-reconcile" | "acceptance-timeout" | "expire-unpaid" | "group-orders" | "refunds" | "vendor-debt" | "vendor-reliability" | "paystack-sync" | "sms-dispatch" | "push-dispatch" | "admin-messages" | "storage-cleanup" | "purge";
+export const JOB_NAMES: readonly JobName[] = ["payments-reconcile", "acceptance-timeout", "expire-unpaid", "group-orders", "refunds", "vendor-debt", "vendor-reliability", "paystack-sync", "sms-dispatch", "push-dispatch", "admin-messages", "storage-cleanup", "purge"];
 
 const count = (r: unknown) => (Array.isArray(r) ? Number(r[1] ?? 0) : 0); // pg driver returns [rows, affected] for DELETE/UPDATE
 
@@ -43,10 +45,12 @@ async function purge(force: boolean) {
   const abandoned = await db.query(`UPDATE users SET deleted_at = now(), email = NULL, email_verified_at = NULL
                                      WHERE status = 'PENDING_VERIFICATION' AND deleted_at IS NULL AND created_at < now() - interval '7 days'`);
   const emailLinks = await db.query(`DELETE FROM email_verifications WHERE expires_at < now() - interval '7 days' OR (used_at IS NOT NULL AND used_at < now() - interval '7 days')`);
+  // Per-person delivery rows of finished administrator messages are kept 90 days (the message and its totals stay).
+  const deliveries = await db.query(`DELETE FROM message_deliveries WHERE created_at < now() - interval '90 days' AND status NOT IN ('PENDING','SENDING')`);
   const push = await purgePushData();
   const result = {
     tokensDeleted: count(tokens), sessionsDeleted: count(sessions), otpsDeleted: count(otps), notificationsDeleted: count(notes), otpSmsCleared: count(otpSms),
-    viewStatsDeleted: count(views), abandonedSignupsClosed: count(abandoned), emailLinksDeleted: count(emailLinks), pushNotificationsDeleted: push.notifications, pushSubscriptionsDeleted: push.subscriptions,
+    viewStatsDeleted: count(views), messageDeliveriesDeleted: count(deliveries), abandonedSignupsClosed: count(abandoned), emailLinksDeleted: count(emailLinks), pushNotificationsDeleted: push.notifications, pushSubscriptionsDeleted: push.subscriptions,
   };
   // Written only when something was removed, so an uneventful day leaves no audit row. The time is recorded after the work, so a failed run is tried again on the next tick.
   if (Object.values(result).some((n) => n > 0)) {
@@ -54,20 +58,6 @@ async function purge(force: boolean) {
   }
   await db.query(`INSERT INTO paystack_sync_state (key, ok_at) VALUES ('purge', now()) ON CONFLICT (key) DO UPDATE SET ok_at = now()`);
   return result;
-}
-
-/** One run of a job at a time across all instances (PostgreSQL advisory lock). */
-async function exclusively(job: JobName, fn: () => Promise<Record<string, unknown>>): Promise<Record<string, unknown>> {
-  const db = await getDataSource();
-  const qr = db.createQueryRunner();
-  await qr.connect();
-  try {
-    await qr.startTransaction();
-    const got = (await qr.query(`SELECT pg_try_advisory_xact_lock(hashtext($1)) AS ok`, [`cron:${job}`])) as { ok: boolean }[];
-    if (!got[0]?.ok) { await qr.rollbackTransaction(); return { skipped: "previous run still in progress" }; }
-    try { return await fn(); }
-    finally { await qr.rollbackTransaction().catch(() => undefined); }
-  } finally { await qr.release(); }
 }
 
 export const CronService = {
@@ -86,6 +76,7 @@ export const CronService = {
       case "paystack-sync": return { ...(await PaystackSyncService.run()) };
       case "sms-dispatch": return { ...(await dispatchQueuedSms({ limit: 200 })), backlog: await smsBacklog() };
       case "push-dispatch": return { ...(await dispatchQueuedPush({ limit: 500 })), backlog: await pushBacklog() };
+      case "admin-messages": return { ...(await processMessageCampaigns({ budgetMs: 20_000 })) };
       case "storage-cleanup": return { ...(await flushStorageDeletes(150)) };
       case "purge": return purge(!!opts.force);
     }

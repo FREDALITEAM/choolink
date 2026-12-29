@@ -25,6 +25,7 @@ const ALLOWED_AREAS = new Set([
   "share",
   "s",
   "support",
+  "unsubscribe",
   "vendor",
 ]);
 
@@ -58,6 +59,9 @@ function resolvePath(segments: string[], method: string): string | null {
       return null;
   }
   if (!ALLOWED_AREAS.has(segments[0])) return null;
+  if (segments[0] === "unsubscribe" && (method !== "POST" || segments.length !== 1)) {
+    return null;
+  }
   if (
     segments[0] === "s" &&
     (method !== "GET" || segments.length !== 2 || !/^[a-z0-9]{4,12}$/i.test(segments[1]))

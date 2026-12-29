@@ -12,6 +12,7 @@ Vendor endpoints accept `X-Vendor-Id` when the user belongs to several vendors. 
 | GET | `/policies/vendor-refund/{version}` | none | An earlier version of the vendor refund policy |
 | POST | `/cron/tick` | none | Run all background jobs (Bearer CRON_SECRET) |
 | POST | `/cron/{job}` | none | Run one background job (Bearer CRON_SECRET) |
+| POST | `/unsubscribe` | none | Stop offers and news from the link in an email: {token}. No sign-in needed; repeating it is harmless |
 | POST | `/webhooks/paystack` | none | Paystack webhook (signature verified) |
 | POST | `/auth/register` | none | Create a customer account (phone + password); sends an SMS code |
 | POST | `/auth/verify-phone` | none | Confirm the phone with the SMS code; signs in |
@@ -38,6 +39,8 @@ Vendor endpoints accept `X-Vendor-Id` when the user belongs to several vendors. 
 | POST | `/account/staff-invites/{id}/decline` | signed in | Decline a staff invitation |
 | POST | `/account/phone` | signed in | Start a phone number change ({ phone, currentPassword }; SMS code to the new number) |
 | POST | `/account/phone/confirm` | signed in | Confirm the new phone number (old number is told by SMS; other devices signed out) |
+| GET | `/account/message-preferences` | signed in | Whether you receive offers and news ({promotionalMessages}); account and order messages always arrive |
+| PUT | `/account/message-preferences` | signed in | Turn offers and news on or off: {promotionalMessages: boolean} |
 | GET | `/account/addresses` | signed in | Saved delivery addresses |
 | POST | `/account/addresses` | signed in | Save an address |
 | PATCH | `/account/addresses/{id}` | signed in | Edit an address |
@@ -231,6 +234,15 @@ Vendor endpoints accept `X-Vendor-Id` when the user belongs to several vendors. 
 | GET | `/admin/payments` | administrator: PAYMENTS_VIEW | Payments |
 | POST | `/admin/payments/{reference}/verify` | administrator: PAYMENTS_MANAGE | Re-check a payment with Paystack |
 | POST | `/admin/payments/{reference}/clear-review` | administrator: PAYMENTS_MANAGE | Mark a flagged payment as reviewed |
+| GET | `/admin/messages/audience` | administrator: MESSAGES_SEND | Search people or stores to pick by hand: ?type=ADMIN|VENDOR|CUSTOMER&q=&page=&limit=. Contacts are masked; reach says whether email/SMS can reach them |
+| POST | `/admin/messages/preview` | administrator: MESSAGES_SEND | Counts only, nothing is sent: {kind: SERVICE|PROMOTIONAL, channels, audience:[{type, mode: ALL|SELECTED, ids?, includeStaff?, statuses?}]} -> people per group and channel, who is skipped and why, blockers, warnings |
+| POST | `/admin/messages/test` | administrator: MESSAGES_SEND | Send the message to yourself only, by the chosen channels: {kind, channels, email?, sms?, push?} |
+| GET | `/admin/messages` | administrator: MESSAGES_SEND | Sent messages with per-channel progress (?status=SENDING|COMPLETED|CANCELLED, ?kind=) |
+| POST | `/admin/messages` | administrator: MESSAGES_SEND | Send a message: preview body + email/sms/push content + idempotencyKey + expectedRecipients {EMAIL?,SMS?,PUSH?} (the numbers the admin confirmed). Delivery runs in the background |
+| GET | `/admin/messages/{id}` | administrator: MESSAGES_SEND | One message: content, audience, progress per channel, failures, what is waiting, phone-notification stats, canCancel/canRetry |
+| GET | `/admin/messages/{id}/deliveries` | administrator: MESSAGES_SEND | Who got it: one row per person per channel, masked contact, status, reason (?channel=, ?status=) |
+| POST | `/admin/messages/{id}/cancel` | administrator: MESSAGES_SEND | Stop sending: nothing further goes out ({reason?}); messages already sent cannot be recalled |
+| POST | `/admin/messages/{id}/retry-failed` | administrator: MESSAGES_SEND | Try failed deliveries again ({includeUnknown?: true} also retries ones that may already have been delivered) |
 | GET | `/admin/support/cases` | administrator: ORDERS_VIEW | Support cases (?status=open|OPEN|IN_REVIEW|RESOLVED, ?kind=, ?q= case or order code) |
 | GET | `/admin/support/cases/{id}` | administrator: ORDERS_VIEW | One case: messages, vendor's stance, order money and refunds so far |
 | POST | `/admin/support/cases/{id}/messages` | administrator: ORDERS_MANAGE | Reply to the customer and the store ({body}); moves the case to IN_REVIEW |

@@ -199,6 +199,19 @@ There is **no switch**: notifications cannot be turned off by `.env`. Every even
 
 After commit the dispatchers send them; the cron jobs retry failures (back-off, `FOR UPDATE SKIP LOCKED`, safe on several instances). If the VAPID keys are missing, push messages are still queued and `GET /admin/push/health` reports `MISCONFIGURED` – in-app and SMS keep working. Low mNotify credit emails all administrators.
 
+## 7a. Messages from administrators
+
+Permission `admin.messages.send` (super and operations administrators; run `npm run db:migrate`, migration 0025). Screen flow: pick audience groups (**Administrators / Vendors / Customers**, each **all** or **search and select**), channels (**email / SMS / push**), kind, write per-channel content, preview, confirm, send.
+
+- **Who.** Administrator = active account with an active role. Vendor = store owner (optionally staff too); "all vendors" means chosen store statuses (default VERIFIED) and never test stores; hand-picked stores always work. Customer = active account that is neither administrator nor store staff. A person in several groups is one recipient. Only active, undeleted accounts.
+- **Reachability.** Email needs a confirmed address; SMS a confirmed Ghana number (administrator numbers count as confirmed); promotional messages skip people who opted out (account setting, or the unsubscribe link in every promotional email). The preview shows who is skipped and why. Service messages ignore opt-outs.
+- **Push** = an in-app notice for everyone plus a phone/browser notification for each registered device.
+- **Safety rails.** Platform settings `messages.enabled` (kill switch), `messages.max_recipients` (5000), `messages.sms_max_recipients` (1000), `messages.allow_promotional_sms` (off: nobody can opt out of an SMS). Create refuses if the audience changed from what the administrator confirmed (`expectedRecipients`), if the same admin sent the same message to the same audience in the last 10 minutes, or if nobody can be reached. A request is idempotent on `idempotencyKey`. Links in email, SMS and push may only point to ChooLink's own site; SMS is limited to 4 parts.
+- **Delivery.** `message_deliveries` is the queue and the report (one row per person per channel). Rows are claimed with `FOR UPDATE SKIP LOCKED`, sent outside any transaction, and re-checked right before sending (cancelled, account closed, opted out, contact changed, no longer confirmed => skipped). Failures: *permanent* (bad address) never retried; *transient* (rate limit, outage) retried with back-off up to 5 tries; *unknown* (timeout; it may have gone out) never retried automatically, so nobody gets a duplicate, but an administrator can retry them on purpose (`retry-failed` with `includeUnknown`). A failing provider pauses its channel instead of burning everyone's attempts. A message not sent within 24 hours is dropped rather than arrive late. Cancel stops everything not yet sent and withdraws queued phone notifications. Retrying is allowed for 3 days.
+- **Running it.** The request that creates a message starts the worker straight after the response and keeps it going; the `admin-messages` cron job is the safety net (and picks up after a restart). `POST /cron/admin-messages` runs it by hand.
+- **Needs in production:** `FRONTEND_URL` set to the real public site (links and unsubscribe), `JWT_ACCESS_SECRET` (signs unsubscribe links), working email and SMS providers.
+- **Limits worth knowing:** no personalisation placeholders; no `List-Unsubscribe` header (footer link only); "SENT" means the provider accepted it, not that it was read.
+
 ## 8. Background jobs
 
 `POST /api/v1/cron/tick` (Bearer `CRON_SECRET`) runs, in order, each under its own advisory lock (a slow run is skipped, never doubled) and reports each job separately:
@@ -214,8 +227,9 @@ After commit the dispatchers send them; the cron jobs retry failures (back-off, 
 | `vendor-reliability` | cron ticks, but the check itself runs at most twice a day: alerts administrators once per vendor per week about vendors under the reliability level (see Vendor reliability) |
 | `paystack-sync` | every 15 min (throttled): copies Paystack's settlement list (main account and subaccounts) and the payments inside them into `paystack_settlements` / `paystack_settlement_payments`, decides refund debts Paystack had not answered yet, alerts admins once about payouts stuck > 3 working days, failed, or aimed at an inactive/unverified account (not for test stores). Read-only toward Paystack; on failure the last copy is kept and shown as old (`isStale`) |
 | `sms-dispatch` / `push-dispatch` | sends the outboxes (also report `backlog`: rows due now and the age of the oldest, so a stalled queue is visible) |
+| `admin-messages` | delivers administrator messages (see section 7a). One cheap query when nothing is sending; budget 20 s per tick |
 | `storage-cleanup` | deletes replaced/removed images from storage |
-| `purge` | old tokens, sessions, OTPs, read notifications, OTP SMS text, view stats, dead push devices. Runs about once a day (the tick skips it if it ran in the last 23 hours; `POST /cron/purge` always runs it) and writes its audit row only when it removed something |
+| `purge` | old tokens, sessions, OTPs, per-person delivery rows of administrator messages older than 90 days, read notifications, OTP SMS text, view stats, dead push devices. Runs about once a day (the tick skips it if it ran in the last 23 hours; `POST /cron/purge` always runs it) and writes its audit row only when it removed something |
 
 Run one job: `POST /api/v1/cron/{job}` (a job that throttles itself, like `purge`, runs anyway when called this way). Recommended schedule: every **1 minute** (acceptance time-outs are measured in minutes); the live system uses every 10 minutes (then set `CRON_INTERVAL_MINUTES=10`).
 
