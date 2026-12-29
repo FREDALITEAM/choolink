@@ -191,6 +191,11 @@ function Items({ order }: { order: VendorOrderDto }) {
                 <p className="text-[15px] leading-5 font-bold text-navy sm:text-[16px]">
                   {line.quantity} × {line.mealName}
                 </p>
+                {line.forName ? (
+                  <p className="mt-0.5 text-[13px] leading-5 font-semibold text-gold-700">
+                    For {line.forName}
+                  </p>
+                ) : null}
                 {line.extras.length > 0 ? (
                   <p className="mt-1 text-[13px] leading-5 text-ink-muted">
                     Add-ons:{" "}

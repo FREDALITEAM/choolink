@@ -69,6 +69,7 @@ export type PaymentMode = "SELF" | "PAY_FOR_ME" | "COMMUNITY";
 export type OrderLineDto = {
   mealId: string;
   mealName: string;
+  forName: string | null;
   imageUrl: string | null;
   unitPriceGhs: string;
   extrasUnitGhs: string;
@@ -142,6 +143,7 @@ export type OrderSummaryDto = {
   paymentMode: PaymentMode;
   fulfilment: Fulfilment;
   vendor: { id: string; name: string };
+  groupOrderId: string | null;
   items: OrderLineDto[];
   itemsSubtotalGhs: string;
   deliveryFeeGhs: string;

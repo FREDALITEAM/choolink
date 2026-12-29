@@ -281,6 +281,11 @@ export function OrderView({ id }: { id: string }) {
           {copy.title}
         </h1>
         <p className="text-[15px] leading-[22px] text-ink">{copy.body}</p>
+        {o.groupOrderId ? (
+          <Button asChild variant="outline" className="w-fit">
+            <Link href={`/groups/${o.groupOrderId}` as Route}>View group order</Link>
+          </Button>
+        ) : null}
         {o.status === "AWAITING_PAYMENT" && o.paymentExpiresAt ? (
           <CountdownPill
             until={o.paymentExpiresAt}

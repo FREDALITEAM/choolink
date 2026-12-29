@@ -3,7 +3,7 @@
 import Link from "next/link";
 import type { Route } from "next";
 import { usePathname } from "next/navigation";
-import { Heart, Home, LogOut, MailOpen, Package, ShieldCheck, Store, User } from "lucide-react";
+import { Heart, Home, LogOut, MailOpen, Package, ShieldCheck, Store, User, UsersRound } from "lucide-react";
 import { Avatar } from "@/components/ui/Avatar";
 import { Button } from "@/components/ui/Button";
 import { DropdownMenu, type MenuItem } from "@/components/ui/DropdownMenu";
@@ -54,6 +54,7 @@ export function AccountMenu() {
     { type: "separator" },
     { label: "Account", icon: <User {...icon} />, href: "/account" as Route },
     { label: "Orders I placed", icon: <Package {...icon} />, href: "/orders" as Route },
+    { label: "My groups", icon: <UsersRound {...icon} />, href: "/groups" as Route },
   ];
   if (favouritesEnabled) {
     items.splice(3, 0, { label: "Saved", icon: <Heart {...icon} />, href: "/saved" as Route });

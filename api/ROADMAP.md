@@ -4,6 +4,7 @@ Agreed: we build all of this over time, one solid piece at a time, each with tes
 Mark an item **Done** here when it ships. Money-touching items always get a test against real figures first.
 
 ## Done
+- Group orders placed but still awaiting payment stay under "My groups" (with order status and a Pay now cue) until paid, instead of moving to Past groups showing "Placed"
 - Messages from administrators to administrators, vendors and customers by email, SMS and push: audience picker, preview, safe batch delivery (no duplicates, retries, cancel, retry-failed), unsubscribe + account preference
 - Paystack fee payer setting, extras with up to 3 price options, duplicate image fix, daily order numbers, stronger notifications/push/SMS
 - "Time up" order status; payouts, debts and refunds from real Paystack data; refund-fee policy ("whoever caused it pays")

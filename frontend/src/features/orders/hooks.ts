@@ -106,6 +106,7 @@ export type CreateOrderBody = {
   fulfilment: "PICKUP" | "DELIVERY";
   deliveryZoneId: string | null;
   paymentMode: "SELF" | "PAY_FOR_ME" | "COMMUNITY";
+  recipientName?: string | null;
   addressId?: string | null;
   delivery?: {
     town?: string | null;

@@ -22,6 +22,7 @@ import { mealToCard } from "./mappers";
 import { closedReason } from "./storeState";
 import { FavouriteButton } from "@/features/favourites/FavouriteButton";
 import { ShareButton } from "@/components/shared/ShareButton";
+import { StartGroupOrder } from "@/features/group-orders/StartGroupOrder";
 
 const DAYS = [1, 2, 3, 4, 5, 6, 0] as const;
 
@@ -211,6 +212,7 @@ export function StorefrontView({ data }: { data: StorefrontDto }) {
           >
             Shop from this vendor
           </Button>
+          <StartGroupOrder vendor={vendor} deliveryZones={deliveryZones} />
         </div>
       </header>
 

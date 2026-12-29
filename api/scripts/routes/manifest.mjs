@@ -138,7 +138,7 @@ export const ROUTES = [
   ["GET", "/vendor/closures", "vendor", VO, "ClosureController.list", "Current and upcoming closures (holidays / breaks)"],
   // ── group (office) orders ──
   ["POST", "/group-orders", "authed", {}, "GroupOrderController.create", "Start a group order: {vendorId, title, fulfilment: PICKUP|DELIVERY, deliveryZoneId? (delivery), closesInMinutes? (10..group_orders.max_hours*60, default 60)}. Returns the group page with share {url,text,whatsappUrl} (the link is FRONTEND_URL/g/{code})"],
-  ["GET", "/group-orders", "authed", {}, "GroupOrderController.listMine", "Groups I started or joined, open ones first (?open=true|false)"],
+  ["GET", "/group-orders", "authed", {}, "GroupOrderController.listMine", "Groups I started or joined (?open=true|false). 'Current' = still open, or placed and the order is awaiting payment (awaitingPayment true, order {code,status,paymentStatus}); paid, expired or cancelled ones are past"],
   ["GET", "/group-orders/preview/[code]", "public", {}, "GroupOrderController.preview", "Public invite preview for the page /g/{code}: title, host, store, pickup/delivery, closes at, people, canJoin + reason. No meals shown"],
   ["POST", "/group-orders/join", "authed", {}, "GroupOrderController.join", "Join with the invite code: {code}. Joining twice is fine. Returns the group page"],
   ["GET", "/group-orders/[id]", "authed", {}, "GroupOrderController.get", "The group page (members only): each person's meals and prices, delivery share, who owes what (totals add up to the order total), and for the host canPlace + placeBlockers. Priced live while open; after placing it shows what the order charged, with the order {id, code, status, paymentStatus}"],

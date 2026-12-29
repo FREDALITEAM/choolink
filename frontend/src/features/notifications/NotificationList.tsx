@@ -20,6 +20,7 @@ import {
   ShieldCheck,
   TimerOff,
   Users,
+  UsersRound,
   type LucideIcon,
 } from "lucide-react";
 import { sessionApi } from "@/lib/api/client";
@@ -50,6 +51,7 @@ const ICONS: Record<string, LucideIcon> = {
   PAY_FOR_ME_PAID: HandCoins,
   COMMUNITY_FUNDED: Users,
   COMMUNITY_HIDDEN: MessageSquareWarning,
+  GROUP_ORDER: UsersRound,
   THANK_YOU_RECEIVED: Heart,
   VENDOR_NEW_ORDER: ClipboardList,
   VENDOR_ORDER_TIMED_OUT: TimerOff,
@@ -92,6 +94,11 @@ export function NotificationItems({
     onNavigate?.();
     let target: string | null | undefined;
     switch (n.type) {
+      case "GROUP_ORDER":
+        target =
+          (typeof n.data?.groupId === "string" ? `/groups/${n.data.groupId}` : undefined) ??
+          n.url;
+        break;
       case "REVIEW_REPLY":
       case "REVIEW_HIDDEN":
         target =

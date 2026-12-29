@@ -200,14 +200,20 @@ export const GroupOrderService = {
 
   async listMine(actor: Actor, q: { page: number; limit: number; skip: number; open?: boolean }) {
     const db = await getDataSource();
-    const w = q.open === undefined ? "" : q.open ? "AND g.status = 'OPEN' AND g.closes_at > now()" : "AND NOT (g.status = 'OPEN' AND g.closes_at > now())";
-    const total = rowsOf<{ n: number }>(await db.query(`SELECT count(*)::int AS n FROM group_orders g JOIN group_order_members mb ON mb.group_id = g.id AND mb.user_id = $1 WHERE true ${w}`, [actor.userId]))[0].n;
-    const rows = rowsOf<GroupRow & { vendor_name: string; vendor_slug: string; people: number }>(await db.query(
-      `SELECT g.*, v.name AS vendor_name, v.slug AS vendor_slug, (SELECT count(*)::int FROM group_order_members WHERE group_id = g.id) AS people
-         FROM group_orders g JOIN group_order_members mb ON mb.group_id = g.id AND mb.user_id = $1 JOIN vendors v ON v.id = g.vendor_id WHERE true ${w}
-        ORDER BY (g.status = 'OPEN' AND g.closes_at > now()) DESC, g.created_at DESC LIMIT $2 OFFSET $3`, [actor.userId, q.limit, q.skip]));
+    // "Current" = still collecting meals, or placed and waiting for the host to pay. Once paid, expired or cancelled it moves to past.
+    const active = `((g.status = 'OPEN' AND g.closes_at > now()) OR (g.status = 'PLACED' AND o.status = 'AWAITING_PAYMENT'))`;
+    const w = q.open === undefined ? "" : q.open ? `AND ${active}` : `AND NOT ${active}`;
+    const from = `FROM group_orders g JOIN group_order_members mb ON mb.group_id = g.id AND mb.user_id = $1 LEFT JOIN orders o ON o.id = g.order_id`;
+    const total = rowsOf<{ n: number }>(await db.query(`SELECT count(*)::int AS n ${from} WHERE true ${w}`, [actor.userId]))[0].n;
+    const rows = rowsOf<GroupRow & { vendor_name: string; vendor_slug: string; people: number; order_status: string | null; order_payment_status: string | null; order_code: string | null }>(await db.query(
+      `SELECT g.*, v.name AS vendor_name, v.slug AS vendor_slug, (SELECT count(*)::int FROM group_order_members WHERE group_id = g.id) AS people,
+              o.status AS order_status, o.payment_status AS order_payment_status, o.code AS order_code
+         ${from} JOIN vendors v ON v.id = g.vendor_id WHERE true ${w}
+        ORDER BY ${active} DESC, g.created_at DESC LIMIT $2 OFFSET $3`, [actor.userId, q.limit, q.skip]));
     return { items: rows.map((g) => ({ id: g.id, code: g.code, title: g.title, status: g.status === "OPEN" && !isOpen(g) ? "EXPIRED" : g.status, isHost: g.host_user_id === actor.userId, vendor: { id: g.vendor_id, name: g.vendor_name, slug: g.vendor_slug },
-      fulfilment: g.fulfilment, closesAt: g.closes_at, people: g.people, orderId: g.order_id, createdAt: g.created_at })), meta: buildPaginationMeta(total, q.page, q.limit) };
+      fulfilment: g.fulfilment, closesAt: g.closes_at, people: g.people, orderId: g.order_id, createdAt: g.created_at,
+      order: g.order_id && g.order_status ? { code: g.order_code, status: g.order_status, paymentStatus: g.order_payment_status } : null,
+      awaitingPayment: g.status === "PLACED" && g.order_status === "AWAITING_PAYMENT" })), meta: buildPaginationMeta(total, q.page, q.limit) };
   },
 
   async get(actor: Actor, id: string) {

@@ -469,6 +469,15 @@ export function CompleteDialog({
     onOpenChange(open);
   }
 
+  const hasMemberAssignments = order.items.some((item) => item.forName);
+  const pickupGroups = order.items.reduce<{ label: string; items: typeof order.items }[]>((groups, item) => {
+    const label = item.forName ?? "Order items";
+    const group = groups.find((entry) => entry.label === label);
+    if (group) group.items.push(item);
+    else groups.push({ label, items: [item] });
+    return groups;
+  }, []);
+
   return (
     <Dialog
       open={open}
@@ -479,7 +488,7 @@ export function CompleteDialog({
         isLocked
           ? undefined
           : confirming
-            ? `Hand over order ${order.orderNumber ?? order.code} to ${order.recipientName}? ${order.items.map((item) => `${item.quantity} × ${item.mealName}`).join(", ")}`
+            ? `Hand over order ${order.orderNumber ?? order.code} to ${order.recipientName}? ${order.items.map((item) => `${item.forName ? `For ${item.forName}: ` : ""}${item.quantity} × ${item.mealName}`).join(", ")}`
             : "Check the number, customer and meals before entering the collection code."
       }
       footer={
@@ -552,13 +561,24 @@ export function CompleteDialog({
               size="lg"
             />
             <p className="mt-2 text-[15px] font-bold text-navy">{order.recipientName}</p>
-            <ul className="mt-1 flex flex-col gap-1">
-              {order.items.map((item, index) => (
-                <li key={`${item.mealId}-${index}`} className="text-[14px] leading-5 text-ink">
-                  {item.quantity} × {item.mealName}
-                </li>
+            <div className="mt-2 flex flex-col gap-2">
+              {pickupGroups.map((group) => (
+                <section key={group.label}>
+                  {hasMemberAssignments ? (
+                    <p className="text-[12px] leading-4 font-bold text-navy">
+                      {group.label === "Order items" ? group.label : `For ${group.label}`}
+                    </p>
+                  ) : null}
+                  <ul className="flex flex-col gap-1">
+                    {group.items.map((item, index) => (
+                      <li key={`${group.label}-${item.mealId}-${index}`} className="text-[14px] leading-5 text-ink">
+                        {item.quantity} × {item.mealName}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
               ))}
-            </ul>
+            </div>
           </div>
           {!confirming ? (
             <FormField label="Collection code" error={error ?? undefined} required>

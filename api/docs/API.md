@@ -94,7 +94,7 @@ Vendor endpoints accept `X-Vendor-Id` when the user belongs to several vendors. 
 | GET | `/vendor/insights` | vendor member | When customers order (by hour and weekday), repeat and new customers, meals that did not sell, low stock (?period=today|week|month|last30|custom) |
 | GET | `/vendor/closures` | vendor member (owner) | Current and upcoming closures (holidays / breaks) |
 | POST | `/group-orders` | signed in | Start a group order: {vendorId, title, fulfilment: PICKUP|DELIVERY, deliveryZoneId? (delivery), closesInMinutes? (10..group_orders.max_hours*60, default 60)}. Returns the group page with share {url,text,whatsappUrl} (the link is FRONTEND_URL/g/{code}) |
-| GET | `/group-orders` | signed in | Groups I started or joined, open ones first (?open=true|false) |
+| GET | `/group-orders` | signed in | Groups I started or joined (?open=true|false). 'Current' = still open, or placed and the order is awaiting payment (awaitingPayment true, order {code,status,paymentStatus}); paid, expired or cancelled ones are past |
 | GET | `/group-orders/preview/{code}` | none | Public invite preview for the page /g/{code}: title, host, store, pickup/delivery, closes at, people, canJoin + reason. No meals shown |
 | POST | `/group-orders/join` | signed in | Join with the invite code: {code}. Joining twice is fine. Returns the group page |
 | GET | `/group-orders/{id}` | signed in | The group page (members only): each person's meals and prices, delivery share, who owes what (totals add up to the order total), and for the host canPlace + placeBlockers. Priced live while open; after placing it shows what the order charged, with the order {id, code, status, paymentStatus} |

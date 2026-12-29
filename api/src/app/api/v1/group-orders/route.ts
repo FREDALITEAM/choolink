@@ -5,5 +5,5 @@ import { GroupOrderController } from "@/modules/group/groupOrder.controller";
 /** Start a group order: {vendorId, title, fulfilment: PICKUP|DELIVERY, deliveryZoneId? (delivery), closesInMinutes? (10..group_orders.max_hours*60, default 60)}. Returns the group page with share {url,text,whatsappUrl} (the link is FRONTEND_URL/g/{code}) */
 export const POST = authedRoute({}, (ctx) => GroupOrderController.create(ctx));
 
-/** Groups I started or joined, open ones first (?open=true|false) */
+/** Groups I started or joined (?open=true|false). 'Current' = still open, or placed and the order is awaiting payment (awaitingPayment true, order {code,status,paymentStatus}); paid, expired or cancelled ones are past */
 export const GET = authedRoute({}, (ctx) => GroupOrderController.listMine(ctx));
