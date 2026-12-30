@@ -19,7 +19,7 @@ function Badge({ unread }: { unread: number }) {
   return (
     <span
       aria-hidden
-      className="absolute top-1 right-0.5 flex min-w-5 items-center justify-center rounded-full bg-gold px-1 text-[11px] leading-5 font-bold text-navy tabular-nums"
+      className="absolute top-1 right-0.5 flex min-w-5 items-center justify-center rounded-full bg-gold px-1 text-[11px] leading-5 font-bold text-brand-navy-deep tabular-nums"
     >
       {unread > 99 ? "99+" : unread}
     </span>
@@ -51,7 +51,7 @@ function Latest({
           Mark all as read
         </button>
       </div>
-      <div className="max-h-[60vh] overflow-y-auto">
+      <div className="max-h-[60dvh] overflow-y-auto overscroll-contain">
         {query.isPending ? (
           <Skeleton className="h-32 rounded-xl" />
         ) : items.length === 0 ? (
@@ -111,7 +111,7 @@ export function NotificationsBell({
           align="end"
           sideOffset={6}
           collisionPadding={16}
-          className="z-50 w-96 max-w-[calc(100vw-2rem)] rounded-xl border border-line bg-white p-3 shadow-raised focus-visible:outline-none data-[state=open]:animate-pop-in"
+          className="z-50 w-96 max-w-[calc(100vw-2rem)] rounded-xl border border-line bg-surface-elevated p-3 shadow-raised focus-visible:outline-none data-[state=open]:animate-pop-in"
         >
           {open ? <Latest onNavigate={() => setOpen(false)} allHref={allHref} vendorId={vendorId} /> : null}
         </RadixPopover.Content>

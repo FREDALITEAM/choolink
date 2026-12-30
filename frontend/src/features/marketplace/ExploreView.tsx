@@ -99,10 +99,16 @@ export function ExploreView({ title, fixedCategory }: Props) {
   const searchParams = useSearchParams();
   const searchKey = searchParams.toString();
   const urlFilters = parseFilters(new URLSearchParams(searchKey));
+  const [optimisticFilters, setOptimisticFilters] = useState<{
+    searchKey: string;
+    value: MealFilters;
+  } | null>(null);
   const fixedCategoryId = fixedCategory?.id;
-  const filters: MealFilters = fixedCategory
+  const currentFilters = fixedCategory
     ? { ...urlFilters, categoryId: fixedCategoryId ?? "" }
     : urlFilters;
+  const filters: MealFilters =
+    optimisticFilters?.searchKey === searchKey ? optimisticFilters.value : currentFilters;
   const filtersRef = useRef(filters);
   useEffect(() => {
     const current = parseFilters(new URLSearchParams(searchKey));
@@ -114,7 +120,9 @@ export function ExploreView({ title, fixedCategory }: Props) {
   const [draft, setDraft] = useState<MealFilters>(filters);
 
   function apply(next: MealFilters, history: "push" | "replace" = "push") {
-    filtersRef.current = fixedCategory ? { ...next, categoryId: fixedCategory.id } : next;
+    const immediate = fixedCategory ? { ...next, categoryId: fixedCategory.id } : next;
+    filtersRef.current = immediate;
+    setOptimisticFilters({ searchKey, value: immediate });
     const params = filtersToParams(
       fixedCategory ? { ...filtersRef.current, categoryId: "" } : filtersRef.current,
     );
@@ -217,29 +225,33 @@ export function ExploreView({ title, fixedCategory }: Props) {
       {!fixedCategory ? (
         <section
           aria-labelledby="explore-title"
-          className="relative isolate overflow-hidden rounded-2xl bg-navy p-5 text-white shadow-raised sm:p-7 md:rounded-3xl md:p-9"
+          className="relative isolate overflow-hidden rounded-2xl bg-gradient-to-br from-brand-navy-deep via-brand-navy to-brand-navy-mid p-4 text-white shadow-raised sm:p-6 md:rounded-3xl md:p-8"
         >
           <div
             aria-hidden
-            className="pointer-events-none absolute -top-32 -right-20 size-80 rounded-full border border-white/10 md:size-96"
+            className="animate-hero-float pointer-events-none absolute -top-24 -right-14 size-72 rounded-full bg-gold/15 blur-3xl"
           />
           <div
             aria-hidden
-            className="pointer-events-none absolute -top-16 -right-4 hidden size-64 rounded-full border border-gold/20 md:block"
+            className="animate-hero-float-slow pointer-events-none absolute -top-32 -right-20 size-80 rounded-full border border-white/10 md:size-96"
           />
-          <div className="relative z-10 flex flex-col gap-5 md:max-w-3xl">
-            <p className="inline-flex w-fit items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-[12px] leading-4 font-bold tracking-[0.12em] text-gold uppercase">
-              <UtensilsCrossed size={15} strokeWidth={1.8} aria-hidden />
+          <div
+            aria-hidden
+            className="animate-hero-float pointer-events-none absolute -top-16 -right-4 hidden size-64 rounded-full border border-gold/20 md:block"
+          />
+          <div className="relative z-10 flex flex-col gap-3.5 sm:gap-5 md:max-w-3xl">
+            <p className="inline-flex w-fit items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] leading-4 font-bold tracking-[0.12em] text-gold uppercase sm:py-1.5 sm:text-[12px]">
+              <UtensilsCrossed size={14} strokeWidth={1.8} aria-hidden />
               Made nearby, ready to discover
             </p>
-            <div className="flex flex-col gap-2">
+            <div className="flex flex-col gap-1.5 sm:gap-2">
               <h1
                 id="explore-title"
-                className="text-[32px] leading-[1.08] font-extrabold tracking-[-0.03em] text-white sm:text-[38px] md:text-[44px]"
+                className="text-[26px] leading-[1.1] font-extrabold tracking-[-0.03em] text-white sm:text-[36px] md:text-[42px]"
               >
                 {title === "Explore" ? "Find your next favourite." : title}
               </h1>
-              <p className="max-w-2xl text-[14px] leading-[21px] text-white/80 sm:text-[15px] sm:leading-[22px]">
+              <p className="max-w-2xl text-[13px] leading-[19px] text-white/80 sm:text-[15px] sm:leading-[22px]">
                 Browse meals from local vendors, then filter by what works for you.
               </p>
             </div>
@@ -255,7 +267,7 @@ export function ExploreView({ title, fixedCategory }: Props) {
                         href={`/food/${category.slug}` as Route}
                         className="inline-flex h-12 min-w-32 items-center gap-2 rounded-full border border-white/20 bg-white/10 py-1 pr-4 pl-1 text-[13px] leading-[18px] font-semibold text-white transition-colors hover:border-gold/70 hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"
                       >
-                        <span className="relative grid size-9 shrink-0 place-items-center overflow-hidden rounded-full bg-navy-700 text-gold">
+                        <span className="relative grid size-9 shrink-0 place-items-center overflow-hidden rounded-full bg-brand-navy-mid text-gold">
                           {category.imageUrl ? (
                             <Image
                               src={category.imageUrl}
@@ -344,7 +356,7 @@ export function ExploreView({ title, fixedCategory }: Props) {
                     aria-label={`Remove filter: ${chipLabel(key)}`}
                     className="inline-flex h-9 items-center gap-1.5 rounded-full bg-navy-100 pr-2 pl-3 text-[13px] font-semibold text-navy hover:bg-navy-100/70 focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"
                   >
-                    {chipLabel(key)}
+                    <span className="max-w-48 truncate whitespace-nowrap">{chipLabel(key)}</span>
                     <X size={16} strokeWidth={1.75} aria-hidden />
                   </button>
                 </li>

@@ -143,7 +143,7 @@ export async function SeoLandingPage({ slug }: { slug: string }) {
       <JsonLd value={breadcrumbSchema(crumbs)} />
       <JsonLd value={itemList} />
       <JsonLd value={faqSchema(page.faq)} />
-      <header className="flex flex-col gap-4 rounded-2xl bg-navy p-6 text-white shadow-raised sm:p-9">
+      <header className="flex flex-col gap-4 rounded-2xl bg-brand-navy p-6 text-white shadow-raised sm:p-9">
         <p className="text-[12px] font-bold tracking-[0.14em] text-gold uppercase">ChooLink · Ghana</p>
         <h1 className="max-w-3xl text-[32px] leading-[1.08] font-extrabold tracking-tight sm:text-[42px]">
           {page.h1}

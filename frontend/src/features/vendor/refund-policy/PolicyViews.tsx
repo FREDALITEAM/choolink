@@ -27,7 +27,7 @@ function PolicyDocument({ policy }: { policy: NonNullable<ReturnType<typeof useV
         <h1 className="text-[26px] leading-8 font-extrabold text-navy">{policy.title}</h1>
         <p className="text-[15px] leading-6 text-ink-muted">{policy.summary}</p>
       </div>
-      <div className="max-h-[65vh] overflow-y-auto rounded-xl border border-line bg-white p-4 sm:p-6">
+      <div className="max-h-[65dvh] overflow-y-auto overscroll-contain rounded-xl border border-line bg-surface p-4 sm:p-6">
         <SafeMarkdown source={policy.body} />
       </div>
     </Card>

@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/Button";
 import { FormAlert } from "@/components/ui/FormAlert";
 import { FormField } from "@/components/ui/FormField";
 import { Input } from "@/components/ui/Input";
+import { Logo } from "@/components/ui/Logo";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { ApiError, errorMessage } from "@/lib/api/errors";
 import { applyApiErrors } from "@/lib/api/forms";
@@ -42,8 +43,12 @@ export function LoginForm() {
     setFormError(null);
     try {
       const { data } = await login.mutateAsync(values);
-      // without a `next`, each person lands in their own area: admins in the console, vendors in their workspace
-      const home = data.user.isAdmin ? "/admin" : data.user.vendors.length > 0 ? "/vendor" : "/";
+      // without a `next`, buyers land on Explore, vendors in their workspace, admins in the console
+      const home = data.user.isAdmin
+        ? "/admin"
+        : data.user.vendors.length > 0
+          ? "/vendor"
+          : "/explore";
       window.location.replace(nextRoute(next, home));
     } catch (error) {
       if (error instanceof ApiError && error.key === "phone_not_verified") {
@@ -87,34 +92,46 @@ export function LoginForm() {
   }
 
   return (
-    <main className="grid min-h-dvh bg-white md:grid-cols-[1.02fr_.98fr]">
-      <AuthStoryPanel
-        eyebrow="A little closer to home"
-        title={
-          <>
-            Good food.
-            <br />
-            Good people.
-            <br />
-            <span className="text-gold">Right around you.</span>
-          </>
-        }
-        description="ChooLink brings you closer to delicious meals made by local vendors. Find your next favourite, place an order, and keep your community cooking."
-        firstHighlight="Discover local meals"
-        secondHighlight="Support your community"
-        footer="A better way to find the good stuff around the corner."
-      />
+    <main className="grid min-h-dvh bg-surface md:grid-cols-[1.02fr_.98fr]">
+      <div className="hidden md:flex">
+        <AuthStoryPanel
+          eyebrow="A little closer to home"
+          title={
+            <>
+              Good food.
+              <br />
+              Good people.
+              <br />
+              <span className="text-gold">Right around you.</span>
+            </>
+          }
+          description="ChooLink brings you closer to delicious meals made by local vendors. Find your next favourite, place an order, and keep your community cooking."
+          firstHighlight="Discover local meals"
+          secondHighlight="Support your community"
+          footer="A better way to find the good stuff around the corner."
+        />
+      </div>
 
-      <section className="flex items-center justify-center bg-canvas px-5 py-10 sm:px-10 md:px-8 lg:px-14">
-        <div className="w-full max-w-[440px] rounded-2xl border border-line bg-white p-6 shadow-raised sm:p-8">
-          <div className="mb-8 flex flex-col gap-2">
-            <p className="text-[12px] leading-4 font-bold tracking-[0.14em] text-gold-600 uppercase">
-              Welcome back
-            </p>
-            <h2 className="text-[30px] leading-9 font-extrabold tracking-[-0.035em] text-navy sm:text-[34px]">
+      <section className="flex flex-col items-center justify-start bg-canvas px-4 pt-[calc(1rem+env(safe-area-inset-top))] pb-8 sm:px-8 md:justify-center md:px-8 md:py-10 lg:px-14">
+        <div className="mb-4 flex w-full max-w-[440px] items-center justify-between md:hidden">
+          <Logo />
+          <TextLink
+            href={
+              next
+                ? (`/register?next=${encodeURIComponent(safeNext(next))}` as Route)
+                : "/register"
+            }
+            className="text-[14px] no-underline"
+          >
+            Create account
+          </TextLink>
+        </div>
+        <div className="w-full max-w-[440px] rounded-2xl border border-line bg-surface p-5 shadow-raised sm:p-8">
+          <div className="mb-6 flex flex-col gap-1.5 text-center sm:mb-8">
+            <h1 className="text-[26px] leading-8 font-extrabold tracking-[-0.03em] text-navy sm:text-[32px] sm:leading-9">
               Sign in to ChooLink
-            </h2>
-            <p className="text-[15px] leading-[22px] text-ink-muted">
+            </h1>
+            <p className="text-[14px] leading-5 text-ink-muted sm:text-[15px] sm:leading-[22px]">
               Your next great meal is just around the corner.
             </p>
           </div>

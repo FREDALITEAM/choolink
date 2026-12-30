@@ -238,7 +238,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex min-h-dvh">
-      <aside className="sticky top-0 hidden h-dvh w-70 shrink-0 flex-col gap-6 overflow-y-auto bg-navy-900 p-4 lg:flex">
+      <aside className="sticky top-0 hidden h-dvh w-70 shrink-0 flex-col gap-6 overflow-y-auto overscroll-contain bg-brand-navy-deep p-4 lg:flex">
         <Link
           href="/admin"
           className="w-fit rounded-lg focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"
@@ -253,7 +253,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 border-b border-line bg-white pt-[env(safe-area-inset-top)]">
+        <header className="sticky top-0 z-30 border-b border-line bg-surface/95 pt-[env(safe-area-inset-top)] backdrop-blur-md">
           <div className="flex h-14 items-center gap-3 px-4 md:h-16 md:px-6 lg:px-8">
             <IconButton label="Open menu" className="lg:hidden" onClick={() => setMenuOpen(true)}>
               <Menu size={24} strokeWidth={1.75} aria-hidden />
@@ -277,7 +277,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
         open={menuOpen}
         onOpenChange={setMenuOpen}
         title="Admin console"
-        className="bg-navy-900 [&_button[aria-label=Close]]:text-white [&_h2]:text-white"
+        className="bg-brand-navy-deep [&_button[aria-label=Close]]:text-white [&_h2]:text-white"
       >
         <div className="pb-4">
           <NavList

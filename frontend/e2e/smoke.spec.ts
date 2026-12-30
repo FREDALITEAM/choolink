@@ -45,7 +45,7 @@ test("1. new customer orders a delivery and the order is paid", async ({ page })
     .first()
     .click();
   await page.keyboard.type(code);
-  await expect(page).toHaveURL(/\/(\?.*)?$/, { timeout: 30_000 });
+  await expect(page).toHaveURL(/\/(explore)?(\?.*)?$/, { timeout: 30_000 });
 
   await page.goto(`/meals/${meal.id}`);
   await page.getByRole("button", { name: /^Add to cart/ }).click();

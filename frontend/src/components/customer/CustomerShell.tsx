@@ -5,13 +5,16 @@ import type { Route } from "next";
 import { usePathname } from "next/navigation";
 import dynamic from "next/dynamic";
 import { Suspense, useEffect, type ReactNode } from "react";
-import { Home, Package, UserRound, Users, Compass } from "lucide-react";
+import { Home, Package, Search, UserRound, Users, Compass } from "lucide-react";
 import { SearchForm } from "@/components/customer/SearchForm";
 import { LazyAccountMenu, LazyNotificationsBell } from "@/components/shared/lazy";
 import { BottomNav } from "@/components/shared/BottomNav";
+import { PullToRefresh } from "@/components/shared/PullToRefresh";
+import { PwaPrompts } from "@/components/shared/PwaPrompts";
 import { RefreshAppButton } from "@/components/shared/RefreshAppButton";
 import { Logo } from "@/components/ui/Logo";
 import { Spinner } from "@/components/ui/Spinner";
+import { ActiveOrderPill } from "@/features/orders/ActiveOrderPill";
 import { CartBar } from "@/features/cart/CartBar";
 import { CartButton } from "@/features/cart/CartButton";
 import { useHydrateCart } from "@/features/cart/hooks";
@@ -21,6 +24,7 @@ import { useHydrateFavourites } from "@/features/favourites/hooks";
 import { useUnreadCount } from "@/features/notifications/hooks";
 import { useSetting } from "@/lib/config/ConfigProvider";
 import { useTitleBadge } from "@/lib/hooks/useTitleBadge";
+import { syncAppBadge } from "@/lib/pwa/environment";
 import { cn } from "@/lib/utils";
 
 // The cart drawer and the "start a new order?" dialog stay out of the first page load, but their code is fetched in the
@@ -33,9 +37,9 @@ function OverlayLoading({ label }: { label: string }) {
   return (
     <div
       role="status"
-      className="fixed inset-0 z-50 flex animate-fade-in items-end justify-center bg-navy-900/40 md:items-center"
+      className="fixed inset-0 z-50 flex animate-fade-in items-end justify-center bg-brand-navy-deep/50 md:items-center dark:bg-black/70"
     >
-      <div className="flex w-full items-center justify-center gap-3 rounded-t-2xl bg-white p-6 text-[15px] font-semibold text-navy shadow-raised md:w-auto md:rounded-2xl md:px-8">
+      <div className="flex w-full items-center justify-center gap-3 rounded-t-2xl bg-surface-elevated p-6 text-[15px] font-semibold text-navy shadow-raised md:w-auto md:rounded-2xl md:px-8">
         <Spinner className="size-5" />
         {label}
       </div>
@@ -81,10 +85,16 @@ function CartOverlays() {
   );
 }
 
-/** "(3) ChooLink" in the tab while there are unread notifications. */
+/** "(3) ChooLink" in the tab and home-screen icon badge while there are unread notifications. */
 function UnreadTitle() {
   const me = useMe();
-  useTitleBadge(useUnreadCount(Boolean(me.data)).data ?? 0);
+  const unread = useUnreadCount(Boolean(me.data)).data ?? 0;
+  useTitleBadge(unread);
+
+  useEffect(() => {
+    if (me.data) syncAppBadge(unread);
+  }, [me.data, unread]);
+
   return null;
 }
 
@@ -95,20 +105,32 @@ type NavItem = {
   matches: (path: string) => boolean;
 };
 
-const startsWith = (prefix: string) => (path: string) =>
-  path === prefix || path.startsWith(`${prefix}/`);
+const startsWithAny =
+  (...prefixes: string[]) =>
+  (path: string) =>
+    prefixes.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
 
 const NAV: NavItem[] = [
   { href: "/" as Route, label: "Home", icon: Home, matches: (p) => p === "/" },
-  { href: "/explore" as Route, label: "Explore", icon: Compass, matches: startsWith("/explore") },
+  {
+    href: "/explore" as Route,
+    label: "Explore",
+    icon: Compass,
+    matches: startsWithAny("/explore", "/vendors", "/categories", "/meals"),
+  },
+  { href: "/orders" as Route, label: "Orders", icon: Package, matches: startsWithAny("/orders") },
   {
     href: "/community" as Route,
     label: "Community",
     icon: Users,
-    matches: startsWith("/community"),
+    matches: startsWithAny("/community"),
   },
-  { href: "/orders" as Route, label: "Orders", icon: Package, matches: startsWith("/orders") },
-  { href: "/account" as Route, label: "Account", icon: UserRound, matches: startsWith("/account") },
+  {
+    href: "/account" as Route,
+    label: "Account",
+    icon: UserRound,
+    matches: startsWithAny("/account", "/saved", "/thank-yous", "/notifications"),
+  },
 ];
 
 function useNavItems() {
@@ -157,7 +179,8 @@ export function CustomerShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex min-h-dvh flex-col">
-      <header className="sticky top-0 z-30 border-b border-line bg-white pt-[env(safe-area-inset-top)]">
+      <PullToRefresh />
+      <header className="no-callout sticky top-0 z-30 border-b border-line bg-surface/95 pt-[env(safe-area-inset-top)] backdrop-blur-md">
         <div className="mx-auto flex h-14 w-full max-w-[1200px] items-center gap-3 px-4 md:h-16 md:gap-6 md:px-6 lg:px-8">
           <Link
             href="/"
@@ -174,18 +197,31 @@ export function CustomerShell({ children }: { children: ReactNode }) {
             <DesktopNav />
           </Suspense>
           <div className="ml-auto flex items-center gap-1 md:ml-0">
+            <Link
+              href="/explore"
+              aria-label="Search meals and vendors"
+              className="inline-flex size-11 items-center justify-center rounded-lg text-navy hover:bg-navy-100 focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none md:hidden"
+            >
+              <Search size={22} strokeWidth={1.85} aria-hidden />
+            </Link>
             <RefreshAppButton />
             <CartButton />
             <LazyNotificationsBell />
-            <LazyAccountMenu />
+            <LazyAccountMenu hideTriggerOnMobile />
           </div>
         </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-[1200px] flex-1 flex-col px-4 pt-4 pb-[calc(8.5rem+env(safe-area-inset-bottom))] md:px-6 md:pt-6 md:pb-10 lg:px-8">
+      <main className="mx-auto flex w-full max-w-[1200px] flex-1 flex-col px-4 pt-4 pb-[calc(10rem+env(safe-area-inset-bottom))] md:px-6 md:pt-6 md:pb-10 lg:px-8">
         {children}
       </main>
 
+      <Suspense fallback={null}>
+        <PwaPrompts area="customer" />
+      </Suspense>
+      <Suspense fallback={null}>
+        <ActiveOrderPill />
+      </Suspense>
       <Suspense fallback={null}>
         <CartBar />
       </Suspense>

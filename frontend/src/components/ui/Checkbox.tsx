@@ -44,10 +44,10 @@ export function Checkbox({
         checked={checked}
         onCheckedChange={(next) => onCheckedChange?.(next === true)}
         disabled={disabled}
-        className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md border border-ink-muted bg-white transition-colors focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-1 focus-visible:outline-none aria-[invalid=true]:border-danger data-[state=checked]:border-navy data-[state=checked]:bg-navy"
+        className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md border border-ink-muted bg-surface transition-colors focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-1 focus-visible:outline-none aria-[invalid=true]:border-danger data-[state=checked]:border-brand-navy data-[state=checked]:bg-brand-navy dark:data-[state=checked]:border-gold dark:data-[state=checked]:bg-gold"
         {...aria}
       >
-        <RadixCheckbox.Indicator className="text-white">
+        <RadixCheckbox.Indicator className="text-white dark:text-brand-navy-deep">
           <Check size={16} strokeWidth={2.5} aria-hidden />
         </RadixCheckbox.Indicator>
       </RadixCheckbox.Root>

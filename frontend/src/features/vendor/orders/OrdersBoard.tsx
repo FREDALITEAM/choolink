@@ -5,7 +5,7 @@ import type { Route } from "next";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { Activity, Bike, ChefHat, ChevronRight, Inbox, ShoppingBag } from "lucide-react";
+import { Activity, Bike, ChefHat, ChevronRight, Inbox, ShoppingBag, TimerOff } from "lucide-react";
 import { CountdownPill } from "@/components/shared/CountdownPill";
 import { LastSynced } from "@/components/shared/LastSynced";
 import { StatusBadge } from "@/components/shared/StatusBadge";
@@ -21,8 +21,10 @@ import { Pagination } from "@/components/ui/Pagination";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Tabs } from "@/components/ui/Tabs";
 import type { VendorOrderDto } from "@/lib/api/types/vendor";
+import type { OrderStatus } from "@/lib/api/types/order";
 import { formatDateTime, formatRelative } from "@/lib/format/dates";
 import { formatGhs } from "@/lib/format/money";
+import { currentServerTimeMs } from "@/lib/time/server-clock";
 import { useIsMobile } from "@/lib/hooks/useMediaQuery";
 import { useNowMinute } from "@/lib/hooks/useNowMinute";
 import { useDebouncedValue } from "@/lib/hooks/useDebouncedValue";
@@ -32,7 +34,7 @@ import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { useVendor } from "../VendorContext";
 import { useOrderAction, useVendorOrders, vendorKeys, type OrderBucket } from "../hooks";
-import { ACTIVE_GROUPS, VENDOR_STATUS_TEXT } from "./actions";
+import { ACTIVE_GROUPS, isAcceptanceOverdue, VENDOR_STATUS_TEXT } from "./actions";
 import { OrderNumber } from "@/components/shared/OrderNumber";
 
 export const orderHref = (id: string) => `/vendor/orders/${id}` as Route;
@@ -42,6 +44,18 @@ export function itemsSummary(order: VendorOrderDto) {
   return names.length > 2
     ? `${names.slice(0, 2).join(", ")}, +${names.length - 2} more`
     : names.join(", ");
+}
+
+function historyEventDate(order: VendorOrderDto, nowMs: number): string {
+  if (order.status === "CANCELLED")
+    return order.timestamps.cancelledAt ?? order.timestamps.paidAt ?? order.timestamps.createdAt;
+  if (order.status === "REJECTED")
+    return order.timestamps.rejectedAt ?? order.timestamps.paidAt ?? order.timestamps.createdAt;
+  if (order.status === "COMPLETED")
+    return order.timestamps.completedAt ?? order.timestamps.paidAt ?? order.timestamps.createdAt;
+  if (isAcceptanceOverdue(order, nowMs))
+    return order.acceptBy ?? order.timestamps.paidAt ?? order.timestamps.createdAt;
+  return order.timestamps.paidAt ?? order.timestamps.createdAt;
 }
 
 function QuickAccept({ order }: { order: VendorOrderDto }) {
@@ -56,6 +70,11 @@ function QuickAccept({ order }: { order: VendorOrderDto }) {
       loading={isPending}
       loadingLabel="Accepting…"
       onClick={async () => {
+        if (order.acceptBy && Date.parse(order.acceptBy) <= currentServerTimeMs()) {
+          toast.info("The acceptance time has passed. ChooLink will refund the customer.");
+          void queryClient.invalidateQueries({ queryKey: vendorKeys.orders(active.id) });
+          return;
+        }
         try {
           const updated = await mutateAsync({ type: "accept" });
           toast.success(
@@ -95,6 +114,7 @@ export function BoardCard({ order }: { order: VendorOrderDto }) {
   const now = useNowMinute();
   const [overdue, setOverdue] = useState(false);
   const isNew = order.status === "AWAITING_ACCEPTANCE";
+  const acceptanceExpired = isNew && (overdue || isAcceptanceOverdue(order, currentServerTimeMs()));
   const paid = order.timestamps.paidAt;
 
   return (
@@ -102,7 +122,7 @@ export function BoardCard({ order }: { order: VendorOrderDto }) {
       className={cn(
         "flex flex-col gap-3 p-4 transition-colors",
         isNew && "border-gold/60 bg-gold-100/40",
-        overdue && "border-danger bg-danger-50",
+        acceptanceExpired && "border-danger/40 bg-danger-50",
       )}
     >
       <div className="flex items-start justify-between gap-3">
@@ -112,12 +132,18 @@ export function BoardCard({ order }: { order: VendorOrderDto }) {
           reference={order.code}
           size="md"
         />
-        <StatusBadge
-          kind="order"
-          status={order.status}
-          timedOut={order.timedOut === true}
-          statusLabel={order.statusLabel}
-        />
+        {acceptanceExpired ? (
+          <Badge tone="danger" className="normal-case">
+            <TimerOff size={13} strokeWidth={1.8} aria-hidden /> Time up
+          </Badge>
+        ) : (
+          <StatusBadge
+            kind="order"
+            status={order.status}
+            timedOut={order.timedOut === true}
+            statusLabel={order.statusLabel}
+          />
+        )}
       </div>
       <Link
         href={orderHref(order.id)}
@@ -128,11 +154,13 @@ export function BoardCard({ order }: { order: VendorOrderDto }) {
             <span className="max-w-full truncate text-[13px] font-semibold text-ink">
               {order.recipientName}
             </span>
-            {isNew ? (
+            {isNew && !acceptanceExpired ? (
               <span className="text-[12px] text-ink-muted">Number given when you accept</span>
             ) : null}
             <span className="text-[13px] leading-[18px] text-ink-muted">
-              {order.status === "REJECTED" && order.timedOut === true
+              {acceptanceExpired
+                ? "Acceptance time passed"
+                : order.status === "REJECTED" && order.timedOut === true
                 ? (order.statusLabel ?? "Time up")
                 : VENDOR_STATUS_TEXT[order.status]}
               {paid && now !== null ? ` · paid ${formatRelative(paid, new Date(now))}` : ""}
@@ -162,7 +190,17 @@ export function BoardCard({ order }: { order: VendorOrderDto }) {
           ) : null}
         </div>
       </Link>
-      {isNew && order.acceptBy ? (
+      {acceptanceExpired ? (
+        <div
+          role="status"
+          className="flex flex-col gap-1 rounded-xl border border-danger/30 bg-danger-50 p-3 text-[14px] leading-5 text-ink"
+        >
+          <p className="flex items-center gap-2 font-bold text-danger">
+            <TimerOff size={18} strokeWidth={1.8} aria-hidden /> Acceptance time passed
+          </p>
+          <p>You can no longer accept this order. ChooLink will refund the customer.</p>
+        </div>
+      ) : isNew && order.acceptBy ? (
         <div className="flex flex-col gap-3">
           <CountdownPill
             until={order.acceptBy}
@@ -173,13 +211,7 @@ export function BoardCard({ order }: { order: VendorOrderDto }) {
               void queryClient.invalidateQueries({ queryKey: vendorKeys.orders(active.id) });
             }}
           />
-          {overdue ? (
-            <p className="text-[13px] leading-[18px] font-semibold text-danger">
-              Time to accept has passed. ChooLink will refund the customer.
-            </p>
-          ) : (
-            <QuickAccept order={order} />
-          )}
+          <QuickAccept order={order} />
         </div>
       ) : null}
     </Card>
@@ -198,9 +230,16 @@ function BoardSkeleton() {
   );
 }
 
-function useBucket(bucket: OrderBucket, page = 1, q = "", date = "") {
+function useBucket(
+  bucket: OrderBucket,
+  page = 1,
+  q = "",
+  date = "",
+  status?: OrderStatus,
+  enabled = true,
+) {
   const { active } = useVendor();
-  return useVendorOrders(active.id, bucket, page, true, { q, date });
+  return useVendorOrders(active.id, bucket, page, enabled, { q, date, status });
 }
 
 function LiveColumn({
@@ -251,7 +290,9 @@ function NewList({ q, date }: { q: string; date: string }) {
         retrying={query.isFetching}
       />
     );
-  const orders = query.data.data;
+  const orders = query.data.data.filter(
+    (order) => !isAcceptanceOverdue(order, currentServerTimeMs()),
+  );
   if (orders.length === 0)
     return (
       <EmptyState
@@ -320,18 +361,100 @@ function ActiveList({ q, date }: { q: string; date: string }) {
   );
 }
 
-function History({ q, date }: { q: string; date: string }) {
+function History({
+  q,
+  date,
+}: {
+  q: string;
+  date: string;
+}) {
   const router = useRouter();
   const [page, setPage] = useState(1);
-  const query = useBucket("history", page, q, date);
-  if (query.isError)
+  const [filter, setFilter] = useState<"all" | "completed" | "unsuccessful">("all");
+  const query = useBucket("history", page, q, date, undefined, filter === "all");
+  const completedQuery = useBucket(
+    "history",
+    page,
+    q,
+    date,
+    "COMPLETED",
+    filter === "completed",
+  );
+  const rejectedQuery = useBucket(
+    "history",
+    page,
+    q,
+    date,
+    "REJECTED",
+    filter === "unsuccessful",
+  );
+  const cancelledQuery = useBucket(
+    "history",
+    page,
+    q,
+    date,
+    "CANCELLED",
+    filter === "unsuccessful",
+  );
+  const overdueQuery = useBucket(
+    "new",
+    1,
+    q,
+    date,
+    undefined,
+    filter !== "completed",
+  );
+  const now = currentServerTimeMs();
+  const filteredError =
+    filter === "completed"
+      ? completedQuery.error
+      : filter === "unsuccessful"
+        ? rejectedQuery.error ?? cancelledQuery.error ?? overdueQuery.error
+        : query.error ?? overdueQuery.error;
+  const filteredPending =
+    filter === "completed"
+      ? completedQuery.isPending
+      : filter === "unsuccessful"
+        ? rejectedQuery.isPending || cancelledQuery.isPending || overdueQuery.isPending
+        : query.isPending || overdueQuery.isPending;
+  const filteredFetching =
+    filter === "completed"
+      ? completedQuery.isFetching
+      : filter === "unsuccessful"
+        ? rejectedQuery.isFetching || cancelledQuery.isFetching || overdueQuery.isFetching
+        : query.isFetching || overdueQuery.isFetching;
+  if (filteredError)
     return (
       <ErrorState
-        error={query.error}
-        onRetry={() => void query.refetch()}
-        retrying={query.isFetching}
+        error={filteredError}
+        onRetry={() => {
+          if (filter === "completed") void completedQuery.refetch();
+          else if (filter === "unsuccessful") {
+            void rejectedQuery.refetch();
+            void cancelledQuery.refetch();
+            void overdueQuery.refetch();
+          } else {
+            void query.refetch();
+            void overdueQuery.refetch();
+          }
+        }}
+        retrying={filteredFetching}
       />
     );
+
+  const overdueOrders =
+    page === 1
+      ? (overdueQuery.data?.data.filter((order) => isAcceptanceOverdue(order, now)) ?? [])
+      : [];
+  const orders =
+    filter === "completed"
+      ? (completedQuery.data?.data ?? [])
+      : filter === "unsuccessful"
+        ? [...(rejectedQuery.data?.data ?? []), ...(cancelledQuery.data?.data ?? []), ...overdueOrders]
+        : [...(query.data?.data ?? []), ...overdueOrders];
+  const visibleOrders = [...new Map(orders.map((order) => [order.id, order])).values()].sort(
+    (a, b) => Date.parse(b.timestamps.createdAt) - Date.parse(a.timestamps.createdAt),
+  );
 
   const columns: Column<VendorOrderDto>[] = [
     {
@@ -347,10 +470,9 @@ function History({ q, date }: { q: string; date: string }) {
       ),
     },
     {
-      key: "paid",
-      header: "Paid",
-      cell: (o) => (o.timestamps.paidAt ? formatDateTime(o.timestamps.paidAt) : "—"),
-      hideOnMobile: true,
+      key: "date",
+      header: "Date",
+      cell: (o) => formatDateTime(historyEventDate(o, now)),
     },
     { key: "items", header: "Items", cell: itemsSummary, hideOnMobile: true },
     {
@@ -360,7 +482,7 @@ function History({ q, date }: { q: string; date: string }) {
         <StatusBadge
           kind="order"
           status={o.status}
-          timedOut={o.timedOut === true}
+          timedOut={o.timedOut === true || isAcceptanceOverdue(o, now)}
           statusLabel={o.statusLabel}
         />
       ),
@@ -377,31 +499,77 @@ function History({ q, date }: { q: string; date: string }) {
 
   return (
     <div className="flex flex-col gap-4">
+      <div role="group" aria-label="Filter order history" className="flex flex-wrap gap-2">
+        {([
+          ["all", "All"],
+          ["completed", "Completed"],
+          ["unsuccessful", "Unsuccessful"],
+        ] as const).map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            aria-pressed={filter === value}
+            onClick={() => {
+              setFilter(value);
+              setPage(1);
+            }}
+            className={cn(
+              "min-h-10 touch-manipulation rounded-lg px-3 text-[13px] leading-5 font-semibold focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none",
+              filter === value
+                ? "bg-navy text-white"
+                : "border border-line bg-surface text-ink hover:bg-navy-50",
+            )}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
       <DataTable
-        caption="Finished orders"
+        caption={filter === "unsuccessful" ? "Unsuccessful orders" : "Order history"}
         columns={columns}
-        rows={query.data?.data ?? []}
+        rows={visibleOrders}
         getRowId={(o) => o.id}
         onRowClick={(o) => router.push(orderHref(o.id))}
-        loading={query.isPending}
+        loading={filteredPending}
         empty={
           <EmptyState
-            title="No finished orders yet"
-            description="Completed, rejected and cancelled orders appear here."
+            title={filter === "unsuccessful" ? "No unsuccessful orders" : "No orders here yet"}
+            description={
+              filter === "unsuccessful"
+                ? "Timed-out, rejected and cancelled orders appear here."
+                : "Completed, timed-out and cancelled orders appear here."
+            }
           />
         }
       />
-      {query.data?.meta?.totalPages && query.data.meta.totalPages > 1 ? (
+      {(() => {
+        const totalPages =
+          filter === "completed"
+            ? completedQuery.data?.meta?.totalPages
+            : filter === "unsuccessful"
+              ? Math.max(
+                  rejectedQuery.data?.meta?.totalPages ?? 1,
+                  cancelledQuery.data?.meta?.totalPages ?? 1,
+                )
+              : query.data?.meta?.totalPages;
+        const total =
+          filter === "completed"
+            ? completedQuery.data?.meta?.total
+            : filter === "unsuccessful"
+              ? (rejectedQuery.data?.meta?.total ?? 0) + (cancelledQuery.data?.meta?.total ?? 0)
+              : query.data?.meta?.total;
+        return totalPages && totalPages > 1 ? (
         <Pagination
           meta={{
-            page: query.data.meta.page ?? page,
-            totalPages: query.data.meta.totalPages,
-            total: query.data.meta.total,
+            page,
+            totalPages,
+            total,
           }}
           onPageChange={setPage}
-          disabled={query.isFetching}
+          disabled={filteredFetching}
         />
-      ) : null}
+        ) : null;
+      })()}
     </div>
   );
 }
@@ -409,7 +577,7 @@ function History({ q, date }: { q: string; date: string }) {
 function CountBadge({ count }: { count: number | undefined }) {
   if (!count) return null;
   return (
-    <span className="rounded-full bg-gold px-2 text-[12px] leading-5 font-bold text-navy tabular-nums">
+    <span className="rounded-full bg-gold px-2 text-[12px] leading-5 font-bold text-brand-navy-deep tabular-nums">
       {count}
     </span>
   );
@@ -421,6 +589,7 @@ export function OrdersBoard() {
   const q = useDebouncedValue(search.trim().slice(0, 60), 300);
   const [day, setDay] = useState("today");
   const [customDate, setCustomDate] = useState("");
+  const now = currentServerTimeMs();
   const today = ghanaDay();
   const date =
     day === "today"
@@ -431,12 +600,15 @@ export function OrdersBoard() {
           ? ""
           : customDate;
   const newBucket = useBucket("new", 1, q, date);
-  const newCount = newBucket.data?.data.length;
+  const newOrders = newBucket.data?.data ?? [];
+  const newCount = newBucket.data
+    ? newOrders.filter((order) => !isAcceptanceOverdue(order, now)).length
+    : undefined;
   const activeCount = useBucket("active", 1, q, date).data?.data.filter(
     (o) => o.status !== "AWAITING_ACCEPTANCE",
   ).length;
   const searchAndDate = (
-    <div className="grid gap-3 rounded-xl border border-line bg-white p-3 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
+    <div className="grid gap-3 rounded-xl border border-line bg-surface p-3 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
       <div className="relative min-w-0">
         <label htmlFor="vendor-order-search" className="sr-only">
           Search orders
@@ -478,7 +650,7 @@ export function OrdersBoard() {
               setDay(event.target.value);
             }
           }}
-          className="min-h-11 rounded-lg border border-line bg-white px-3 text-[14px] text-ink focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"
+          className="min-h-11 rounded-lg border border-line bg-surface px-3 text-[14px] text-ink focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"
         >
           <option value="today">Today</option>
           <option value="yesterday">Yesterday</option>
@@ -555,7 +727,9 @@ export function OrdersBoard() {
             {
               value: "history",
               label: "History",
-              content: <History key={`${q}-${date}`} q={q} date={date} />,
+              content: (
+                <History key={`${q}-${date}`} q={q} date={date} />
+              ),
             },
           ]}
         />
@@ -599,7 +773,9 @@ export function OrdersBoard() {
           {
             value: "history",
             label: "History",
-            content: <History key={`${q}-${date}`} q={q} date={date} />,
+            content: (
+              <History key={`${q}-${date}`} q={q} date={date} />
+            ),
           },
         ]}
       />

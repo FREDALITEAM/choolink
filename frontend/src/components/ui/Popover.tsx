@@ -24,7 +24,7 @@ export function Popover({ trigger, label, children, align = "center", className 
           sideOffset={6}
           collisionPadding={16}
           className={cn(
-            "z-50 w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-line bg-white p-4 text-[15px] text-ink shadow-raised focus-visible:outline-none data-[state=open]:animate-pop-in",
+            "z-50 w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-line bg-surface-elevated p-4 text-[15px] text-ink shadow-raised focus-visible:outline-none data-[state=open]:animate-pop-in",
             className,
           )}
         >

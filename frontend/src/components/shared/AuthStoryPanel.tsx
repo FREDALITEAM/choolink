@@ -23,7 +23,7 @@ export function AuthStoryPanel({
   return (
     <section
       aria-label="About ChooLink"
-      className="relative isolate flex min-h-[390px] flex-col overflow-hidden bg-gradient-to-br from-navy-900 via-navy to-navy-700 px-6 py-7 text-white sm:px-10 sm:py-9 md:min-h-dvh md:px-12 md:py-10 lg:px-16"
+      className="relative isolate flex min-h-[390px] flex-col overflow-hidden bg-gradient-to-br from-brand-navy-deep via-brand-navy to-brand-navy-mid px-6 py-7 text-white sm:px-10 sm:py-9 md:min-h-dvh md:px-12 md:py-10 lg:px-16"
     >
       <div
         aria-hidden

@@ -62,7 +62,7 @@ export function DataTable<Row>({
 
   return (
     <div className={className}>
-      <div className="hidden max-h-[70dvh] overflow-auto rounded-xl border border-line bg-white md:block">
+      <div className="hidden max-h-[70dvh] overflow-auto overscroll-contain rounded-xl border border-line bg-surface md:block">
         <table className="w-full border-collapse text-left text-[15px]">
           <caption className="sr-only">{caption}</caption>
           <thead className="sticky top-0 z-10 bg-navy-50">
@@ -128,7 +128,7 @@ export function DataTable<Row>({
       >
         {loading
           ? Array.from({ length: 3 }, (_, i) => (
-              <li key={i} className="rounded-xl border border-line bg-white p-4">
+              <li key={i} className="rounded-xl border border-line bg-surface p-4">
                 <Skeleton className="mb-3 h-5 w-2/3" />
                 <Skeleton className="h-4 w-full" />
               </li>
@@ -140,7 +140,7 @@ export function DataTable<Row>({
                 onClick={onRowClick ? clickRow(row) : undefined}
                 onKeyDown={onRowClick ? activate(row) : undefined}
                 className={cn(
-                  "rounded-xl border border-line bg-white p-4 shadow-card",
+                  "rounded-xl border border-line bg-surface p-4 shadow-card",
                   onRowClick &&
                     "cursor-pointer focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none",
                 )}

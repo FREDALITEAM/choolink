@@ -8,9 +8,9 @@ const iconButtonVariants = cva(
     variants: {
       variant: {
         ghost: "text-navy hover:bg-navy-100",
-        outline: "border border-line bg-white text-navy hover:bg-navy-50",
-        gold: "bg-gold text-navy hover:bg-gold-600",
-        navy: "bg-navy text-white hover:bg-navy-700",
+        outline: "border border-line bg-surface text-navy hover:bg-navy-50",
+        gold: "bg-gold text-brand-navy-deep hover:bg-gold-600",
+        navy: "bg-brand-navy text-white hover:bg-brand-navy-mid",
       },
       size: { sm: "size-9", md: "size-11", lg: "size-13" },
       round: { true: "rounded-full", false: "" },

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import type { Route } from "next";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
@@ -29,6 +30,8 @@ import { LazyAccountMenu } from "@/components/shared/lazy";
 import { LazyNotificationsBell } from "@/components/shared/lazy";
 import { RefreshAppButton } from "@/components/shared/RefreshAppButton";
 import { BottomNav } from "@/components/shared/BottomNav";
+import { PullToRefresh } from "@/components/shared/PullToRefresh";
+import { PwaPrompts } from "@/components/shared/PwaPrompts";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { Logo } from "@/components/ui/Logo";
 import { Select } from "@/components/ui/Select";
@@ -146,18 +149,45 @@ export function VendorShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex min-h-dvh">
-      <aside className="sticky top-0 hidden h-dvh w-70 shrink-0 flex-col gap-5 overflow-y-auto overscroll-contain border-r border-line bg-white p-4 md:flex">
+      <PullToRefresh />
+      <aside className="sticky top-0 hidden h-dvh w-70 shrink-0 flex-col gap-5 overflow-y-auto overscroll-contain border-r border-line bg-surface p-4 md:flex">
         <Link
           href="/"
           className="w-fit rounded-lg focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"
         >
           <Logo />
         </Link>
-        <div className="flex flex-col gap-1 rounded-xl bg-navy-50 p-3">
-          <p className="line-clamp-2 text-[15px] leading-5 font-semibold text-navy">
-            {active.name}
-          </p>
-          <StatusBadge kind="vendor" status={active.status} className="w-fit" />
+        <div className="relative flex flex-col gap-1.5 overflow-hidden rounded-xl border border-line bg-navy-50 p-3">
+          {vendor.data?.coverUrl ? (
+            <Image
+              src={vendor.data.coverUrl}
+              alt=""
+              fill
+              unoptimized
+              sizes="260px"
+              className="object-cover opacity-20"
+            />
+          ) : null}
+          <div className="relative flex items-center gap-2.5">
+            {vendor.data?.logoUrl ? (
+              <span className="relative size-9 shrink-0 overflow-hidden rounded-lg border border-line bg-surface">
+                <Image
+                  src={vendor.data.logoUrl}
+                  alt=""
+                  fill
+                  unoptimized
+                  sizes="36px"
+                  className="object-cover"
+                />
+              </span>
+            ) : null}
+            <div className="min-w-0">
+              <p className="line-clamp-2 text-[15px] leading-5 font-semibold text-navy">
+                {active.name}
+              </p>
+              <StatusBadge kind="vendor" status={active.status} className="mt-1 w-fit" />
+            </div>
+          </div>
         </div>
         <nav aria-label="Vendor" className="flex flex-col gap-1">
           <p className="px-3 pb-1 text-[11px] leading-4 font-bold tracking-[0.12em] text-ink-muted uppercase">
@@ -172,7 +202,7 @@ export function VendorShell({ children }: { children: ReactNode }) {
                 aria-current={current ? "page" : undefined}
                 className={cn(
                   "flex h-11 items-center gap-3 rounded-lg px-3 text-[15px] font-semibold focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none",
-                  current ? "bg-navy text-white shadow-card" : "text-ink hover:bg-navy-50",
+                  current ? "bg-brand-navy text-white shadow-card" : "text-ink hover:bg-navy-50",
                 )}
               >
                 <item.icon size={20} strokeWidth={1.75} aria-hidden />
@@ -203,7 +233,7 @@ export function VendorShell({ children }: { children: ReactNode }) {
                     aria-current={current ? "page" : undefined}
                     className={cn(
                       "flex h-11 items-center gap-3 rounded-lg px-3 text-[15px] font-semibold focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none",
-                      current ? "bg-navy text-white shadow-card" : "text-ink hover:bg-navy-50",
+                      current ? "bg-brand-navy text-white shadow-card" : "text-ink hover:bg-navy-50",
                     )}
                   >
                     <item.icon size={20} strokeWidth={1.75} aria-hidden />
@@ -220,7 +250,7 @@ export function VendorShell({ children }: { children: ReactNode }) {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 border-b border-line bg-white pt-[env(safe-area-inset-top)]">
+        <header className="sticky top-0 z-30 border-b border-line bg-surface/95 pt-[env(safe-area-inset-top)] backdrop-blur-md">
           <div className="flex h-14 items-center gap-3 px-4 md:h-16 md:px-6 lg:px-8">
             <Link
               href={"/vendor" as Route}
@@ -273,6 +303,8 @@ export function VendorShell({ children }: { children: ReactNode }) {
           {children}
         </main>
       </div>
+
+      <PwaPrompts area="vendor" />
 
       <BottomNav
         label="Vendor"

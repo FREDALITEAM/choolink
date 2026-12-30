@@ -47,7 +47,7 @@ export function RadioCardGroup({
           key={option.value}
           value={option.value}
           disabled={option.disabled}
-          className="group relative flex min-h-16 items-start gap-3 rounded-xl border border-line bg-white p-4 text-left transition-colors hover:border-navy-700 focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-1 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:border-navy data-[state=checked]:bg-navy-50"
+          className="group relative flex min-h-16 items-start gap-3 rounded-xl border border-line bg-surface p-4 text-left transition-colors hover:border-navy/50 focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-1 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:border-navy data-[state=checked]:bg-navy-50"
         >
           {option.icon ? <span className="mt-0.5 shrink-0 text-navy">{option.icon}</span> : null}
           <span className="flex flex-1 flex-col">
@@ -60,7 +60,7 @@ export function RadioCardGroup({
           </span>
           <span
             aria-hidden
-            className="flex size-6 shrink-0 items-center justify-center rounded-full border border-ink-muted bg-white text-white group-data-[state=checked]:border-navy group-data-[state=checked]:bg-navy"
+            className="flex size-6 shrink-0 items-center justify-center rounded-full border border-ink-muted bg-surface text-white group-data-[state=checked]:border-brand-navy group-data-[state=checked]:bg-brand-navy dark:text-brand-navy-deep dark:group-data-[state=checked]:border-gold dark:group-data-[state=checked]:bg-gold"
           >
             <RadioGroup.Indicator>
               <Check size={14} strokeWidth={3} />

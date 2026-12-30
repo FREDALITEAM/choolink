@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import {
@@ -63,6 +64,13 @@ const ICONS: Record<string, LucideIcon> = {
 
 const dayKey = (iso: string | number) => new Date(iso).toISOString().slice(0, 10); // UTC = Ghana time
 
+function vendorOrderId(notification: NotificationDto): string | null {
+  const dataOrderId = notification.data?.orderId;
+  if (typeof dataOrderId === "string" && dataOrderId) return dataOrderId;
+  const match = notification.url?.match(/^\/vendor\/orders\/([^/?#]+)/);
+  return match?.[1] ?? null;
+}
+
 export function NotificationItems({
   items,
   compact,
@@ -75,12 +83,41 @@ export function NotificationItems({
   const router = useRouter();
   const now = useNowMinute();
   const { markRead } = useMarkRead();
+  const supersededRead = useRef(new Set<string>());
+  const closedOrderIds = new Set(
+    items
+      .filter(
+        (notification) =>
+          notification.type === "VENDOR_ORDER_TIMED_OUT" ||
+          notification.type === "VENDOR_ORDER_CANCELLED",
+      )
+      .map(vendorOrderId)
+      .filter((orderId): orderId is string => orderId !== null),
+  );
+  const staleNewOrders = items.filter(
+    (notification) =>
+      notification.type === "VENDOR_NEW_ORDER" &&
+      closedOrderIds.has(vendorOrderId(notification) ?? ""),
+  );
+  useEffect(() => {
+    const unreadIds = staleNewOrders
+      .filter((notification) => !notification.read && !supersededRead.current.has(notification.id))
+      .map((notification) => notification.id);
+    if (unreadIds.length === 0) return;
+    unreadIds.forEach((id) => supersededRead.current.add(id));
+    markRead(unreadIds);
+  }, [markRead, staleNewOrders]);
+
+  const visibleItems = items.filter((notification) => !staleNewOrders.includes(notification));
   const today = now === null ? null : dayKey(now);
   const groups = [
-    { title: "Today", items: items.filter((n) => today !== null && dayKey(n.createdAt) === today) },
+    {
+      title: "Today",
+      items: visibleItems.filter((n) => today !== null && dayKey(n.createdAt) === today),
+    },
     {
       title: "Earlier",
-      items: items.filter((n) => today === null || dayKey(n.createdAt) !== today),
+      items: visibleItems.filter((n) => today === null || dayKey(n.createdAt) !== today),
     },
   ].filter((g) => g.items.length > 0);
 

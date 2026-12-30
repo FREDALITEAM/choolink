@@ -10,7 +10,7 @@ type GridProps = {
   priorityCount?: number;
 };
 
-/** A responsive grid of meal cards with quick add. Server-rendered; only the "+" buttons hydrate. */
+/** A responsive grid of meal cards. Server-rendered for fast load. */
 export function MealGrid({ meals, className, cardClassName, priorityCount = 0 }: GridProps) {
   return (
     <ul className={cn("grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 lg:grid-cols-4", className)}>
@@ -18,7 +18,6 @@ export function MealGrid({ meals, className, cardClassName, priorityCount = 0 }:
         <li key={meal.id}>
           <FoodCard
             meal={meal}
-            quickAdd
             priority={index < priorityCount}
             className={cardClassName}
           />
@@ -44,7 +43,6 @@ export function MealRow({
         <FoodCard
           key={meal.id}
           meal={meal}
-          quickAdd
           className={cn("w-44 shrink-0 sm:w-52 md:w-60", cardClassName)}
         />
       ))}

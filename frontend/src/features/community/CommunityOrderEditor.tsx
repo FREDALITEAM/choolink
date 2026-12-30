@@ -178,7 +178,7 @@ export function CommunityOrderEditor({ order, open, onOpenChange, onRemovePost }
       onOpenChange={onOpenChange}
       title={order.paymentMode === "COMMUNITY" ? "Edit request" : "Edit meal"}
       description="Update meal quantities and extras."
-      className="max-h-[calc(100dvh-1rem)] max-w-2xl !gap-0 !overflow-hidden !p-0 sm:max-h-[calc(100dvh-2rem)] [&>div:first-child]:shrink-0 [&>div:first-child]:border-b [&>div:first-child]:border-line [&>div:first-child]:p-4 sm:[&>div:first-child]:p-5 [&>div:last-child]:shrink-0 [&>div:last-child]:border-t [&>div:last-child]:border-line [&>div:last-child]:bg-white [&>div:last-child]:p-4 sm:[&>div:last-child]:px-5"
+      className="max-h-[calc(100dvh-1rem)] max-w-2xl !gap-0 !overflow-hidden !p-0 sm:max-h-[calc(100dvh-2rem)] [&>div:first-child]:shrink-0 [&>div:first-child]:border-b [&>div:first-child]:border-line [&>div:first-child]:p-4 sm:[&>div:first-child]:p-5 [&>div:last-child]:shrink-0 [&>div:last-child]:border-t [&>div:last-child]:border-line [&>div:last-child]:bg-surface [&>div:last-child]:p-4 sm:[&>div:last-child]:px-5"
       footer={
         <>
           <Button
@@ -244,7 +244,7 @@ export function CommunityOrderEditor({ order, open, onOpenChange, onRemovePost }
               <section
                 key={line.key}
                 aria-label={mealName}
-                className="overflow-hidden rounded-2xl border border-navy-100 bg-white shadow-sm"
+                className="overflow-hidden rounded-2xl border border-navy-100 bg-surface shadow-sm"
               >
                 <div className="bg-navy-50/70 p-3 sm:p-4">
                   <div className="flex items-start justify-between gap-3">
@@ -281,7 +281,7 @@ export function CommunityOrderEditor({ order, open, onOpenChange, onRemovePost }
                       ) : null}
                     </div>
                     <div
-                      className="flex h-10 shrink-0 items-center rounded-xl border border-line bg-white p-0.5"
+                      className="flex h-10 shrink-0 items-center rounded-xl border border-line bg-surface p-0.5"
                       aria-label={`Quantity of ${mealName}`}
                     >
                       <Button
@@ -340,7 +340,7 @@ export function CommunityOrderEditor({ order, open, onOpenChange, onRemovePost }
                     <span className="text-[12px] leading-4 text-ink-muted">For this meal</span>
                   </div>
                   {meal?.extras.length ? (
-                    <ul className="divide-y divide-line rounded-xl border border-line bg-white">
+                    <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
                       {meal.extras.map((extra) => {
                         const selectedTotal = line.extras
                           .filter((entry) => entry.extraId === extra.id)
@@ -348,14 +348,14 @@ export function CommunityOrderEditor({ order, open, onOpenChange, onRemovePost }
                         return (
                           <li
                             key={extra.id}
-                            className="overflow-hidden rounded-xl border border-line bg-white shadow-sm"
+                            className="overflow-hidden rounded-xl border border-line bg-surface shadow-sm"
                           >
                             <div className="relative flex items-start justify-between gap-2 border-b border-gold/25 bg-gradient-to-r from-gold-100/80 to-gold-50/40 px-3.5 py-2.5">
                               <span aria-hidden className="absolute inset-y-0 left-0 w-1 bg-gold" />
                               <p className="pl-1 text-[15px] leading-5 font-bold text-navy">
                                 {extra.name}
                               </p>
-                              <p className="shrink-0 rounded-full border border-gold/25 bg-white/80 px-2.5 py-1 text-[12px] leading-4 font-semibold text-ink-muted">
+                              <p className="shrink-0 rounded-full border border-gold/25 bg-surface/80 px-2.5 py-1 text-[12px] leading-4 font-semibold text-ink-muted">
                                 {extra.hasPriceOptions ? "from " : ""}
                                 {formatGhs(extra.priceGhs)}
                               </p>

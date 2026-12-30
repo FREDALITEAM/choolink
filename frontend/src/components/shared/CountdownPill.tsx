@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Timer } from "lucide-react";
 import { currentServerTimeMs } from "@/lib/time/server-clock";
 import { cn } from "@/lib/utils";
@@ -26,6 +26,12 @@ function format(totalSeconds: number) {
 export function CountdownPill({ until, purpose, onExpire, className }: Props) {
   // The clock is read after mount, never during render, so server and browser agree on the first paint.
   const [now, setNow] = useState<number | null>(null);
+  const onExpireRef = useRef(onExpire);
+  const expiredFor = useRef<string | null>(null);
+
+  useEffect(() => {
+    onExpireRef.current = onExpire;
+  }, [onExpire]);
 
   useEffect(() => {
     const tick = () => setNow(currentServerTimeMs());
@@ -46,8 +52,10 @@ export function CountdownPill({ until, purpose, onExpire, className }: Props) {
   const urgent = seconds !== null && !expired && seconds <= DANGER_SECONDS;
 
   useEffect(() => {
-    if (expired) onExpire?.();
-  }, [expired, onExpire]);
+    if (!expired || expiredFor.current === until) return;
+    expiredFor.current = until;
+    onExpireRef.current?.();
+  }, [expired, until]);
 
   const minutes = seconds === null ? 0 : Math.ceil(seconds / 60);
   const announcement =

@@ -1,7 +1,6 @@
 import Link from "next/link";
 import Image from "next/image";
-import { Bike, ChevronRight, MapPin, Store } from "lucide-react";
-import { QuickAddButton } from "@/components/customer/QuickAddButton";
+import { Bike, MapPin, Store } from "lucide-react";
 import { FavouriteButton } from "@/features/favourites/FavouriteButton";
 import { Badge } from "@/components/ui/Badge";
 import { DealPrice } from "@/components/shared/DealPrice";
@@ -16,11 +15,6 @@ import { StockLeft } from "./StockLeft";
 
 type Props = {
   meal: CardDto;
-  /**
-   * Offer the "+" for meals with no required choices: true adds to the cart; a function replaces that (the UI gallery).
-   * Leave it out where quick add makes no sense.
-   */
-  quickAdd?: boolean | ((meal: CardDto) => void);
   priority?: boolean;
   className?: string;
 };
@@ -34,15 +28,13 @@ const LABELS: Record<CardLabel, { text: string; tone: "gold" | "neutral" }> = {
 };
 
 /**
- * A meal in a grid or row: photo, name, the kitchen (logo, name, area), price, how it can be had, and the quick "+".
- * The whole card opens the meal; the kitchen name opens its storefront. Only what the API says is shown: no ratings,
- * a rating appears only when the API supplies one. Server-rendered; only the "+" hydrates.
+ * A meal in a grid or row: photo, name, the kitchen (logo, name, area), price, how it can be had, and a responsive
+ * card-aware "Order" CTA (with 3 indicator dots beneath when extras are available). Server-rendered.
  */
-export function FoodCard({ meal, quickAdd, priority, className }: Props) {
+export function FoodCard({ meal, priority, className }: Props) {
   const label = meal.label ? LABELS[meal.label] : null;
   const unavailable = !meal.available;
   const dimImage = meal.soldOut || (unavailable && meal.storeOpen);
-  const canQuickAdd = Boolean(quickAdd) && meal.available && !meal.hasExtras;
   const status = meal.soldOut
     ? "Sold out"
     : !meal.storeOpen
@@ -57,7 +49,7 @@ export function FoodCard({ meal, quickAdd, priority, className }: Props) {
   return (
     <article
       className={cn(
-        "group relative flex flex-col overflow-hidden rounded-2xl border border-line bg-white shadow-card transition-[transform,box-shadow,border-color] duration-200 ease-out",
+        "no-callout group relative flex flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-card transition-[transform,box-shadow,border-color] duration-200 ease-out",
         "focus-within:border-navy/30 hover:-translate-y-0.5 hover:border-navy/20 hover:shadow-raised active:translate-y-0 active:scale-[0.98] active:shadow-card motion-reduce:hover:translate-y-0 motion-reduce:active:scale-100",
         className,
       )}
@@ -79,7 +71,7 @@ export function FoodCard({ meal, quickAdd, priority, className }: Props) {
           </Badge>
         ) : null}
         {meal.categoryName && !status ? (
-          <span className="absolute bottom-2.5 left-2.5 max-w-[calc(100%-1.25rem)] truncate rounded-full bg-white/90 px-2.5 py-0.5 text-[11px] leading-4 font-semibold text-navy shadow-card backdrop-blur-sm">
+          <span className="absolute bottom-2.5 left-2.5 max-w-[calc(100%-1.25rem)] truncate rounded-full bg-surface/90 px-2.5 py-0.5 text-[11px] leading-4 font-semibold text-navy shadow-card backdrop-blur-sm">
             {meal.categoryName}
           </span>
         ) : null}
@@ -88,7 +80,7 @@ export function FoodCard({ meal, quickAdd, priority, className }: Props) {
             <span
               className={cn(
                 "rounded-full px-3 py-1 text-[12px] leading-4 font-bold tracking-wide uppercase shadow-raised",
-                meal.soldOut ? "bg-danger text-white" : "bg-navy text-white",
+                meal.soldOut ? "bg-danger text-white" : "bg-brand-navy text-white",
               )}
             >
               {status}
@@ -98,7 +90,7 @@ export function FoodCard({ meal, quickAdd, priority, className }: Props) {
         <FavouriteButton kind="meal" id={meal.id} className="absolute top-2 right-2" />
       </div>
 
-      <div className="flex flex-1 flex-col gap-2 p-3 sm:p-3.5">
+      <div className="@container flex flex-1 flex-col gap-2 p-2.5 sm:p-3.5">
         <h3 className="line-clamp-2 text-[15px] leading-5 font-bold text-navy sm:text-[16px] sm:leading-[22px]">
           <Link
             href={mealHref(meal.id)}
@@ -139,22 +131,46 @@ export function FoodCard({ meal, quickAdd, priority, className }: Props) {
           </span>
         </Link>
 
-        <div className="mt-auto flex items-end justify-between gap-2 border-t border-line/70 pt-2.5">
-          <div className="flex min-w-0 flex-col gap-1">
-            <DealPrice
-              priceGhs={meal.priceGhs}
-              regularPriceGhs={meal.regularPriceGhs}
-              deal={meal.deal}
-              size="feature"
-            />
+        <div className="mt-auto flex flex-col gap-1.5 border-t border-line/70 pt-2.5">
+          <div className="flex flex-wrap items-start justify-between gap-x-1.5 gap-y-1.5">
+            <div className="flex min-h-7 min-w-0 max-w-full items-center @[165px]:min-h-8 @[205px]:min-h-9">
+              <DealPrice
+                priceGhs={meal.priceGhs}
+                regularPriceGhs={meal.regularPriceGhs}
+                deal={meal.deal}
+                size="feature"
+              />
+            </div>
+
+            <div aria-hidden className="ml-auto flex shrink-0 flex-col items-center gap-1">
+              <span
+                className={cn(
+                  "inline-flex h-7 items-center justify-center rounded-full px-2.5 text-[11px] leading-none font-bold whitespace-nowrap shadow-card transition-colors @[165px]:h-8 @[165px]:px-3 @[165px]:text-[12px] @[205px]:h-9 @[205px]:px-3.5",
+                  meal.available
+                    ? "bg-gold text-brand-navy-deep group-hover:bg-gold-600"
+                    : "bg-navy-50 text-ink-muted",
+                )}
+              >
+                {meal.available ? "Order" : "View"}
+              </span>
+              {meal.hasExtras ? (
+                <span className="flex items-center gap-1" title="Extras available">
+                  <span className="size-1 rounded-full bg-gold-600 @[165px]:size-1.5" />
+                  <span className="size-1 rounded-full bg-gold-600/80 @[165px]:size-1.5" />
+                  <span className="size-1 rounded-full bg-gold-600/60 @[165px]:size-1.5" />
+                </span>
+              ) : null}
+            </div>
+          </div>
+
+          {meal.hasExtras ? <span className="sr-only">Extras available</span> : null}
+
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] leading-4 font-semibold text-ink-muted empty:hidden">
             <StockLeft value={meal.stockLeft} />
             {ways ? (
-              <span
-                className="flex items-center gap-1.5 text-[11px] leading-4 font-semibold text-ink-muted"
-                title={`${ways} available`}
-              >
-                {meal.pickupEnabled ? <Store size={14} strokeWidth={1.75} aria-hidden /> : null}
-                {meal.deliveryEnabled ? <Bike size={15} strokeWidth={1.75} aria-hidden /> : null}
+              <span className="flex items-center gap-1.5" title={`${ways} available`}>
+                {meal.pickupEnabled ? <Store size={13} strokeWidth={1.75} aria-hidden /> : null}
+                {meal.deliveryEnabled ? <Bike size={14} strokeWidth={1.75} aria-hidden /> : null}
                 <span className="sr-only sm:not-sr-only">
                   {[meal.pickupEnabled && "Pickup", meal.deliveryEnabled && "Delivery"]
                     .filter(Boolean)
@@ -163,21 +179,6 @@ export function FoodCard({ meal, quickAdd, priority, className }: Props) {
               </span>
             ) : null}
           </div>
-          {canQuickAdd ? (
-            <QuickAddButton
-              meal={meal}
-              onAdd={typeof quickAdd === "function" ? quickAdd : undefined}
-            />
-          ) : meal.available && meal.hasExtras ? (
-            <span
-              aria-hidden
-              className="inline-flex size-9 shrink-0 items-center justify-center gap-0.5 rounded-full bg-navy-50 text-[12px] font-semibold text-navy transition-colors group-hover:bg-navy group-hover:text-white sm:w-auto sm:pr-2 sm:pl-3"
-              title="Choose options"
-            >
-              <span className="hidden sm:inline">Options</span>
-              <ChevronRight size={14} strokeWidth={2} />
-            </span>
-          ) : null}
         </div>
       </div>
     </article>
@@ -189,20 +190,23 @@ export function FoodCardSkeleton({ className }: { className?: string }) {
     <div
       aria-hidden
       className={cn(
-        "flex flex-col overflow-hidden rounded-2xl border border-line bg-white",
+        "flex flex-col overflow-hidden rounded-2xl border border-line bg-surface",
         className,
       )}
     >
       <Skeleton className="aspect-[4/3] rounded-none" />
-      <div className="flex flex-col gap-2 p-3">
+      <div className="flex flex-col gap-2 p-2.5 sm:p-3.5">
         <Skeleton className="h-5 w-4/5" />
         <div className="flex items-center gap-2">
           <Skeleton className="size-6 rounded-full" />
           <Skeleton className="h-4 w-1/2" />
         </div>
-        <div className="flex items-end justify-between border-t border-line/70 pt-2.5">
-          <Skeleton className="h-6 w-1/3" />
-          <Skeleton className="size-11 rounded-full" />
+        <div className="flex flex-col gap-1.5 border-t border-line/70 pt-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <Skeleton className="h-6 w-1/3" />
+            <Skeleton className="h-7 w-14 rounded-full sm:h-8 sm:w-16" />
+          </div>
+          <Skeleton className="h-3.5 w-2/3" />
         </div>
       </div>
     </div>

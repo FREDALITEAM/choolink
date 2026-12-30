@@ -46,7 +46,7 @@ export function ConnectionBanner() {
 
   if (!online) {
     return (
-      <div role="status" className="bg-navy px-4 py-2 text-[13px] leading-[18px] text-white">
+      <div role="status" className="bg-brand-navy px-4 py-2 text-[13px] leading-[18px] text-white">
         <div className="mx-auto flex w-full max-w-5xl items-center gap-3">
           <WifiOff size={18} strokeWidth={1.75} aria-hidden className="shrink-0 text-gold" />
           <p className="min-w-0 flex-1">

@@ -10,8 +10,8 @@ export function Card({ className, interactive, ...props }: Props) {
   return (
     <div
       className={cn(
-        "rounded-xl border border-line bg-white shadow-card",
-        interactive && "transition-colors hover:border-navy-700",
+        "rounded-xl border border-line bg-surface shadow-card",
+        interactive && "transition-colors hover:border-navy/40",
         className,
       )}
       {...props}

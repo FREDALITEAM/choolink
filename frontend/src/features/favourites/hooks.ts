@@ -158,8 +158,11 @@ export function useFavourite(kind: FavouriteKind, id: string) {
     onMutate: async (nextSaved) => {
       if (!user) return;
       const queryKey = favouriteKeys.ids(user.id);
-      await queryClient.cancelQueries({ queryKey });
       const previous = queryClient.getQueryData<FavouriteIdsDto>(queryKey);
+      const previousSaved = saved;
+      // Update the render source before awaiting query cancellation so a tap is visible immediately.
+      setFavourite(user.id, kind, id, nextSaved);
+      await queryClient.cancelQueries({ queryKey });
       if (previous) {
         const key = kind === "meal" ? "mealIds" : "vendorIds";
         const ids = nextSaved
@@ -167,8 +170,7 @@ export function useFavourite(kind: FavouriteKind, id: string) {
           : previous[key].filter((value) => value !== id);
         queryClient.setQueryData(queryKey, { ...previous, [key]: ids });
       }
-      setFavourite(user.id, kind, id, nextSaved);
-      return { previous, queryKey };
+      return { previous, previousSaved, queryKey };
     },
     onError: (error, _nextSaved, context) => {
       if (context?.previous) queryClient.setQueryData(context.queryKey, context.previous);
@@ -176,10 +178,7 @@ export function useFavourite(kind: FavouriteKind, id: string) {
         setUnavailable(true);
         return;
       }
-      if (user && context?.previous) {
-        const key = kind === "meal" ? "mealIds" : "vendorIds";
-        setFavourite(user.id, kind, id, context.previous[key].includes(id));
-      }
+      if (user && context) setFavourite(user.id, kind, id, context.previousSaved);
       toast.error(error);
     },
     onSettled: (_result, _error, _nextSaved, context) => {

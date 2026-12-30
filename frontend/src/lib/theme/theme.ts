@@ -4,6 +4,9 @@ import { useSyncExternalStore } from "react";
 
 export type ThemePreference = "system" | "light" | "dark";
 
+export const LIGHT_THEME_COLOR = "#F5F7FA";
+export const DARK_THEME_COLOR = "#0B111B";
+
 const STORAGE_KEY = "choolink.theme";
 const CHANGE_EVENT = "choolink:theme-change";
 
@@ -18,9 +21,9 @@ function readPreference(): ThemePreference {
   if (currentPreference) return currentPreference;
   try {
     const stored = window.localStorage.getItem(STORAGE_KEY);
-    currentPreference = isThemePreference(stored) ? stored : "light";
+    currentPreference = isThemePreference(stored) ? stored : "system";
   } catch {
-    currentPreference = "light";
+    currentPreference = "system";
   }
   return currentPreference;
 }
@@ -34,13 +37,18 @@ function applyPreference(preference: ThemePreference) {
   root.dataset.theme = isDark ? "dark" : "light";
   root.style.colorScheme = isDark ? "dark" : "light";
 
-  const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-  if (meta) meta.content = isDark ? "#101722" : "#F5F7FA";
+  const color = isDark ? DARK_THEME_COLOR : LIGHT_THEME_COLOR;
+  const metas = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
+  if (metas.length > 0) {
+    for (const meta of metas) {
+      meta.content = color;
+    }
+  }
 }
 
 function syncFromStorage(event: StorageEvent) {
   if (event.key !== STORAGE_KEY && event.key !== null) return;
-  currentPreference = isThemePreference(event.newValue) ? event.newValue : "light";
+  currentPreference = isThemePreference(event.newValue) ? event.newValue : "system";
   applyPreference(currentPreference);
   window.dispatchEvent(new Event(CHANGE_EVENT));
 }
@@ -70,7 +78,7 @@ function getSnapshot(): ThemePreference {
 }
 
 function getServerSnapshot(): ThemePreference {
-  return "light";
+  return "system";
 }
 
 export function useThemePreference(): ThemePreference {

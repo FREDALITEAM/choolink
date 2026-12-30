@@ -19,8 +19,8 @@ export async function SeoFooter() {
     .filter((category) => category.mealCount > 0)
     .slice(0, 6);
   return (
-    <footer className="mt-10 overflow-hidden bg-navy-900 text-white">
-      <div className="border-b border-white/10 bg-gradient-to-r from-navy-900 via-navy to-navy-700">
+    <footer className="pwa-hide-standalone mt-10 overflow-hidden bg-brand-navy-deep text-white">
+      <div className="border-b border-white/10 bg-gradient-to-r from-brand-navy-deep via-brand-navy to-brand-navy-mid">
         <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-6 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
           <div className="flex items-center gap-3">
             <Logo tone="white" />
@@ -29,7 +29,7 @@ export async function SeoFooter() {
           </div>
           <Link
             href="/sell-on-choolink"
-            className="inline-flex min-h-10 w-fit items-center rounded-full bg-gold px-4 text-[13px] font-bold text-navy transition-colors hover:bg-gold-600 focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none"
+            className="inline-flex min-h-10 w-fit items-center rounded-full bg-gold px-4 text-[13px] font-bold text-brand-navy-deep transition-colors hover:bg-gold-600 focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none"
           >
             Become a vendor
           </Link>

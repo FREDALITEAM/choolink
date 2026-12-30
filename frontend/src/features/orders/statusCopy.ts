@@ -20,7 +20,7 @@ export function statusCopy(order: OrderDto): { title: string; body: string } {
       if (order.paymentMode === "PAY_FOR_ME") {
         return {
           title: "Waiting for your payer",
-          body: "Share your YƐ Me CHOO…! link. The order goes to the vendor as soon as it is paid.",
+          body: "Share your YƐ Mi CHOO…! link. The order goes to the vendor as soon as it is paid.",
         };
       }
       if (order.paymentMode === "COMMUNITY") {
@@ -76,8 +76,8 @@ export function statusCopy(order: OrderDto): { title: string; body: string } {
     case "REJECTED":
       if (order.timedOut === true) {
         return {
-          title: "Time up",
-          body: "The vendor did not accept your order in time. Your money is being refunded.",
+          title: "Acceptance time passed",
+          body: `The vendor did not accept your order in time. ${order.refunds.length ? refundPromise(order.refunds) : "ChooLink will refund your payment to the account you paid with."}`,
         };
       }
       return {
@@ -90,9 +90,22 @@ export function statusCopy(order: OrderDto): { title: string; body: string } {
       const cancellationDetails = order.cancellationReason
         ? `Reason: ${order.cancellationReason}.`
         : "This order was cancelled.";
+      const cancelledBy =
+        order.cancelledBy === "CUSTOMER"
+          ? "You cancelled this order."
+          : order.cancelledBy === "VENDOR"
+            ? `The vendor cancelled this order.`
+            : order.cancelledBy === "ADMIN"
+              ? "ChooLink cancelled this order."
+              : "";
+      const refundDetails = order.refunds.length
+        ? refundPromise(order.refunds)
+        : order.paymentStatus !== "UNPAID"
+          ? "ChooLink will return your payment to the account you paid with."
+          : null;
       return {
-        title: "Cancelled",
-        body: [cancellationDetails, order.refunds.length ? refundPromise(order.refunds) : null]
+        title: order.cancelledBy === "CUSTOMER" ? "You cancelled this order" : "Order cancelled",
+        body: [cancelledBy, cancellationDetails, refundDetails]
           .filter(Boolean)
           .join(" "),
       };

@@ -106,7 +106,7 @@ export function StoreStatusControl() {
       trigger={
         <button
           type="button"
-          className="flex h-11 max-w-60 min-w-0 items-center gap-2 rounded-full border border-line bg-white px-3 text-[13px] leading-[18px] font-semibold text-navy hover:bg-navy-50 focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"
+          className="flex h-11 max-w-60 min-w-0 items-center gap-2 rounded-full border border-line bg-surface px-3 text-[13px] leading-[18px] font-semibold text-navy hover:bg-navy-50 focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"
         >
           <span aria-hidden className={cn("size-2.5 shrink-0 rounded-full", DOT[label.tone])} />
           <span className="truncate">

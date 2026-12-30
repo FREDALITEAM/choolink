@@ -20,12 +20,12 @@ export function LinkPendingVeil({
     <span
       aria-hidden
       className={cn(
-        "pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-white/55 backdrop-blur-[1px] transition-opacity duration-150",
+        "pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-surface/65 backdrop-blur-[1px] transition-opacity duration-150",
         pending ? "opacity-100 delay-75" : "opacity-0",
         className,
       )}
     >
-      <span className="inline-flex items-center gap-2 rounded-full bg-navy px-3 py-1.5 text-[12px] font-bold text-white shadow-raised">
+      <span className="inline-flex items-center gap-2 rounded-full bg-brand-navy px-3 py-1.5 text-[12px] font-bold text-white shadow-raised">
         <Spinner className="size-3.5" />
         {label}
       </span>

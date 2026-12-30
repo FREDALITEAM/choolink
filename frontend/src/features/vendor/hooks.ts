@@ -21,6 +21,7 @@ import type {
   VendorInsightsDto,
   ZoneInput,
 } from "@/lib/api/types/vendor";
+import type { OrderStatus } from "@/lib/api/types/order";
 import type { HourRangeDto } from "@/lib/format/hours";
 import { marketKeys } from "@/features/marketplace/hooks";
 import { pollingOptions } from "@/lib/hooks/polling";
@@ -37,8 +38,14 @@ export const vendorKeys = {
   notificationSettings: (vendorId: string) =>
     [...vendorKeys.all, vendorId, "notification-settings"] as const,
   orders: (vendorId: string) => [...vendorKeys.all, vendorId, "orders"] as const,
-  orderList: (vendorId: string, bucket: OrderBucket, page: number, q: string, date: string) =>
-    [...vendorKeys.orders(vendorId), "list", bucket, page, q, date] as const,
+  orderList: (
+    vendorId: string,
+    bucket: OrderBucket,
+    page: number,
+    q: string,
+    date: string,
+    status?: OrderStatus,
+  ) => [...vendorKeys.orders(vendorId), "list", bucket, page, q, date, status ?? "all"] as const,
   order: (vendorId: string, id: string) => [...vendorKeys.orders(vendorId), "detail", id] as const,
   meals: (vendorId: string) => [...vendorKeys.all, vendorId, "meals"] as const,
   meal: (vendorId: string, id: string) => [...vendorKeys.meals(vendorId), id] as const,
@@ -279,12 +286,13 @@ export function useVendorOrders(
   bucket: OrderBucket,
   page = 1,
   enabled = true,
-  filters: { q?: string; date?: string } = {},
+  filters: { q?: string; date?: string; status?: OrderStatus } = {},
 ) {
   const q = filters.q?.trim() ?? "";
   const date = filters.date ?? "";
+  const status = filters.status;
   return useQuery({
-    queryKey: vendorKeys.orderList(vendorId, bucket, page, q, date),
+    queryKey: vendorKeys.orderList(vendorId, bucket, page, q, date, status),
     queryFn: ({ signal }) =>
       api.get<VendorOrderDto[]>("vendor/orders", {
         query: {
@@ -293,6 +301,7 @@ export function useVendorOrders(
           limit: bucket === "history" ? 20 : 50,
           ...(q ? { q } : {}),
           ...(date ? { date } : {}),
+          ...(status ? { status } : {}),
         },
         signal,
       }),

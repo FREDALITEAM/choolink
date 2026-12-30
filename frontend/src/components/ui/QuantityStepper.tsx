@@ -25,7 +25,7 @@ export function QuantityStepper({
   className,
 }: Props) {
   const button =
-    "inline-flex size-11 items-center justify-center rounded-lg border border-line bg-white text-navy transition-colors hover:bg-navy-50 focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-1 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-40";
+    "inline-flex size-11 items-center justify-center rounded-lg border border-line bg-surface text-navy transition-colors hover:bg-navy-50 active:scale-95 focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-1 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-40";
 
   return (
     <div

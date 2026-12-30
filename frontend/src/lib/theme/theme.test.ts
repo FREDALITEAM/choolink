@@ -2,7 +2,13 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderHook } from "@testing-library/react";
-import { setThemePreference, themeStorageKey, useThemePreference } from "./theme";
+import {
+  DARK_THEME_COLOR,
+  LIGHT_THEME_COLOR,
+  setThemePreference,
+  themeStorageKey,
+  useThemePreference,
+} from "./theme";
 
 const systemListeners: ((event: MediaQueryListEvent) => void)[] = [];
 let systemIsDark = true;
@@ -27,7 +33,7 @@ describe("theme preference", () => {
     document.documentElement.removeAttribute("data-theme");
     document.documentElement.removeAttribute("data-theme-preference");
     document.documentElement.style.removeProperty("color-scheme");
-    document.head.innerHTML = '<meta name="theme-color" content="#F5F7FA">';
+    document.head.innerHTML = `<meta name="theme-color" content="${LIGHT_THEME_COLOR}">`;
     systemIsDark = true;
     Object.defineProperty(window, "matchMedia", {
       configurable: true,
@@ -35,10 +41,10 @@ describe("theme preference", () => {
     });
   });
 
-  it("defaults to light even when the device prefers dark", () => {
+  it("defaults to system so first-time visits follow the device theme", () => {
     const { result } = renderHook(() => useThemePreference());
 
-    expect(result.current).toBe("light");
+    expect(result.current).toBe("system");
     expect(window.localStorage.getItem(themeStorageKey)).toBeNull();
   });
 
@@ -48,13 +54,16 @@ describe("theme preference", () => {
     expect(document.documentElement.dataset.themePreference).toBe("dark");
     expect(document.documentElement.style.colorScheme).toBe("dark");
     expect(document.querySelector('meta[name="theme-color"]')?.getAttribute("content")).toBe(
-      "#101722",
+      DARK_THEME_COLOR,
     );
     expect(window.localStorage.getItem(themeStorageKey)).toBe("dark");
 
     expect(setThemePreference("light")).toBe(true);
     expect(document.documentElement.dataset.theme).toBe("light");
     expect(document.documentElement.style.colorScheme).toBe("light");
+    expect(document.querySelector('meta[name="theme-color"]')?.getAttribute("content")).toBe(
+      LIGHT_THEME_COLOR,
+    );
   });
 
   it("follows system color preference and changes when the device setting changes", () => {

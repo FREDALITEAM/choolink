@@ -437,7 +437,7 @@ export function Gallery() {
                 {
                   value: "pfm",
                   label: "Pay for Me",
-                  description: "YƐ Me CHOO…!: send a link to someone",
+                  description: "YƐ Mi CHOO…!: send a link to someone",
                 },
                 { value: "off", label: "Not available", disabled: true },
               ]}
@@ -631,7 +631,7 @@ export function Gallery() {
             {meals.map(({ title, meal }) => (
               <div key={meal.id} className="flex flex-col gap-1">
                 <p className="text-[11px] leading-4 font-semibold text-ink-muted">{title}</p>
-                <FoodCard meal={meal} quickAdd={(m) => toast.success(`${m.name} added`)} />
+                <FoodCard meal={meal} />
               </div>
             ))}
             <FoodCardSkeleton />
@@ -699,7 +699,7 @@ export function Gallery() {
             <ShareLinkCard
               title="Send your Pay for Me link"
               url="https://choolink.example/pay/Xk3p9QmT7aLw"
-              message="Please pay for my meal on ChooLink (YƐ Me CHOO…!)."
+              message="Please pay for my meal on ChooLink (YƐ Mi CHOO…!)."
             />
             <ImageUploader
               label="Meal photos"
