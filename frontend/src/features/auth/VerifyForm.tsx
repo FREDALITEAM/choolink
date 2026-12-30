@@ -46,8 +46,13 @@ export function VerifyForm() {
     if (verify.isPending) return;
     setError(null);
     try {
-      await verify.mutateAsync({ phone, code: value });
-      router.replace(nextRoute(params.get("next")));
+      const { data } = await verify.mutateAsync({ phone, code: value });
+      const home = data.user.isAdmin
+        ? "/admin"
+        : data.user.vendors.length > 0
+          ? "/vendor"
+          : "/explore";
+      router.replace(nextRoute(params.get("next"), home));
     } catch (failure) {
       setError(errorMessage(failure));
       setCode("");

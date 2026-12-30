@@ -269,9 +269,9 @@ export function ZonesSection({
               <button
                 type="button"
                 onClick={() => setEditing("new")}
-                className="flex size-full min-h-40 flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-line bg-white p-4 text-center transition-colors hover:border-navy hover:bg-navy-50 focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"
+                className="flex size-full min-h-40 flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-line bg-surface p-4 text-center transition-colors hover:border-navy/50 hover:bg-navy-50 focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"
               >
-                <span className="grid size-10 place-items-center rounded-full bg-gold text-navy">
+                <span className="grid size-10 place-items-center rounded-full bg-gold text-brand-navy-deep">
                   <Plus size={20} strokeWidth={2.25} aria-hidden />
                 </span>
                 <span className="text-[15px] font-bold text-navy">Add a delivery zone</span>

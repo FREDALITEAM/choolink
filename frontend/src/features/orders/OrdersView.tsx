@@ -3,6 +3,7 @@
 import Link from "next/link";
 import type { Route } from "next";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useState } from "react";
 import { ArrowRight, Bike, Clock3, PackageCheck, Star, Store } from "lucide-react";
 import { FoodImage } from "@/components/shared/FoodImage";
 import { OrderNumber } from "@/components/shared/OrderNumber";
@@ -27,6 +28,15 @@ function itemsSummary(order: OrderSummaryDto) {
   return names.length > 2
     ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`
     : names.join(", ");
+}
+
+function acceptanceTimePassed(order: OrderSummaryDto, now: number | null) {
+  return (
+    order.status === "AWAITING_ACCEPTANCE" &&
+    order.acceptBy !== null &&
+    now !== null &&
+    Date.parse(order.acceptBy) <= now
+  );
 }
 
 function OrderList({
@@ -93,7 +103,7 @@ function OrderList({
             <div className="flex flex-col gap-2">
               <Link
                 href={`/orders/${order.id}` as Route}
-                className="group/order flex items-center gap-3 rounded-xl border border-line bg-white p-3 transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-0.5 hover:border-navy-700 hover:shadow-raised focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none sm:gap-4 sm:p-4"
+                className="group/order flex items-center gap-3 rounded-xl border border-line bg-surface p-3 transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-0.5 hover:border-navy/40 hover:shadow-raised focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none sm:gap-4 sm:p-4"
               >
                 <div className="relative size-[72px] shrink-0 overflow-hidden rounded-xl bg-navy-50 sm:size-20">
                   <FoodImage
@@ -101,7 +111,7 @@ function OrderList({
                     sizes="(min-width: 640px) 80px, 72px"
                     className="transition-transform duration-300 group-hover/order:scale-105"
                   />
-                  <span className="absolute right-1 bottom-1 grid size-6 place-items-center rounded-full border border-white/70 bg-white/90 text-navy shadow-card">
+                  <span className="absolute right-1 bottom-1 grid size-6 place-items-center rounded-full border border-line/70 bg-surface/90 text-navy shadow-card">
                     {order.fulfilment === "DELIVERY" ? (
                       <Bike size={13} strokeWidth={1.8} aria-hidden />
                     ) : (
@@ -117,7 +127,7 @@ function OrderList({
                     <StatusBadge
                       kind="order"
                       status={order.status}
-                      timedOut={order.timedOut === true}
+                      timedOut={order.timedOut === true || acceptanceTimePassed(order, now)}
                       statusLabel={order.statusLabel}
                     />
                   </div>
@@ -185,13 +195,21 @@ export function OrdersView() {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
+  const searchKey = params.toString();
+  const [optimisticTab, setOptimisticTab] = useState<{
+    searchKey: string;
+    value: "active" | "past";
+  } | null>(null);
   const reviewsEnabled = useSetting("reviews.enabled", false);
-  const tab = params.get("tab") === "past" ? "past" : "active";
+  const urlTab = params.get("tab") === "past" ? "past" : "active";
+  const tab = optimisticTab?.searchKey === searchKey ? optimisticTab.value : urlTab;
   const page = Math.max(1, Number(params.get("page")) || 1);
 
   const go = (nextTab: string, nextPage: number) => {
+    const next = nextTab === "past" ? "past" : "active";
+    setOptimisticTab({ searchKey, value: next });
     const query = new URLSearchParams();
-    if (nextTab === "past") query.set("tab", "past");
+    if (next === "past") query.set("tab", "past");
     if (nextPage > 1) query.set("page", String(nextPage));
     const qs = query.toString();
     router.push((qs ? `${pathname}?${qs}` : pathname) as Route, { scroll: false });
@@ -201,27 +219,31 @@ export function OrdersView() {
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 md:gap-8">
       <section
         aria-labelledby="orders-title"
-        className="relative isolate overflow-hidden rounded-2xl bg-navy p-5 text-white shadow-raised sm:p-7 md:rounded-3xl md:p-8"
+        className="relative isolate overflow-hidden rounded-2xl bg-gradient-to-br from-brand-navy-deep via-brand-navy to-brand-navy-mid p-4 text-white shadow-raised sm:p-6 md:rounded-3xl md:p-8"
       >
         <div
           aria-hidden
-          className="pointer-events-none absolute -top-20 -right-8 size-64 rounded-full border border-gold/20 sm:size-80"
+          className="animate-hero-float pointer-events-none absolute -top-16 -right-8 size-56 rounded-full bg-gold/15 blur-3xl"
         />
-        <div className="relative z-10 flex items-start gap-4">
-          <span className="grid size-12 shrink-0 place-items-center rounded-2xl border border-gold/30 bg-white/10 text-gold sm:size-14">
-            <PackageCheck size={27} strokeWidth={1.7} aria-hidden />
+        <div
+          aria-hidden
+          className="animate-hero-float-slow pointer-events-none absolute -top-20 -right-8 size-64 rounded-full border border-gold/20 sm:size-80"
+        />
+        <div className="relative z-10 flex items-center gap-3.5 sm:items-start sm:gap-4">
+          <span className="grid size-11 shrink-0 place-items-center rounded-2xl border border-gold/30 bg-white/10 text-gold sm:size-14">
+            <PackageCheck size={24} strokeWidth={1.7} aria-hidden />
           </span>
-          <div className="flex flex-col gap-2">
-            <p className="text-[12px] leading-4 font-bold tracking-[0.12em] text-gold uppercase">
+          <div className="flex flex-col gap-1 sm:gap-2">
+            <p className="text-[11px] leading-4 font-bold tracking-[0.12em] text-gold uppercase sm:text-[12px]">
               Your ChooLink orders
             </p>
             <h1
               id="orders-title"
-              className="text-[30px] leading-[34px] font-extrabold tracking-[-0.03em] text-white sm:text-[36px] sm:leading-10"
+              className="text-[22px] leading-7 font-extrabold tracking-[-0.03em] text-white sm:text-[34px] sm:leading-10"
             >
               Every meal, all in one place.
             </h1>
-            <p className="max-w-xl text-[14px] leading-[21px] text-white/80 sm:text-[15px] sm:leading-[22px]">
+            <p className="hidden max-w-xl text-[14px] leading-[21px] text-white/80 sm:block sm:text-[15px] sm:leading-[22px]">
               Follow an order in progress or revisit meals you have ordered before.
             </p>
           </div>

@@ -37,14 +37,14 @@ export function Dialog({
   return (
     <RadixDialog.Root open={open} onOpenChange={onOpenChange}>
       <RadixDialog.Portal>
-        <RadixDialog.Overlay className="fixed inset-0 z-40 bg-navy-900/50 data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in" />
+        <RadixDialog.Overlay className="fixed inset-0 z-40 bg-brand-navy-deep/55 backdrop-blur-[2px] data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in dark:bg-black/70" />
         <RadixDialog.Content
           {...restoreFocus}
           onInteractOutside={dismissible ? undefined : (event) => event.preventDefault()}
           onEscapeKeyDown={dismissible ? undefined : (event) => event.preventDefault()}
           {...(description ? {} : { "aria-describedby": undefined })}
           className={cn(
-            "fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-y-auto rounded-xl bg-white p-5 shadow-raised focus-visible:outline-none data-[state=closed]:animate-fade-out data-[state=open]:animate-pop-in",
+            "fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-y-auto overscroll-contain rounded-xl border border-line/60 bg-surface-elevated p-5 shadow-raised focus-visible:outline-none data-[state=closed]:animate-fade-out data-[state=open]:animate-pop-in",
             className,
           )}
         >

@@ -14,7 +14,7 @@ export function SellBanner() {
   return (
     <section
       aria-labelledby="sell"
-      className="relative isolate flex flex-col gap-6 overflow-hidden rounded-2xl bg-navy p-5 shadow-raised sm:p-7 md:flex-row md:items-center md:justify-between md:gap-8 md:p-9"
+      className="relative isolate flex flex-col gap-6 overflow-hidden rounded-2xl bg-brand-navy p-5 shadow-raised sm:p-7 md:flex-row md:items-center md:justify-between md:gap-8 md:p-9"
     >
       <div
         aria-hidden

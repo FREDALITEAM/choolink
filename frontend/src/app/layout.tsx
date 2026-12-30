@@ -25,6 +25,53 @@ const siteUrl =
 const defaultDescription =
   "Discover Ghanaian meals from local kitchens. Order for pickup or delivery, pay yourself, send a Pay for Me link, or ask the community to chip in.";
 
+const SPLASH_DEVICES = [
+  [
+    "iphone-16-pro-max.png",
+    "(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3)",
+  ],
+  [
+    "iphone-14-plus.png",
+    "(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2)",
+  ],
+  [
+    "iphone-15-pro-max.png",
+    "(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3)",
+  ],
+  [
+    "iphone-15-pro.png",
+    "(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3)",
+  ],
+  [
+    "iphone-14-plus.png",
+    "(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3)",
+  ],
+  [
+    "iphone-14-pro.png",
+    "(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3)",
+  ],
+  [
+    "iphone-14.png",
+    "(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3)",
+  ],
+  [
+    "iphone-se.png",
+    "(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2)",
+  ],
+  [
+    "ipad-pro-12-9.png",
+    "(device-width: 1024px) and (device-height: 1366px) and (-webkit-device-pixel-ratio: 2)",
+  ],
+  [
+    "ipad-pro-11.png",
+    "(device-width: 834px) and (device-height: 1194px) and (-webkit-device-pixel-ratio: 2)",
+  ],
+  [
+    "ipad-10-2.png",
+    "(device-width: 810px) and (device-height: 1080px) and (-webkit-device-pixel-ratio: 2)",
+  ],
+] as const;
+
 function AppShell({
   config,
   children,
@@ -92,11 +139,15 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  colorScheme: "light",
-  themeColor: "#F5F7FA",
+  colorScheme: "light dark",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#F5F7FA" },
+    { media: "(prefers-color-scheme: dark)", color: "#0B111B" },
+  ],
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
+  interactiveWidget: "resizes-content",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
@@ -140,7 +191,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         </Script>
         <Script id="cl-theme-init" strategy="beforeInteractive">
           {`(() => {
-            let preference = "light";
+            let preference = "system";
             try {
               const stored = localStorage.getItem("choolink.theme");
               if (stored === "system" || stored === "light" || stored === "dark") preference = stored;
@@ -151,8 +202,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             root.dataset.themePreference = preference;
             root.dataset.theme = dark ? "dark" : "light";
             root.style.colorScheme = dark ? "dark" : "light";
-            const themeColor = document.querySelector('meta[name="theme-color"]');
-            if (themeColor) themeColor.content = dark ? "#101722" : "#F5F7FA";
+            const color = dark ? "#0B111B" : "#F5F7FA";
+            document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => {
+              meta.content = color;
+            });
           })();`}
         </Script>
         <style>{`
@@ -179,57 +232,32 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           @keyframes cl-spin{to{transform:rotate(360deg)}}
           .thank-you-card{animation:cl-thank-you-in .45s ease-out both}
           @keyframes cl-thank-you-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
-          @media(prefers-color-scheme:dark){#cl-boot{background:radial-gradient(ellipse at 50% 40%,#1d2a3c 0%,#111b2b 55%,#0b1421 100%)}.cl-boot-inner{border-color:rgba(255,255,255,.08);background:rgba(24,37,55,.82);box-shadow:0 24px 80px rgba(0,0,0,.32),inset 0 1px 0 rgba(255,255,255,.08);color:#f2f6fc}.cl-boot-mark-wrap{border-color:rgba(255,255,255,.08);background:linear-gradient(145deg,#26374e,#1a293d);box-shadow:0 12px 30px rgba(0,0,0,.2)}.cl-boot-tagline,.cl-boot-loading{color:#a7b6c9}.cl-boot-spinner{border-color:#52647a;border-top-color:#f2f6fc}.cl-boot-connection p{color:#c0ccda}.cl-boot-connection-icon{background:#44371e;color:#ffe0a0}}
+          html[data-theme="dark"] #cl-boot{background:radial-gradient(ellipse at 50% 40%,#162133 0%,#0d1522 55%,#0b111b 100%)}
+          html[data-theme="dark"] .cl-boot-inner{border-color:rgba(255,255,255,.08);background:rgba(19,28,43,.86);box-shadow:0 24px 80px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.06);color:#edf2f8}
+          html[data-theme="dark"] .cl-boot-mark-wrap{border-color:rgba(255,255,255,.08);background:linear-gradient(145deg,#1f2d42,#131d2d);box-shadow:0 12px 30px rgba(0,0,0,.35)}
+          html[data-theme="dark"] .cl-boot-tagline,html[data-theme="dark"] .cl-boot-loading{color:#9aa8be}
+          html[data-theme="dark"] .cl-boot-spinner{border-color:#2b3b54;border-top-color:#e4b842}
+          html[data-theme="dark"] .cl-boot-connection p{color:#b8c7dc}
+          html[data-theme="dark"] .cl-boot-connection-icon{background:#332914;color:#ffd46b}
+          html[data-theme="dark"] .cl-boot-connection button{background:#e4b842;color:#0c1b33}
           @media(max-height:520px){.cl-boot-inner{gap:14px;padding:24px}.cl-boot-mark-wrap{width:72px;height:72px;border-radius:23px}.cl-boot-mark{width:50px;height:50px}}
           @media(prefers-reduced-motion:reduce){.cl-boot-spinner,.thank-you-card{animation:none}#cl-boot{transition:none}}
         `}</style>
-        {[
-          [
-            "iphone-16-pro-max.png",
-            "(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3)",
-          ],
-          [
-            "iphone-14-plus.png",
-            "(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2)",
-          ],
-          [
-            "iphone-15-pro-max.png",
-            "(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3)",
-          ],
-          [
-            "iphone-15-pro.png",
-            "(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3)",
-          ],
-          [
-            "iphone-14-plus.png",
-            "(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3)",
-          ],
-          [
-            "iphone-14-pro.png",
-            "(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3)",
-          ],
-          [
-            "iphone-14.png",
-            "(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3)",
-          ],
-          [
-            "iphone-se.png",
-            "(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2)",
-          ],
-          [
-            "ipad-pro-12-9.png",
-            "(device-width: 1024px) and (device-height: 1366px) and (-webkit-device-pixel-ratio: 2)",
-          ],
-          [
-            "ipad-pro-11.png",
-            "(device-width: 834px) and (device-height: 1194px) and (-webkit-device-pixel-ratio: 2)",
-          ],
-          [
-            "ipad-10-2.png",
-            "(device-width: 810px) and (device-height: 1080px) and (-webkit-device-pixel-ratio: 2)",
-          ],
-        ].map(([file, media]) => (
-          <link key={file} rel="apple-touch-startup-image" href={`/splash/${file}`} media={media} />
+        {SPLASH_DEVICES.map(([file, media]) => (
+          <link
+            key={`light-${file}-${media}`}
+            rel="apple-touch-startup-image"
+            href={`/splash/${file}`}
+            media={`(prefers-color-scheme: light) and ${media}`}
+          />
+        ))}
+        {SPLASH_DEVICES.map(([file, media]) => (
+          <link
+            key={`dark-${file}-${media}`}
+            rel="apple-touch-startup-image"
+            href={`/splash/dark/${file}`}
+            media={`(prefers-color-scheme: dark) and ${media}`}
+          />
         ))}
       </head>
       <body className="flex min-h-full flex-col">

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import type { Route } from "next";
 import { useEffect, useState } from "react";
 import {
@@ -11,6 +12,7 @@ import {
   Phone,
   ShoppingBag,
   Store,
+  TimerOff,
 } from "lucide-react";
 import { CountdownPill } from "@/components/shared/CountdownPill";
 import { LastSynced } from "@/components/shared/LastSynced";
@@ -32,9 +34,10 @@ import { formatDateTime } from "@/lib/format/dates";
 import { formatGhs } from "@/lib/format/money";
 import { formatPhone } from "@/lib/format/phone";
 import { toast } from "@/lib/toast";
+import { currentServerTimeMs } from "@/lib/time/server-clock";
 import { cn } from "@/lib/utils";
 import { useVendor } from "../VendorContext";
-import { useOrderAction, useVendorOrder } from "../hooks";
+import { useMyVendor, useOrderAction, useVendorOrder } from "../hooks";
 import {
   ACTION_DONE,
   ACTION_LABEL,
@@ -206,9 +209,11 @@ function Items({ order }: { order: VendorOrderDto }) {
                       .join(", ")}
                   </p>
                 ) : null}
-                <p className="mt-1 text-[13px] leading-[18px] text-ink-muted">
-                  {formatGhs(line.unitPriceGhs)} each
-                </p>
+                {line.quantity > 1 ? (
+                  <p className="mt-1 text-[13px] leading-[18px] text-ink-muted">
+                    {formatGhs(line.unitPriceGhs)} each
+                  </p>
+                ) : null}
               </div>
               <span className="shrink-0 text-[15px] font-semibold text-ink tabular-nums">
                 {formatGhs(line.lineTotalGhs)}
@@ -251,11 +256,13 @@ function Items({ order }: { order: VendorOrderDto }) {
 
 export function VendorOrderView({ id }: { id: string }) {
   const { active } = useVendor();
+  const vendor = useMyVendor(active.id);
   const query = useVendorOrder(active.id, id);
   const action = useOrderAction(active.id, id);
   const [dialog, setDialog] = useState<DialogKind | null>(null);
   const [running, setRunning] = useState<ActionKind | null>(null);
   const [deliveryLink, setDeliveryLink] = useState<string | null>(null);
+  const [expiredOrderId, setExpiredOrderId] = useState<string | null>(null);
 
   useEffect(() => {
     const saved = readDeliveryLink(id);
@@ -298,9 +305,19 @@ export function VendorOrderView({ id }: { id: string }) {
   }
 
   const order = query.data;
-  const actions = vendorActions(order);
+  const acceptanceExpired =
+    order.status === "AWAITING_ACCEPTANCE" &&
+    (order.timedOut === true || expiredOrderId === order.id);
+  const acceptanceTimedOut =
+    acceptanceExpired || (order.status === "REJECTED" && order.timedOut === true);
+  const actions = acceptanceExpired ? [] : vendorActions(order);
   const [primary, ...secondary] = actions;
   const suspended = active.status === "SUSPENDED";
+
+  function markAcceptanceExpired() {
+    setExpiredOrderId(order.id);
+    void query.refetch();
+  }
 
   function storeLink(url: string) {
     setDeliveryLink(url);
@@ -312,6 +329,15 @@ export function VendorOrderView({ id }: { id: string }) {
   }
 
   async function run(kind: ActionKind) {
+    if (
+      kind === "accept" &&
+      order.acceptBy &&
+      Date.parse(order.acceptBy) <= currentServerTimeMs()
+    ) {
+      markAcceptanceExpired();
+      toast.info("The acceptance time has passed. ChooLink will refund the customer.");
+      return;
+    }
     if (
       kind === "reject" ||
       kind === "cancel" ||
@@ -369,8 +395,24 @@ export function VendorOrderView({ id }: { id: string }) {
 
       <section
         aria-labelledby="vendor-order-title"
-        className="relative isolate overflow-hidden rounded-2xl bg-gradient-to-br from-navy-900 via-navy to-navy-700 p-5 text-white shadow-raised sm:p-7 md:rounded-3xl md:p-8"
+        className="relative isolate overflow-hidden rounded-2xl bg-gradient-to-br from-brand-navy-deep via-brand-navy to-brand-navy-mid p-5 text-white shadow-raised sm:p-7 md:rounded-3xl md:p-8"
       >
+        {vendor.data?.coverUrl ?? vendor.data?.logoUrl ? (
+          <Image
+            src={(vendor.data.coverUrl ?? vendor.data.logoUrl) as string}
+            alt=""
+            fill
+            sizes="(max-width: 768px) 100vw, 1200px"
+            unoptimized
+            className={
+              vendor.data.coverUrl ? "object-cover" : "scale-110 object-cover opacity-55 blur-md"
+            }
+          />
+        ) : null}
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 bg-gradient-to-r from-brand-navy-deep/85 via-brand-navy/65 to-brand-navy/45"
+        />
         <div
           aria-hidden
           className="pointer-events-none absolute -top-32 -right-20 size-80 rounded-full border border-white/10"
@@ -385,12 +427,18 @@ export function VendorOrderView({ id }: { id: string }) {
               <span className="rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] leading-4 font-bold tracking-[0.12em] text-gold uppercase">
                 Order details
               </span>
-              <StatusBadge
-                kind="order"
-                status={order.status}
-                timedOut={order.timedOut === true}
-                statusLabel={order.statusLabel}
-              />
+              {acceptanceTimedOut ? (
+                <Badge tone="danger" className="normal-case">
+                  <TimerOff size={13} strokeWidth={1.8} aria-hidden /> Time up
+                </Badge>
+              ) : (
+                <StatusBadge
+                  kind="order"
+                  status={order.status}
+                  timedOut={order.timedOut === true}
+                  statusLabel={order.statusLabel}
+                />
+              )}
             </div>
             <div className="flex flex-col gap-2">
               <h1 id="vendor-order-title" className="sr-only">
@@ -405,7 +453,9 @@ export function VendorOrderView({ id }: { id: string }) {
                 tone="dark"
               />
               <p aria-live="polite" className="text-[16px] leading-6 font-semibold text-white/90">
-                {order.status === "REJECTED" && order.timedOut === true
+                {acceptanceTimedOut
+                  ? "Acceptance time passed"
+                  : order.status === "REJECTED" && order.timedOut === true
                   ? (order.statusLabel ?? "Time up")
                   : VENDOR_STATUS_TEXT[order.status]}
                 {order.timestamps.paidAt ? (
@@ -430,12 +480,12 @@ export function VendorOrderView({ id }: { id: string }) {
                 {order.fulfilment === "DELIVERY" ? "Delivery" : "Pickup"}
               </span>
             </div>
-            {order.status === "AWAITING_ACCEPTANCE" && order.acceptBy ? (
+            {order.status === "AWAITING_ACCEPTANCE" && order.acceptBy && !acceptanceExpired ? (
               <CountdownPill
                 until={order.acceptBy}
                 purpose="to accept this order"
                 className="border border-white/15"
-                onExpire={() => void query.refetch()}
+                onExpire={markAcceptanceExpired}
               />
             ) : null}
           </div>
@@ -451,18 +501,41 @@ export function VendorOrderView({ id }: { id: string }) {
         </div>
       </section>
 
-      {order.status === "REJECTED" ? (
+      {acceptanceTimedOut ? (
+        <Card
+          role="status"
+          className="flex flex-col gap-1 border-danger/40 bg-danger-50 p-4 sm:p-5"
+        >
+          <h2 className="flex items-center gap-2 text-[17px] leading-6 font-bold text-danger">
+            <TimerOff size={20} strokeWidth={1.8} aria-hidden />
+            {acceptanceExpired ? "Acceptance time passed" : "Order timed out"}
+          </h2>
+          <p className="text-[15px] leading-[22px] text-ink">
+            {acceptanceExpired
+              ? "You can no longer accept or reject this order. ChooLink will refund the customer."
+              : order.paymentStatus === "REFUNDED"
+                ? "The customer's payment has been refunded to the account they paid with."
+                : "ChooLink is refunding the customer's payment to the account they paid with."}
+          </p>
+        </Card>
+      ) : null}
+      {order.status === "REJECTED" && order.timedOut !== true ? (
         <FormAlert tone="info">
-          {order.timedOut === true
-            ? "This order was not accepted in time and has been refunded to the customer."
-            : `Rejected${order.rejectionReason ? `: ${order.rejectionReason}` : ""}. ChooLink returns the payment to the customer's original account by the promised date.`}
+          {`Rejected${order.rejectionReason ? `: ${order.rejectionReason}` : ""}. ChooLink returns the payment to the customer's original account by the promised date.`}
         </FormAlert>
       ) : null}
       {order.status === "CANCELLED" ? (
         <FormAlert tone="info">
-          Cancelled{order.cancellationReason ? `: ${order.cancellationReason}` : ""}.
+          {order.cancelledBy === "VENDOR"
+            ? "You cancelled this order"
+            : order.cancelledBy === "CUSTOMER"
+              ? "The customer cancelled this order"
+              : "This order was cancelled"}
+          {order.cancellationReason ? `: ${order.cancellationReason}` : ""}.
           {order.paymentStatus !== "UNPAID"
-            ? " ChooLink returns the payment to the customer's original account by the promised date."
+            ? order.paymentStatus === "REFUNDED"
+              ? " The customer's payment has been refunded."
+              : " ChooLink will return the payment to the customer's original account by the promised date."
             : ""}
         </FormAlert>
       ) : null}
@@ -475,7 +548,7 @@ export function VendorOrderView({ id }: { id: string }) {
           .
         </FormAlert>
       ) : null}
-      {suspended && order.status === "AWAITING_ACCEPTANCE" ? (
+      {suspended && order.status === "AWAITING_ACCEPTANCE" && !acceptanceExpired ? (
         <FormAlert>
           Your store is suspended, so new orders can&apos;t be accepted. Reject it so ChooLink can
           return the payment to the customer&apos;s original account by the promised date.
@@ -524,7 +597,7 @@ export function VendorOrderView({ id }: { id: string }) {
       </div>
 
       {primary ? (
-        <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-20 -mx-4 border-t border-line bg-white/95 px-4 py-3 backdrop-blur md:bottom-0 md:mx-0 md:rounded-2xl md:border md:px-5">
+        <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-20 -mx-4 border-t border-line bg-surface/95 px-4 py-3 backdrop-blur md:bottom-0 md:mx-0 md:rounded-2xl md:border md:px-5">
           <div className="mx-auto flex max-w-6xl flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <p className="hidden text-[13px] font-medium text-ink-muted sm:block">
               Next step for this order

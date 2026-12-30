@@ -15,7 +15,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     ? `${name} is asking you to pay for a meal on ChooLink`
     : "Pay for a meal on ChooLink";
   const description =
-    "YƐ Me CHOO…! Pay for someone's meal securely with Mobile Money or card. No account needed.";
+    "YƐ Mi CHOO…! Pay for someone's meal securely with Mobile Money or card. No account needed.";
   return {
     title,
     description,

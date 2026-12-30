@@ -46,14 +46,27 @@ export function readLastOrder(): string | null {
   }
 }
 
-export function useOrders(active: boolean, page: number) {
+export function useOrders(
+  active: boolean,
+  page: number,
+  enabled = true,
+  pollIntervalMs?: number,
+) {
   return useQuery({
     queryKey: orderKeys.list(active, page),
+    enabled,
     queryFn: ({ signal }) =>
       api.get<OrderSummaryDto[]>("orders", {
         query: { active: String(active), page, limit: 10 },
         signal,
       }),
+    ...(pollIntervalMs
+      ? pollingOptions<Awaited<ReturnType<typeof api.get<OrderSummaryDto[]>>>>(
+          pollIntervalMs,
+          (query) =>
+            Boolean(query.state.data?.data.some((order) => isActive(order.status))),
+        )
+      : {}),
   });
 }
 

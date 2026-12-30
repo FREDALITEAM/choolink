@@ -110,8 +110,8 @@ function MenuNav({ sections }: { sections: { id: string; name: string }[] }) {
             className={cn(
               "inline-flex h-11 shrink-0 items-center rounded-full border px-4 text-[15px] font-semibold whitespace-nowrap focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none",
               active === section.id
-                ? "border-navy bg-navy text-white"
-                : "border-line bg-white text-navy hover:bg-navy-50",
+                ? "border-brand-navy bg-brand-navy text-white"
+                : "border-line bg-surface text-navy hover:bg-navy-50",
             )}
           >
             {section.name}
@@ -152,7 +152,7 @@ export function StorefrontView({ data }: { data: StorefrontDto }) {
               name={vendor.name}
               src={vendor.logoUrl}
               size="xl"
-              className="size-20 border-4 border-white md:size-24"
+              className="size-20 border-4 border-surface md:size-24"
             />
           </div>
           <div className="flex flex-col gap-1">

@@ -1,6 +1,7 @@
 "use client";
 
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import Image from "next/image";
 import { useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -17,11 +18,13 @@ import { errorMessage } from "@/lib/api/errors";
 import { formatRelative } from "@/lib/format/dates";
 import { toast } from "@/lib/toast";
 import { useVendor } from "../VendorContext";
+import { useMyVendor } from "../hooks";
 
 const PAGE_SIZE = 20;
 
 export function ReviewsView() {
   const { active } = useVendor();
+  const vendor = useMyVendor(active.id);
   const queryClient = useQueryClient();
   const [unanswered, setUnanswered] = useState(false);
   const [replyingTo, setReplyingTo] = useState<string | null>(null);
@@ -113,7 +116,23 @@ export function ReviewsView() {
 
   return (
     <div className="flex flex-col gap-5">
-      <header className="relative isolate overflow-hidden rounded-2xl bg-navy p-5 text-white shadow-raised sm:p-7">
+      <header className="relative isolate overflow-hidden rounded-2xl bg-brand-navy p-5 text-white shadow-raised sm:p-7">
+        {vendor.data?.coverUrl ?? vendor.data?.logoUrl ? (
+          <Image
+            src={(vendor.data.coverUrl ?? vendor.data.logoUrl) as string}
+            alt=""
+            fill
+            sizes="(max-width: 768px) 100vw, 1200px"
+            unoptimized
+            className={
+              vendor.data.coverUrl ? "object-cover" : "scale-110 object-cover opacity-55 blur-md"
+            }
+          />
+        ) : null}
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 bg-gradient-to-r from-brand-navy-deep/85 via-brand-navy/65 to-brand-navy/45"
+        />
         <div aria-hidden className="pointer-events-none absolute -right-10 -top-20 size-64 rounded-full border border-gold/20" />
         <div className="relative flex flex-wrap items-end justify-between gap-4">
           <div className="flex flex-col gap-1">

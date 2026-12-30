@@ -12,18 +12,25 @@ import { useMyStaffInvites } from "@/features/account/hooks";
 import { useLogout, useMe } from "@/features/auth/hooks";
 import { formatPhone } from "@/lib/format/phone";
 import { useSetting } from "@/lib/config/ConfigProvider";
+import { cn } from "@/lib/utils";
 
 const icon = { size: 18, strokeWidth: 1.75, "aria-hidden": true } as const;
 
 /** The signed-in person's menu, or Sign in / Create account for a visitor. */
-export function AccountMenu() {
+export function AccountMenu({ hideTriggerOnMobile = false }: { hideTriggerOnMobile?: boolean } = {}) {
   const pathname = usePathname();
   const me = useMe();
   const logout = useLogout();
   const invites = useMyStaffInvites(Boolean(me.data));
   const favouritesEnabled = useSetting("favourites.enabled", false);
 
-  if (me.isPending) return <Skeleton className="size-11 rounded-full" />;
+  if (me.isPending) {
+    return (
+      <Skeleton
+        className={cn("size-11 rounded-full", hideTriggerOnMobile && "hidden md:block")}
+      />
+    );
+  }
   const user = me.data;
 
   if (!user) {
@@ -99,12 +106,15 @@ export function AccountMenu() {
         <button
           type="button"
           aria-label={`Open account menu for ${fullName}`}
-          className="group inline-flex items-center gap-1 rounded-full p-0.5 transition-colors hover:bg-navy-50 focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-2 focus-visible:outline-none"
+          className={cn(
+            "group inline-flex items-center gap-1 rounded-full p-0.5 transition-colors hover:bg-navy-50 focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-2 focus-visible:outline-none",
+            hideTriggerOnMobile && "hidden md:inline-flex",
+          )}
         >
           <Avatar
             name={fullName}
             src={user.avatarUrl}
-            className="size-10 ring-2 ring-white transition-shadow group-hover:ring-navy-100 md:size-11"
+            className="size-10 ring-2 ring-surface transition-shadow group-hover:ring-navy-100 md:size-11"
           />
         </button>
       }

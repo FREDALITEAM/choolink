@@ -4,7 +4,7 @@ import Link from "next/link";
 import type { Route } from "next";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Bike, MapPin, Phone, Store } from "lucide-react";
+import { Bike, MapPin, Phone, Store, TimerOff } from "lucide-react";
 import { CountdownPill } from "@/components/shared/CountdownPill";
 import { FoodImage } from "@/components/shared/FoodImage";
 import { HandoverCode } from "@/components/shared/HandoverCode";
@@ -38,11 +38,11 @@ import { InstallCard } from "@/components/shared/InstallCard";
 import { LastSynced } from "@/components/shared/LastSynced";
 import { CancelOrderDialog, EditDeliverySheet } from "./OrderDialogs";
 import { isActive, rememberLastOrder, useConfirmReceived, useOrder, usePayOrder } from "./hooks";
-import { statusCopy } from "./statusCopy";
+import { refundPromise, statusCopy } from "./statusCopy";
 import { useSetting } from "@/lib/config/ConfigProvider";
 
-// pickup only: the 2-digit collection code is useful from acceptance until collection
-const CODE_STATUSES = new Set(["AWAITING_ACCEPTANCE", "ACCEPTED", "PREPARING", "READY"]);
+// pickup only: reveal the collection code after the vendor accepts the order.
+const CODE_STATUSES = new Set(["ACCEPTED", "PREPARING", "READY"]);
 const ON_THE_WAY = new Set(["OUT_FOR_DELIVERY", "DELIVERY_ATTEMPTED"]);
 const EDITABLE_DELIVERY = new Set([
   "AWAITING_PAYMENT",
@@ -64,7 +64,7 @@ function PayForMePanel({ order }: { order: OrderDto }) {
         <StatusBadge kind="payForMe" status={info.status} />
       </div>
       <p className="-mt-2 text-[13px] leading-[18px] font-medium text-ink-muted">
-        YƐ Me CHOO…!: someone else pays for this order.
+        YƐ Mi CHOO…!: someone else pays for this order.
       </p>
       {info.status === "OPEN" && info.url ? (
         <>
@@ -182,6 +182,7 @@ export function OrderView({ id }: { id: string }) {
   const dealsEnabled = useSetting("deals.enabled", false);
   const order = useOrder(id);
   const [cancelOpen, setCancelOpen] = useState(false);
+  const [expiredOrderId, setExpiredOrderId] = useState<string | null>(null);
   const [deliveryOpen, setDeliveryOpen] = useState(false);
   const [communityEditOpen, setCommunityEditOpen] = useState(params.get("editCommunity") === "1");
   const [communityRemoveOpen, setCommunityRemoveOpen] = useState(false);
@@ -227,17 +228,31 @@ export function OrderView({ id }: { id: string }) {
   }
 
   const o = order.data;
+  const acceptanceExpired =
+    o.status === "AWAITING_ACCEPTANCE" &&
+    (o.timedOut === true || expiredOrderId === o.id);
+  const acceptanceTimedOut =
+    acceptanceExpired || (o.status === "REJECTED" && o.timedOut === true);
+  const orderEndedWithoutFulfilment =
+    acceptanceTimedOut || ["REJECTED", "CANCELLED", "EXPIRED"].includes(o.status);
   const canReorder =
     o.status === "COMPLETED" ||
     o.status === "CANCELLED" ||
     o.paymentStatus === "REFUNDED" ||
     o.paymentStatus === "PARTIALLY_REFUNDED";
-  const copy = statusCopy(o);
+  const copy = acceptanceTimedOut
+    ? {
+        title: "The vendor did not accept in time",
+        body: o.refunds.length
+          ? o.refunds.map((refund) => refundPromise([refund])).join(" ")
+          : "Your payment will be returned to the account you paid with.",
+      }
+    : statusCopy(o);
   // No payment, no progress: until the API says PAID the page is only the payment or sharing step.
   const paid = o.paymentStatus !== "UNPAID";
   const canCancel =
     o.status === "AWAITING_PAYMENT" ||
-    (paid && o.status === "AWAITING_ACCEPTANCE") ||
+    (paid && o.status === "AWAITING_ACCEPTANCE" && !acceptanceExpired) ||
     (paid && ["ACCEPTED", "PREPARING"].includes(o.status) && !o.cancellationRequest);
   const askOnly = o.status === "ACCEPTED" || o.status === "PREPARING";
   const canEditDelivery = paid && o.fulfilment === "DELIVERY" && EDITABLE_DELIVERY.has(o.status);
@@ -253,6 +268,11 @@ export function OrderView({ id }: { id: string }) {
     o.status === "AWAITING_PAYMENT" &&
     o.payForMe?.status === "OPEN";
 
+  function markAcceptanceExpired() {
+    setExpiredOrderId(o.id);
+    void order.refetch();
+  }
+
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-5">
       <Link
@@ -262,7 +282,9 @@ export function OrderView({ id }: { id: string }) {
         ← All orders
       </Link>
 
-      <Card className="flex flex-col gap-3 p-4 md:p-5">
+      <Card
+        className={`flex flex-col gap-3 p-4 md:p-5 ${orderEndedWithoutFulfilment ? "border-danger/40 bg-danger-50" : ""}`}
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <OrderNumber
             orderNumber={o.orderNumber}
@@ -270,21 +292,33 @@ export function OrderView({ id }: { id: string }) {
             reference={o.code}
             size="sm"
           />
-          <StatusBadge
-            kind="order"
-            status={o.status}
-            timedOut={o.timedOut === true}
-            statusLabel={o.statusLabel}
-          />
+          {acceptanceTimedOut ? (
+            <Badge tone="danger" className="normal-case">
+              <TimerOff size={13} strokeWidth={1.8} aria-hidden /> Time up
+            </Badge>
+          ) : (
+            <StatusBadge
+              kind="order"
+              status={o.status}
+              timedOut={o.timedOut === true}
+              statusLabel={o.statusLabel}
+            />
+          )}
         </div>
-        <h1 aria-live="polite" className="text-[22px] leading-7 font-bold text-navy">
+        <h1
+          aria-live="polite"
+          className={`text-[22px] leading-7 font-bold ${orderEndedWithoutFulfilment ? "text-danger" : "text-navy"}`}
+        >
           {copy.title}
         </h1>
         <p className="text-[15px] leading-[22px] text-ink">{copy.body}</p>
-        {o.groupOrderId ? (
-          <Button asChild variant="outline" className="w-fit">
-            <Link href={`/groups/${o.groupOrderId}` as Route}>View group order</Link>
-          </Button>
+        {orderEndedWithoutFulfilment ? (
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-danger/20 pt-3 text-[14px] leading-5">
+            <span className="font-semibold text-ink">{o.vendor.name}</span>
+            <span className="flex items-center gap-1.5 text-ink-muted">
+              Order total <Price value={o.totalGhs} size="inline" />
+            </span>
+          </div>
         ) : null}
         {o.status === "AWAITING_PAYMENT" && o.paymentExpiresAt ? (
           <CountdownPill
@@ -294,12 +328,12 @@ export function OrderView({ id }: { id: string }) {
             onExpire={() => void order.refetch()}
           />
         ) : null}
-        {o.status === "AWAITING_ACCEPTANCE" && o.acceptBy ? (
+        {o.status === "AWAITING_ACCEPTANCE" && o.acceptBy && !acceptanceExpired ? (
           <CountdownPill
             until={o.acceptBy}
             purpose="for the vendor to accept"
             className="w-fit"
-            onExpire={() => void order.refetch()}
+            onExpire={markAcceptanceExpired}
           />
         ) : null}
         {paid && o.cancellationRequest && isActive(o.status) ? (
@@ -320,11 +354,13 @@ export function OrderView({ id }: { id: string }) {
       ) : null}
 
       <LastSynced at={order.dataUpdatedAt} />
-      {paid && isActive(o.status) ? <PushPrompt where="order" /> : null}
+      {paid && isActive(o.status) && !orderEndedWithoutFulfilment ? (
+        <PushPrompt where="order" />
+      ) : null}
       <InstallCard />
-      <OrderReviewCard order={o} />
+      {!orderEndedWithoutFulfilment ? <OrderReviewCard order={o} /> : null}
 
-      <ThankYouComposer order={o} />
+      {!orderEndedWithoutFulfilment ? <ThankYouComposer order={o} /> : null}
 
       {paid && o.fulfilment === "PICKUP" && o.handoverCode && CODE_STATUSES.has(o.status) ? (
         <HandoverCode
@@ -362,14 +398,14 @@ export function OrderView({ id }: { id: string }) {
         </Card>
       ) : null}
 
-      {o.payForMe ? (
+      {!orderEndedWithoutFulfilment && o.payForMe ? (
         <div ref={payForMePanel} className="scroll-mt-24">
           <Card className="flex flex-col gap-3 p-4 md:p-5">
             <PayForMePanel order={o} />
           </Card>
         </div>
       ) : null}
-      {o.community ? (
+      {!orderEndedWithoutFulfilment && o.community ? (
         <Card className="flex flex-col gap-3 p-4 md:p-5">
           <CommunityPanel order={o} />
         </Card>
@@ -395,6 +431,7 @@ export function OrderView({ id }: { id: string }) {
         </div>
       ) : null}
 
+      {!orderEndedWithoutFulfilment ? (
       <Card className="flex flex-col gap-4 p-4 md:p-5">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-[18px] leading-6 font-bold text-navy">{o.vendor.name}</h2>
@@ -504,10 +541,11 @@ export function OrderView({ id }: { id: string }) {
           <p className="border-t border-line pt-3 text-[15px] text-ink">Note: {o.customerNote}</p>
         ) : null}
       </Card>
+      ) : null}
 
-      <RefundPromiseCard refunds={o.refunds} />
+      {!orderEndedWithoutFulfilment ? <RefundPromiseCard refunds={o.refunds} /> : null}
 
-      {paid ? (
+      {paid && !orderEndedWithoutFulfilment ? (
         <Card className="p-4 md:p-5">
           <h2 className="mb-3 text-[18px] leading-6 font-bold text-navy">Progress</h2>
           <OrderTimeline

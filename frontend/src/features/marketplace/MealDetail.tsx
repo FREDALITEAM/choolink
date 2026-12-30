@@ -14,8 +14,6 @@ import {
   Minus,
   Plus,
   ShoppingBag,
-  Sparkles,
-  UtensilsCrossed,
   Store,
   Users,
 } from "lucide-react";
@@ -34,6 +32,8 @@ import { addGhs, formatGhs, mulGhs } from "@/lib/format/money";
 import { cn } from "@/lib/utils";
 import { useNowMinute } from "@/lib/hooks/useNowMinute";
 import { vendorHref } from "@/lib/routes";
+import { flyToCart } from "@/lib/pwa/cartFlight";
+import { haptic } from "@/lib/pwa/environment";
 import { startNavigationProgress } from "@/components/shared/NavigationProgress";
 import { PhotoCarousel } from "./PhotoCarousel";
 import { closedReason } from "./storeState";
@@ -53,28 +53,17 @@ const MAX_EXTRA_QUANTITY = 10;
 /** Long descriptions are cut to a few lines with "Read more"; short ones show in full. */
 const LONG_DESCRIPTION = 180;
 
-/** The vendor's own words about the meal, shown as a card so it is read before the options. */
+/** Clean, calm editorial description right below the vendor row without heavy boxes. */
 function AboutMeal({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
-  const long = text.length > LONG_DESCRIPTION || text.split("\n").length > 4;
+  const long = text.length > LONG_DESCRIPTION || text.split("\n").length > 3;
   return (
-    <section
-      aria-labelledby="about-meal"
-      className="relative overflow-hidden rounded-2xl border border-gold/40 bg-gold-100/70 py-3.5 pr-4 pl-5"
-    >
-      <span aria-hidden className="absolute inset-y-3 left-0 w-1 rounded-r-full bg-gold" />
-      <h2
-        id="about-meal"
-        className="mb-1.5 flex items-center gap-1.5 text-[12px] leading-4 font-bold tracking-[0.1em] text-gold-600 uppercase"
-      >
-        <UtensilsCrossed size={14} strokeWidth={2} aria-hidden />
-        About this meal
-      </h2>
+    <section aria-label="Meal description" className="border-t border-line/70 pt-3">
       <p
         id="about-meal-text"
         className={cn(
-          "text-[16px] leading-6 font-medium whitespace-pre-line text-navy",
-          long && !open && "line-clamp-4",
+          "text-[14px] leading-[21px] whitespace-pre-line text-ink-muted",
+          long && !open && "line-clamp-3",
         )}
       >
         {text}
@@ -85,7 +74,7 @@ function AboutMeal({ text }: { text: string }) {
           onClick={() => setOpen((o) => !o)}
           aria-expanded={open}
           aria-controls="about-meal-text"
-          className="mt-1.5 inline-flex h-8 items-center rounded-full text-[13px] font-bold text-navy underline decoration-gold decoration-2 underline-offset-4 hover:decoration-navy focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"
+          className="mt-1 inline-flex h-7 items-center text-[13px] font-bold text-navy underline decoration-gold decoration-2 underline-offset-4 hover:decoration-navy focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"
         >
           {open ? "Show less" : "Read more"}
         </button>
@@ -114,7 +103,7 @@ function MiniStepper({
     <div role="group" aria-label={`How many ${name}`} className="flex items-center gap-1">
       <button
         type="button"
-        className={cn(button, "bg-white text-navy ring-1 ring-line hover:bg-navy-50")}
+        className={cn(button, "bg-surface text-navy ring-1 ring-line hover:bg-navy-50")}
         disabled={disabled}
         aria-label={value === 1 ? `Remove ${name}` : `One less ${name}`}
         onClick={() => onChange(value - 1)}
@@ -129,7 +118,7 @@ function MiniStepper({
       </span>
       <button
         type="button"
-        className={cn(button, "bg-navy text-white hover:bg-navy-700")}
+        className={cn(button, "bg-brand-navy text-white hover:bg-brand-navy-mid")}
         aria-label={`One more ${name}`}
         disabled={disabled || value >= max}
         onClick={() => onChange(value + 1)}
@@ -201,17 +190,11 @@ function ExtraOption({
     return (
       <li
         ref={itemRef}
-        className={cn("overflow-hidden rounded-xl border-2 border-line bg-white", focusRing)}
+        className={cn("overflow-hidden rounded-xl border border-line bg-surface", focusRing)}
       >
-        <div className="relative flex items-center justify-between gap-3 border-b border-gold/25 bg-gradient-to-r from-gold-100/80 to-gold-50/40 px-3.5 py-3">
-          <span aria-hidden className="absolute inset-y-0 left-0 w-1 bg-gold" />
-          <span className="flex min-w-0 flex-1 items-center gap-2 pl-1">
-            <span className="min-w-0 flex-1">{label}</span>
-            <span className="hidden shrink-0 rounded-full bg-white/80 px-2 py-1 text-[10px] font-bold tracking-wide text-gold-600 uppercase sm:inline">
-              Options
-            </span>
-          </span>
-          <span className="shrink-0 rounded-full border border-gold/25 bg-white/80 px-2.5 py-1 text-[12px] font-bold text-navy tabular-nums">
+        <div className="flex items-center justify-between gap-3 border-b border-line/80 bg-navy-50/70 px-3.5 py-2.5">
+          <span className="min-w-0 flex-1">{label}</span>
+          <span className="shrink-0 rounded-full border border-line bg-surface px-2.5 py-1 text-[12px] font-bold text-navy tabular-nums">
             {total}/{max}
           </span>
         </div>
@@ -258,7 +241,7 @@ function ExtraOption({
                     disabled={disabled || optionUnavailable || atMax}
                     onClick={() => onChange(option.id, 1)}
                     aria-label={`Add ${extra.name} (${option.label})`}
-                    className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full bg-white px-3 text-[13px] font-bold text-navy ring-1 ring-line transition-colors hover:bg-navy hover:text-white focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none disabled:opacity-50"
+                    className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full bg-surface px-3 text-[13px] font-bold text-navy ring-1 ring-line transition-colors hover:bg-brand-navy hover:text-white focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none disabled:opacity-50"
                   >
                     <Plus size={15} strokeWidth={2.25} aria-hidden />
                     Add
@@ -312,7 +295,7 @@ function ExtraOption({
           onClick={() => onChange(option.id, selected ? 0 : 1)}
           className={cn(
             shell,
-            selected ? "border-navy bg-navy-50" : "border-line bg-white",
+            selected ? "border-navy bg-navy-50" : "border-line bg-surface",
             "focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none disabled:opacity-60",
             !selected && "hover:border-navy/40",
             focusRing,
@@ -323,7 +306,9 @@ function ExtraOption({
             aria-hidden
             className={cn(
               "grid size-7 shrink-0 place-items-center rounded-full border-2 transition-colors",
-              selected ? "border-navy bg-navy text-white" : "border-line bg-white",
+              selected
+                ? "border-brand-navy bg-brand-navy text-white dark:border-gold dark:bg-gold dark:text-brand-navy-deep"
+                : "border-line bg-surface",
             )}
           >
             {selected ? <Check size={15} strokeWidth={3} /> : null}
@@ -353,7 +338,7 @@ function ExtraOption({
           onClick={() => onChange(option.id, 1)}
           aria-label={`Add ${extra.name}${optionLabel}`}
           disabled={disabled || selectedTotal >= max}
-          className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full bg-white px-3.5 text-[13px] font-bold text-navy ring-1 ring-line transition-colors hover:bg-navy hover:text-white focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none disabled:opacity-60"
+          className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full bg-surface px-3.5 text-[13px] font-bold text-navy ring-1 ring-line transition-colors hover:bg-brand-navy hover:text-white focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none disabled:opacity-60"
         >
           <Plus size={15} strokeWidth={2.25} aria-hidden />
           Add
@@ -375,6 +360,7 @@ export function MealDetail({ meal, onAdded, priorityImage, showName = true }: Pr
   const [quantity, setQuantity] = useState(1);
   const [chosen, setChosen] = useState<Record<string, number>>({});
   const [shareOpen, setShareOpen] = useState(false);
+  const addBtnRef = useRef<HTMLButtonElement>(null);
 
   const ownStore = useIsOwnStore(meal.vendor.id);
   const reason = !meal.isAvailable
@@ -424,7 +410,13 @@ export function MealDetail({ meal, onAdded, priorityImage, showName = true }: Pr
   };
 
   function add() {
-    if (addToCart(vendor, line) === "added") onAdded?.();
+    if (addToCart(vendor, line) === "added") {
+      haptic("medium");
+      flyToCart(addBtnRef.current, line.imageUrl);
+      if (onAdded) {
+        window.setTimeout(onAdded, 240);
+      }
+    }
   }
 
   /** Buys this meal straight away: checkout for just this item, the cart untouched. */
@@ -433,9 +425,6 @@ export function MealDetail({ meal, onAdded, priorityImage, showName = true }: Pr
     startNavigationProgress();
     router.push(`/checkout?buy=now&mode=${mode}` as Route);
   }
-
-  const chip =
-    "inline-flex h-8 items-center gap-1.5 rounded-full border border-line bg-white px-3 text-[13px] font-semibold text-ink";
 
   return (
     <div className="flex flex-col gap-5">
@@ -499,61 +488,60 @@ export function MealDetail({ meal, onAdded, priorityImage, showName = true }: Pr
 
         {meal.description ? <AboutMeal text={meal.description} /> : null}
 
-        <ul className="flex flex-wrap gap-2" aria-label="Ordering details">
-          <li
+        <div className="flex flex-wrap items-center gap-2 text-[12px] font-semibold" aria-label="Ordering details">
+          <span
             className={cn(
-              chip,
+              "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1",
               reason
                 ? meal.isAvailable
-                  ? "border-transparent bg-navy-100 text-navy"
-                  : "border-transparent bg-danger-50 text-danger"
-                : "border-transparent bg-success-50 text-success",
+                  ? "bg-navy-100 text-navy"
+                  : "bg-danger-50 text-danger"
+                : "bg-success-50 text-success",
             )}
           >
             <span
               aria-hidden
               className={cn(
-                "size-2 rounded-full",
+                "size-1.5 rounded-full",
                 reason ? (meal.isAvailable ? "bg-navy" : "bg-danger") : "bg-success",
               )}
             />
             {reason ?? "Open now"}
-          </li>
+          </span>
           {prep ? (
-            <li className={chip}>
-              <Clock size={15} strokeWidth={1.75} aria-hidden className="text-navy" />
+            <span className="inline-flex items-center gap-1 rounded-full bg-navy-50 px-2.5 py-1 text-ink-muted">
+              <Clock size={13} strokeWidth={1.85} aria-hidden className="text-navy" />
               About {prep} min
-            </li>
+            </span>
           ) : null}
           {meal.vendor.pickupEnabled || meal.vendor.deliveryEnabled ? (
-            <li className={chip}>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-navy-50 px-2.5 py-1 text-ink-muted">
               {meal.vendor.pickupEnabled ? (
-                <Store size={15} strokeWidth={1.75} aria-hidden className="text-navy" />
+                <Store size={13} strokeWidth={1.85} aria-hidden className="text-navy" />
               ) : null}
               {meal.vendor.deliveryEnabled ? (
-                <Bike size={15} strokeWidth={1.75} aria-hidden className="text-navy" />
+                <Bike size={13} strokeWidth={1.85} aria-hidden className="text-navy" />
               ) : null}
               {[meal.vendor.pickupEnabled && "Pickup", meal.vendor.deliveryEnabled && "Delivery"]
                 .filter(Boolean)
                 .join(" · ")}
-            </li>
+            </span>
           ) : null}
-        </ul>
+        </div>
       </div>
 
       {meal.extras.length > 0 ? (
-        <section aria-labelledby="extras-heading" className="flex flex-col gap-3">
+        <section aria-labelledby="extras-heading" className="flex flex-col gap-3 border-t border-line/70 pt-4">
           <div className="flex items-end justify-between gap-3">
             <div className="flex flex-col gap-0.5">
               <h2
                 id="extras-heading"
-                className="flex items-center gap-1.5 text-[18px] leading-6 font-bold text-navy"
+                className="text-[18px] leading-6 font-bold text-navy"
               >
-                <Sparkles size={18} strokeWidth={1.75} aria-hidden className="text-gold-600" />
-                Make it yours
+                Add extras
               </h2>
               <p className="text-[13px] leading-[18px] text-ink-muted">
-                Optional extras. Add as many as you like.
+                Optional sides, toppings, or drinks to go with your meal.
               </p>
             </div>
             {extrasCount > 0 ? (
@@ -599,7 +587,7 @@ export function MealDetail({ meal, onAdded, priorityImage, showName = true }: Pr
           "flex flex-col gap-2.5 pt-3 pb-3",
           showName
             ? "border-t border-line"
-            : "sticky bottom-0 -mx-5 border-t border-line bg-white/95 px-5 shadow-[0_-8px_24px_rgba(16,45,89,0.08)] backdrop-blur-sm",
+            : "sticky bottom-0 -mx-5 border-t border-line bg-surface/95 px-5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-[0_-8px_24px_rgba(16,45,89,0.08)] backdrop-blur-sm",
         )}
       >
         {extrasCount > 0 ? (
@@ -637,6 +625,7 @@ export function MealDetail({ meal, onAdded, priorityImage, showName = true }: Pr
         <div className={cn("grid gap-2", communityEnabled ? "grid-cols-3" : "grid-cols-2")}>
           {/* for collecting several meals first; the buttons around it buy this one now */}
           <Button
+            ref={addBtnRef}
             variant="outline"
             size="sm"
             disabled={blocked}

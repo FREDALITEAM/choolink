@@ -26,7 +26,7 @@ export function FavouriteButton({
       variant="outline"
       round
       className={cn(
-        "relative z-20 size-10 border-white/80 bg-white/95 text-navy shadow-card hover:bg-white",
+        "relative z-20 size-10 border-line/70 bg-surface/95 text-navy shadow-card hover:bg-surface",
         favourite.saved && "text-danger",
         className,
       )}

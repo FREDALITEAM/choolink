@@ -13,6 +13,17 @@ export type ActionKind =
   | "delivered"
   | "cancel";
 
+export function isAcceptanceOverdue(
+  order: Pick<VendorOrderDto, "status" | "timedOut" | "acceptBy">,
+  nowMs: number,
+): boolean {
+  return (
+    order.status === "AWAITING_ACCEPTANCE" &&
+    (order.timedOut === true ||
+      (order.acceptBy !== null && Date.parse(order.acceptBy) <= nowMs))
+  );
+}
+
 /**
  * What the vendor can do next, mirroring TRANSITIONS in the backend's order.shared.ts. The API still decides: every
  * action refreshes the order afterwards, and a refused action shows the API's reason.

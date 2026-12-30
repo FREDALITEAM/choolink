@@ -39,7 +39,7 @@ export function DropdownMenu({ trigger, items, align = "end" }: Props) {
         <RadixMenu.Content
           align={align}
           sideOffset={8}
-          className="z-50 min-w-64 rounded-2xl border border-line bg-white p-2 shadow-raised data-[state=open]:animate-pop-in"
+          className="z-50 min-w-64 rounded-2xl border border-line bg-surface-elevated p-2 shadow-raised data-[state=open]:animate-pop-in"
         >
           {items.map((item, index) => {
             if (item.type === "separator") {

@@ -132,9 +132,9 @@ export function BrandImages({ vendor, readOnly }: { vendor: PrivateVendorDto; re
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="overflow-hidden rounded-2xl border border-line bg-white shadow-card">
+      <div className="overflow-hidden rounded-2xl border border-line bg-surface shadow-card">
         {/* Cover */}
-        <div className="relative isolate flex aspect-[16/7] min-h-40 items-start justify-end overflow-hidden bg-navy p-3 sm:aspect-[16/5] sm:p-4">
+        <div className="relative isolate flex aspect-[16/7] min-h-40 items-start justify-end overflow-hidden bg-brand-navy p-3 sm:aspect-[16/5] sm:p-4">
           {shown("cover") ? (
             uploads.cover?.preview ? (
               // eslint-disable-next-line @next/next/no-img-element -- a local preview cannot go through next/image
@@ -186,7 +186,7 @@ export function BrandImages({ vendor, readOnly }: { vendor: PrivateVendorDto; re
         {/* Logo and name */}
         <div className="flex flex-wrap items-end gap-x-4 gap-y-3 px-4 pb-4 sm:px-6 sm:pb-5">
           <div className="relative -mt-10 shrink-0 sm:-mt-12">
-            <div className="relative flex size-20 items-center justify-center overflow-hidden rounded-2xl border-4 border-white bg-navy-50 text-navy shadow-raised sm:size-24">
+            <div className="relative flex size-20 items-center justify-center overflow-hidden rounded-2xl border-4 border-surface bg-navy-50 text-navy shadow-raised sm:size-24">
               {shown("logo") ? (
                 uploads.logo?.preview ? (
                   // eslint-disable-next-line @next/next/no-img-element -- a local preview cannot go through next/image

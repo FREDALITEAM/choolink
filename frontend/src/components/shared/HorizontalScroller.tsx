@@ -64,7 +64,7 @@ export function HorizontalScroller({ children, label, className }: Props) {
         aria-label={label}
         tabIndex={0}
         onScroll={measure}
-        className="-mx-4 flex snap-x snap-mandatory [scrollbar-width:none] gap-3 overflow-x-auto px-4 pb-1 focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none md:mx-0 md:min-w-0 md:flex-1 md:px-1 [&::-webkit-scrollbar]:hidden [&>*]:snap-start"
+        className="-mx-4 flex snap-x snap-mandatory touch-pan-x overscroll-x-contain [scrollbar-width:none] gap-3 overflow-x-auto px-4 pb-1 focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none md:mx-0 md:min-w-0 md:flex-1 md:px-1 [&::-webkit-scrollbar]:hidden [&>*]:snap-start"
       >
         {children}
       </div>

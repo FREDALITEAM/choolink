@@ -92,7 +92,7 @@ export function OtpInput({
           onPaste={handlePaste}
           onFocus={(event) => event.target.select()}
           className={cn(
-            "h-13 w-full min-w-0 rounded-lg border border-line bg-white text-center text-[22px] leading-7 font-bold text-navy tabular-nums transition-colors focus-visible:border-navy focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-1 focus-visible:outline-none disabled:bg-navy-50 aria-[invalid=true]:border-danger",
+            "h-13 w-full min-w-0 rounded-lg border border-line bg-surface text-center text-[22px] leading-7 font-bold text-navy tabular-nums transition-colors focus-visible:border-navy focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-1 focus-visible:outline-none disabled:bg-navy-50 aria-[invalid=true]:border-danger",
           )}
         />
       ))}

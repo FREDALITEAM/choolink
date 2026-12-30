@@ -19,6 +19,7 @@ export function RefreshAppButton() {
       title="Refresh ChooLink"
       disabled={refreshing}
       onClick={refresh}
+      className="pwa-hide-standalone hidden md:inline-flex"
     >
       <RefreshCw
         size={20}

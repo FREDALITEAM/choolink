@@ -7,6 +7,7 @@ import { Card } from "@/components/ui/Card";
 import { FormAlert } from "@/components/ui/FormAlert";
 import { IconButton } from "@/components/ui/IconButton";
 import { errorMessage } from "@/lib/api/errors";
+import { haptic } from "@/lib/pwa/environment";
 import { PushSetupError, enablePush } from "@/lib/pwa/push";
 import { toast } from "@/lib/toast";
 import { useMe } from "@/features/auth/hooks";
@@ -27,12 +28,14 @@ const COPY = {
   },
 } as const;
 
-const dismissedKey = (where: string) => `cl_push_prompt_${where}`;
+const SNOOZE_MS = 7 * 24 * 60 * 60 * 1000;
+const snoozeKey = (where: string) => `cl_push_snooze_${where}`;
 const DISMISSED_EVENT = "cl:push-prompt-dismissed";
 
-function readDismissed(where: string): boolean {
+function readSnoozed(where: string): boolean {
   try {
-    return localStorage.getItem(dismissedKey(where)) === "1";
+    const until = Number(localStorage.getItem(snoozeKey(where)) ?? 0);
+    return Number.isFinite(until) && until > Date.now();
   } catch {
     return false;
   }
@@ -45,24 +48,25 @@ function subscribeToDismissals(notify: () => void) {
 
 /**
  * A clear card that asks for notification permission only when tapped. Hidden when the browser can't do push, when the
- * API says push can't be delivered right now (in-app and SMS still work), when it is already on, or after a dismissible
- * prompt has been dismissed. Account notification settings always remain available as the place to enable push.
+ * user is not signed in, when the API says push can't be delivered right now, when it is already on, or during a 7-day
+ * snooze. Account notification settings always remain available as the place to enable push.
  */
 export function PushPrompt({ where }: { where: keyof typeof COPY }) {
   const me = useMe();
-  const config = usePushConfig();
+  const config = usePushConfig(Boolean(me.data));
   const local = useLocalPush();
   const refresh = useRefreshPush();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const isDismissiblePrompt = where !== "account";
-  const dismissed = useSyncExternalStore(
+  const snoozed = useSyncExternalStore(
     subscribeToDismissals,
-    () => isDismissiblePrompt && readDismissed(where),
+    () => isDismissiblePrompt && readSnoozed(where),
     () => false,
   );
 
-  if (dismissed) return null;
+  if (!me.data) return null;
+  if (snoozed) return null;
   if (!local.data?.supported) return null;
   if (local.data.subscribed && local.data.permission === "granted") return null;
   if (local.data.permission === "denied" && where === "order") return null;
@@ -75,6 +79,7 @@ export function PushPrompt({ where }: { where: keyof typeof COPY }) {
     setError(null);
     try {
       await enablePush(config.data, me.data?.id ?? null);
+      haptic("success");
       toast.success("Notifications are on for this device.");
       refresh();
     } catch (err) {
@@ -87,7 +92,7 @@ export function PushPrompt({ where }: { where: keyof typeof COPY }) {
 
   function notNow() {
     try {
-      localStorage.setItem(dismissedKey(where), "1");
+      localStorage.setItem(snoozeKey(where), String(Date.now() + SNOOZE_MS));
     } catch {
       // It shows again next time.
     }

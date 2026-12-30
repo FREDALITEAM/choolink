@@ -113,7 +113,7 @@ export function ThankYouComposer({ order }: { order: OrderDto }) {
       {sentBefore && !result ? (
         <p className="text-[15px] text-ink-muted">You already said thank you for this meal.</p>
       ) : result ? (
-        <div role="status" className="rounded-xl border border-gold/35 bg-[#FFF9E9] p-4 text-center">
+        <div role="status" className="rounded-xl border border-gold/35 bg-warm-card p-4 text-center">
           <Heart size={25} className="mx-auto mb-2 text-gold" fill="currentColor" aria-hidden />
           <p className="text-[17px] font-bold text-navy">A little kindness sent 💛</p>
           <p className="mt-1 text-[14px] leading-5 text-ink">{result}</p>
@@ -148,7 +148,7 @@ export function ThankYouComposer({ order }: { order: OrderDto }) {
                 key={suggestion}
                 type="button"
                 onClick={() => setMessage(suggestion)}
-                className="rounded-full border border-gold/50 bg-[#FFF9E9] px-3 py-1.5 text-left text-[13px] leading-[18px] text-navy hover:bg-gold-100 focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"
+                className="rounded-full border border-gold/50 bg-warm-card px-3 py-1.5 text-left text-[13px] leading-[18px] text-navy hover:bg-gold-100 focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"
               >
                 {suggestion}
               </button>

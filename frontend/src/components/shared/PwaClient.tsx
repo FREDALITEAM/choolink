@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect } from "react";
+import { usePathname } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { recordVisit } from "@/lib/pwa/install";
+import { markInstallEngaged, recordVisit } from "@/lib/pwa/install";
 import { pushPermission, pushSupported, syncPushSubscription } from "@/lib/pwa/push";
 import { unlockAudio } from "@/features/vendor/orders/alerts";
 import { registerServiceWorker } from "@/lib/pwa/serviceWorker";
@@ -10,6 +11,7 @@ import { useMe } from "@/features/auth/hooks";
 import { usePushConfig } from "@/features/notifications/push";
 import { notificationKeys } from "@/features/notifications/hooks";
 import { orderKeys } from "@/features/orders/hooks";
+import { toast } from "@/lib/toast";
 
 function orderIdFromUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//")) return null;
@@ -23,8 +25,9 @@ function orderIdFromUrl(value: unknown): string | null {
   }
 }
 
-/** Registers the service worker (updates apply silently), counts visits for the install card, re-syncs push. */
+/** Registers the service worker, tracks engagement for install prompt, and syncs push/queries. */
 export function PwaClient() {
+  const pathname = usePathname();
   const queryClient = useQueryClient();
   const me = useMe();
   const userId = me.data?.id ?? null;
@@ -35,16 +38,46 @@ export function PwaClient() {
       console.error("Could not register ChooLink's service worker.", error),
     );
     recordVisit();
+
+    const engagedTimer = window.setTimeout(() => markInstallEngaged(), 8_000);
     const unlock = () => {
       void unlockAudio();
     };
     window.addEventListener("pointerdown", unlock, { once: true });
     window.addEventListener("keydown", unlock, { once: true });
+
+    let hadController = "serviceWorker" in navigator && Boolean(navigator.serviceWorker.controller);
+    const onControllerChange = () => {
+      if (hadController) {
+        toast.info("ChooLink updated to the latest version.");
+      }
+      hadController = true;
+    };
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.addEventListener("controllerchange", onControllerChange);
+    }
+
     return () => {
+      window.clearTimeout(engagedTimer);
       window.removeEventListener("pointerdown", unlock);
       window.removeEventListener("keydown", unlock);
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.removeEventListener("controllerchange", onControllerChange);
+      }
     };
   }, []);
+
+  useEffect(() => {
+    if (
+      pathname.startsWith("/explore") ||
+      pathname.startsWith("/meals") ||
+      pathname.startsWith("/vendors") ||
+      pathname.startsWith("/orders") ||
+      pathname.startsWith("/vendor")
+    ) {
+      markInstallEngaged();
+    }
+  }, [pathname]);
 
   useEffect(() => {
     if (!userId || !pushConfig.data || !pushSupported() || pushPermission() !== "granted") return;

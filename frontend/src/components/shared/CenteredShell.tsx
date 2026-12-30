@@ -7,7 +7,7 @@ import { Logo } from "@/components/ui/Logo";
 export function CenteredShell({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-dvh flex-col">
-      <header className="relative flex h-14 items-center justify-center border-b border-line bg-white pt-[env(safe-area-inset-top)]">
+      <header className="no-callout sticky top-0 z-30 flex h-14 items-center justify-center border-b border-line bg-surface/95 pt-[env(safe-area-inset-top)] backdrop-blur-md">
         <Link
           href="/"
           className="rounded-lg p-2 focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"

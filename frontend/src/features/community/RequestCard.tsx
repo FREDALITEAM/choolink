@@ -13,14 +13,14 @@ import { Bike, MapPin, Store } from "lucide-react";
 /** One public request: who (or "Someone"), the meal, the vendor, the amount still needed and the time left. */
 export function RequestCard({ request }: { request: CommunityRequestDto }) {
   return (
-    <article className="group/request relative flex h-full gap-3 rounded-2xl border border-line bg-white p-3 shadow-card transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-0.5 hover:border-navy-700 hover:shadow-raised sm:gap-4 sm:p-4">
+    <article className="group/request relative flex h-full gap-3 rounded-2xl border border-line bg-surface p-3 shadow-card transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-0.5 hover:border-navy/40 hover:shadow-raised sm:gap-4 sm:p-4">
       <div className="relative size-24 shrink-0 overflow-hidden rounded-xl bg-navy-50 sm:size-28">
         <FoodImage
           src={request.imageUrl}
           sizes="(min-width: 640px) 112px, 96px"
           className="transition-transform duration-300 group-hover/request:scale-105"
         />
-        <span className="absolute bottom-1.5 left-1.5 grid size-7 place-items-center rounded-full border border-white/70 bg-white/90 text-navy shadow-card">
+        <span className="absolute bottom-1.5 left-1.5 grid size-7 place-items-center rounded-full border border-line/70 bg-surface/90 text-navy shadow-card">
           {request.fulfilment === "DELIVERY" ? (
             <Bike size={15} strokeWidth={1.8} aria-hidden />
           ) : (

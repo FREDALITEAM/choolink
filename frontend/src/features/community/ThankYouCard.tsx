@@ -17,7 +17,7 @@ export function ThankYouCard({
   return (
     <article
       className={cn(
-        "thank-you-card relative overflow-hidden rounded-xl border border-gold/35 bg-[#FFF9E9] p-5 pl-6 shadow-sm md:p-6 md:pl-7",
+        "thank-you-card relative overflow-hidden rounded-xl border border-gold/35 bg-warm-card p-5 pl-6 shadow-sm md:p-6 md:pl-7",
         className,
       )}
     >

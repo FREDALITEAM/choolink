@@ -21,6 +21,8 @@ import {
   ShieldCheck,
   Sun,
   Store,
+  Download,
+  Share,
 } from "lucide-react";
 import { ImageUploader } from "@/components/shared/ImageUploader";
 import { Button } from "@/components/ui/Button";
@@ -41,6 +43,8 @@ import { EmailConfirmBanner } from "./EmailConfirmBanner";
 import { MessagePreferences } from "./MessagePreferences";
 import { useMyStaffInvites, useRemoveAvatar, useUpdateProfile } from "./hooks";
 import { setThemePreference, useThemePreference, type ThemePreference } from "@/lib/theme/theme";
+import { promptInstall, useInstallState } from "@/lib/pwa/install";
+import { haptic } from "@/lib/pwa/environment";
 
 // mirrors AccountController.updateProfile()
 const profileSchema = z.object({
@@ -194,7 +198,7 @@ function AppearanceSettings() {
               className={`flex min-h-[76px] items-center gap-3 rounded-xl border p-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none ${
                 selected
                   ? "border-navy bg-navy-50 text-navy"
-                  : "border-line bg-white text-ink hover:bg-navy-50"
+                  : "border-line bg-surface text-ink hover:bg-navy-50"
               }`}
             >
               <Icon size={20} strokeWidth={1.75} aria-hidden className="shrink-0" />
@@ -211,6 +215,49 @@ function AppearanceSettings() {
           Your choice is active, but this browser did not allow it to be saved for your next visit.
         </FormAlert>
       ) : null}
+    </Card>
+  );
+}
+
+function InstallAppCard() {
+  const install = useInstallState();
+  if (install.isStandalone || (!install.canNativeInstall && !install.isIosSafari)) return null;
+
+  return (
+    <Card className="flex items-start gap-3 border-gold/30 bg-gradient-to-br from-surface via-surface to-gold-100/35 p-4 md:p-5">
+      <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-navy text-gold">
+        {install.canNativeInstall ? (
+          <Download size={20} strokeWidth={1.85} aria-hidden />
+        ) : (
+          <Share size={20} strokeWidth={1.85} aria-hidden />
+        )}
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <h2 className="text-[16px] leading-5 font-bold text-navy">Install ChooLink app</h2>
+        {install.canNativeInstall ? (
+          <>
+            <p className="text-[13px] leading-[18px] text-ink-muted">
+              Add ChooLink to your home screen for instant launch and native order notifications.
+            </p>
+            <Button
+              size="sm"
+              className="mt-1.5 w-fit"
+              onClick={() => {
+                haptic("light");
+                void promptInstall();
+              }}
+            >
+              Install app
+            </Button>
+          </>
+        ) : (
+          <p className="text-[13px] leading-[18px] text-ink-muted">
+            In Safari, tap <span className="font-semibold text-navy">Share</span> then{" "}
+            <span className="font-semibold text-navy">Add to Home Screen</span> to use ChooLink
+            like a native app.
+          </p>
+        )}
+      </div>
     </Card>
   );
 }
@@ -276,7 +323,7 @@ export function AccountView() {
 
       <AppearanceSettings />
 
-      <MessagePreferences />
+      <InstallAppCard />
 
       <Card className="p-2">
         <ul className="flex flex-col">

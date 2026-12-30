@@ -169,7 +169,7 @@ export function PayLinkView({ token, view }: { token: string; view: PayLinkViewD
 
   return (
     <div className="flex flex-col gap-4">
-      <header className="relative isolate overflow-hidden rounded-2xl bg-gradient-to-br from-navy-900 via-navy to-navy-700 px-5 py-6 text-white shadow-card sm:px-6">
+      <header className="relative isolate overflow-hidden rounded-2xl bg-gradient-to-br from-brand-navy-deep via-brand-navy to-brand-navy-mid px-5 py-6 text-white shadow-card sm:px-6">
         <div
           aria-hidden
           className="pointer-events-none absolute -top-14 -right-10 size-40 rounded-full border border-gold/20"
@@ -177,7 +177,7 @@ export function PayLinkView({ token, view }: { token: string; view: PayLinkViewD
         <div className="relative z-10 flex flex-col items-start gap-3">
           <span className="inline-flex items-center gap-2 rounded-full border border-gold/30 bg-gold/10 px-3 py-1.5 text-[11px] leading-4 font-bold tracking-[0.1em] text-gold">
             <HandCoins size={14} strokeWidth={1.8} aria-hidden />
-            YƐ ME CHOO…!
+            YƐ MI CHOO…!
           </span>
           <h1 className="text-[23px] leading-7 font-extrabold tracking-[-0.025em] sm:text-[25px] sm:leading-8">
             Help {requester} enjoy a meal

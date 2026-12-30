@@ -14,11 +14,15 @@ function makeWorker() {
   };
   const scope = {
     location: { origin: "https://choolink.test" },
+    navigator: {
+      setAppBadge: vi.fn().mockResolvedValue(undefined),
+    },
     registration: {
       showNotification: vi.fn(async (title: string, options: NotificationOptions) => {
         shown.push({ title, options });
       }),
     },
+    fetch: vi.fn().mockResolvedValue({ ok: true }),
     clients: {
       matchAll: vi.fn().mockResolvedValue([client]),
       openWindow: vi.fn().mockResolvedValue(client),
@@ -87,9 +91,11 @@ describe("service worker push handlers", () => {
     });
 
     expect(worker.shown[0].options.tag).toBe("order-o1");
+    expect(worker.shown[0].options.badge).toBe("/icons/notification-badge.png");
     expect((worker.shown[0].options as NotificationOptions & { renotify?: boolean }).renotify).toBe(
       true,
     );
+    expect(worker.scope.navigator.setAppBadge).toHaveBeenCalledOnce();
     expect(worker.client.postMessage).toHaveBeenCalledWith({
       type: "push-received",
       id: "n1",
@@ -119,5 +125,40 @@ describe("service worker push handlers", () => {
 
     expect(event.notification.close).toHaveBeenCalledOnce();
     expect(worker.client.navigate).toHaveBeenCalledWith(expected);
+  });
+
+  it("marks a clicked push notification as read before opening it", async () => {
+    const worker = makeWorker();
+    let waited: Promise<unknown> | undefined;
+    const event = {
+      notification: { close: vi.fn(), data: { id: "notification-1", url: "/orders/order-1" } },
+      waitUntil: (promise: Promise<unknown>) => {
+        waited = promise;
+      },
+    };
+    const listener = worker.scope.addEventListener.mock.calls.find(
+      ([type]) => type === "notificationclick",
+    )?.[1];
+    if (!listener) throw new Error("Click listener was not installed.");
+    (listener as unknown as (value: typeof event) => void)(event);
+    await waited;
+
+    expect(worker.scope.fetch).toHaveBeenCalledWith(
+      "/api/bff/notifications/notification-1/read",
+      expect.objectContaining({ method: "POST", credentials: "same-origin" }),
+    );
+    expect(worker.client.navigate).toHaveBeenCalledWith("https://choolink.test/orders/order-1");
+  });
+
+  it("reuses the vendor order tag for the timeout notification so it replaces the stale alert", async () => {
+    const worker = makeWorker();
+    await push(worker.scope, {
+      id: "timeout-1",
+      title: "Order timed out",
+      body: "The order timed out.",
+      url: "/vendor/orders/order-1",
+    });
+
+    expect(worker.shown[0].options.tag).toBe("order-1");
   });
 });

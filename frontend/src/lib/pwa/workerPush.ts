@@ -14,6 +14,7 @@ type PushEventLike = {
 };
 
 type NotificationClickEventLike = {
+  action?: string;
   notification: { close(): void; data?: unknown };
   waitUntil(promise: Promise<unknown>): void;
 };
@@ -27,9 +28,11 @@ type WindowClientLike = {
 
 type PushWorkerScope = {
   location: { origin: string };
+  navigator?: { setAppBadge?: (count?: number) => Promise<void> };
   registration: {
     showNotification(title: string, options: NotificationOptions): Promise<void>;
   };
+  fetch(input: string, init?: RequestInit): Promise<unknown>;
   clients: {
     matchAll(options: {
       type: "window";
@@ -85,17 +88,28 @@ export function installPushHandlers(scope: PushWorkerScope): void {
       "/",
     );
     const id = stringValue(payload.id) ?? null;
-    const tag = stringValue(payload.tag) ?? orderId;
+    const linkedOrderId =
+      orderId ?? url.match(/^\/vendor\/orders\/([^/?#]+)/)?.[1] ?? undefined;
+    const tag = stringValue(payload.tag) ?? linkedOrderId;
     const title = stringValue(payload.title) ?? "ChooLink";
     const body = stringValue(payload.body) ?? "You have a new update.";
     const options = {
       body,
-      icon: "/icons/icon-192.png",
-      badge: "/icons/icon-192.png",
+      icon: "/icons/notification-icon.png",
+      badge: "/icons/notification-badge.png",
       ...(tag ? { tag, renotify: true } : {}),
       ...(isOrderAlert ? { requireInteraction: true, vibrate: [250, 150, 250, 150, 500] } : {}),
-      data: { url, id, ...data },
-    } as NotificationOptions & { renotify?: boolean; vibrate?: number[] };
+      ...(orderId || url !== "/"
+        ? {
+            actions: [{ action: "open", title: isOrderAlert ? "Open order" : "View" }],
+          }
+        : {}),
+      data: { url, id, ...data, ...(linkedOrderId ? { orderId: linkedOrderId } : {}) },
+    } as NotificationOptions & {
+      renotify?: boolean;
+      vibrate?: number[];
+      actions?: { action: string; title: string }[];
+    };
 
     let display: Promise<void>;
     try {
@@ -113,13 +127,19 @@ export function installPushHandlers(scope: PushWorkerScope): void {
           try {
             await scope.registration.showNotification("ChooLink", {
               body: "You have a new update.",
-              icon: "/icons/icon-192.png",
-              badge: "/icons/icon-192.png",
+              icon: "/icons/notification-icon.png",
+              badge: "/icons/notification-badge.png",
             });
           } catch (fallbackError) {
             console.error("Could not display the fallback push notification.", fallbackError);
             return;
           }
+        }
+
+        try {
+          await scope.navigator?.setAppBadge?.()?.catch(() => undefined);
+        } catch {
+          // App badging is optional across browsers.
         }
 
         try {
@@ -145,8 +165,21 @@ export function installPushHandlers(scope: PushWorkerScope): void {
     const notificationData = isRecord(event.notification.data) ? event.notification.data : {};
     const path = relativeUrl(notificationData.url, scope.location.origin, "/");
     const target = new URL(path, scope.location.origin).href;
+    const notificationId = stringValue(notificationData.id);
     event.waitUntil(
       (async () => {
+        if (notificationId) {
+          try {
+            await scope.fetch(`/api/bff/notifications/${encodeURIComponent(notificationId)}/read`, {
+              method: "POST",
+              credentials: "same-origin",
+              cache: "no-store",
+              headers: { Accept: "application/json", "X-CL-Client": "web" },
+            });
+          } catch (error) {
+            console.error("Could not mark the clicked notification as read.", error);
+          }
+        }
         try {
           const windows = await scope.clients.matchAll({
             type: "window",

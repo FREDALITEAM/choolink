@@ -510,7 +510,7 @@ export function VendorOverview() {
     <div className="flex flex-col gap-6 md:gap-8">
       <section
         aria-labelledby="vendor-overview-title"
-        className="relative isolate overflow-hidden rounded-2xl bg-navy text-white shadow-raised md:rounded-3xl"
+        className="relative isolate overflow-hidden rounded-2xl bg-brand-navy text-white shadow-raised md:rounded-3xl"
       >
         {query.data?.coverUrl ? (
           <Image
@@ -524,7 +524,7 @@ export function VendorOverview() {
         ) : null}
         <div
           aria-hidden
-          className="pointer-events-none absolute inset-0 bg-gradient-to-r from-navy/65 via-navy/45 to-navy/25"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-r from-brand-navy-deep/75 via-brand-navy/50 to-brand-navy/25"
         />
         <div
           aria-hidden
@@ -556,7 +556,7 @@ export function VendorOverview() {
           {query.data && query.data.status !== "REJECTED" ? (
             <Link
               href={"/vendor/menu/new" as Route}
-              className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-gold px-5 py-3 text-[15px] leading-5 font-bold text-navy shadow-card transition-colors hover:bg-gold-600 focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-navy focus-visible:outline-none"
+              className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-gold px-5 py-3 text-[15px] leading-5 font-bold text-brand-navy-deep shadow-card transition-colors hover:bg-gold-600 focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-brand-navy focus-visible:outline-none"
             >
               <Plus size={19} strokeWidth={2.25} aria-hidden />
               Add a meal

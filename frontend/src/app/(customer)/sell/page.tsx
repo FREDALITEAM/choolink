@@ -44,7 +44,7 @@ const BENEFITS = [
 export default function SellPage() {
   return (
     <div className="mx-auto flex w-full max-w-[1080px] flex-col gap-12 py-5 md:gap-16 md:py-10">
-      <section className="relative isolate overflow-hidden rounded-[28px] bg-gradient-to-br from-navy-900 via-navy to-navy-700 px-6 py-9 text-white sm:px-10 sm:py-12 md:px-14 md:py-16">
+      <section className="relative isolate overflow-hidden rounded-[28px] bg-gradient-to-br from-brand-navy-deep via-brand-navy to-brand-navy-mid px-6 py-9 text-white sm:px-10 sm:py-12 md:px-14 md:py-16">
         <div
           aria-hidden
           className="pointer-events-none absolute -top-24 -right-20 size-80 rounded-full border border-white/10"
@@ -72,7 +72,7 @@ export default function SellPage() {
             <Button
               asChild
               size="lg"
-              className="hover:bg-gold-400 min-h-13 rounded-xl bg-gold px-6 font-bold text-navy shadow-card"
+              className="min-h-13 rounded-xl bg-gold px-6 font-bold text-brand-navy-deep shadow-card hover:bg-gold-600"
             >
               <Link href={"/vendor/apply" as Route}>
                 Start your application
@@ -133,9 +133,9 @@ export default function SellPage() {
             {STEPS.map(([title, text], index) => (
               <li
                 key={title}
-                className="flex gap-3 rounded-2xl border border-line bg-white p-4 shadow-card"
+                className="flex gap-3 rounded-2xl border border-line bg-surface p-4 shadow-card"
               >
-                <span className="grid size-9 shrink-0 place-items-center rounded-full bg-gold text-[15px] font-extrabold text-navy">
+                <span className="grid size-9 shrink-0 place-items-center rounded-full bg-gold text-[15px] font-extrabold text-brand-navy-deep">
                   {index + 1}
                 </span>
                 <div className="flex flex-col gap-1">

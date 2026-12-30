@@ -45,7 +45,7 @@ export function OrderReviewCard({ order }: { order: OrderDto }) {
   }
 
   return (
-    <Card className="relative overflow-hidden border-gold/30 bg-gradient-to-br from-white via-white to-gold-100/40 p-4 sm:p-5">
+    <Card className="relative overflow-hidden border-gold/30 bg-gradient-to-br from-surface via-surface to-gold-100/40 p-4 sm:p-5">
       <div aria-hidden className="pointer-events-none absolute -top-14 -right-10 size-36 rounded-full bg-gold-100/70 blur-2xl" />
       <div className="relative flex flex-col gap-4">
         <div className="flex flex-wrap items-start justify-between gap-3">

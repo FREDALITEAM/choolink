@@ -12,9 +12,12 @@ type Props = {
 
 /** One mapping from every backend status to a label and tone: `lib/format/status.ts`. */
 export function StatusBadge({ kind, status, timedOut, statusLabel, className }: Props) {
-  const timedOutOrder = kind === "order" && status === "REJECTED" && timedOut === true;
+  const timedOutOrder =
+    kind === "order" &&
+    timedOut === true &&
+    (status === "AWAITING_ACCEPTANCE" || status === "REJECTED");
   const { label, tone } = timedOutOrder
-    ? { label: statusLabel ?? "Time up", tone: "warning" as const }
+    ? { label: statusLabel ?? "Time up", tone: "danger" as const }
     : statusInfo(kind, status);
   return (
     <Badge tone={tone} className={className}>

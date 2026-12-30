@@ -25,8 +25,11 @@ export function Switch({ className, ...props }: Props) {
       )}
       {...props}
     >
-      <span className="relative h-7 w-12 rounded-full bg-ink-muted/60 transition-colors group-data-[state=checked]:bg-navy">
-        <RadixSwitch.Thumb className="absolute top-0.5 left-0.5 block size-6 rounded-full bg-white shadow-card transition-transform duration-150 data-[state=checked]:translate-x-5" />
+      <span className="relative h-7 w-12 rounded-full bg-ink-muted/50 transition-colors group-data-[state=checked]:bg-brand-navy dark:bg-white/20 dark:group-data-[state=checked]:bg-gold">
+        <RadixSwitch.Thumb
+          data-keep-white=""
+          className="absolute top-0.5 left-0.5 block size-6 rounded-full bg-white shadow-card transition-transform duration-150 data-[state=checked]:translate-x-5"
+        />
       </span>
     </RadixSwitch.Root>
   );

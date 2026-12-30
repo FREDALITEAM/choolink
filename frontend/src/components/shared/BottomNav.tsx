@@ -3,6 +3,7 @@
 import Link from "next/link";
 import type { Route } from "next";
 import type { LucideIcon } from "lucide-react";
+import { haptic } from "@/lib/pwa/environment";
 import { cn } from "@/lib/utils";
 
 export type BottomNavItem = {
@@ -26,7 +27,7 @@ export function BottomNav({ items, label }: { items: readonly BottomNavItem[]; l
   return (
     <nav
       aria-label={label}
-      className="fixed inset-x-0 bottom-0 z-30 border-t border-line/70 bg-white/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-6px_24px_rgba(16,45,89,0.08)] backdrop-blur-md supports-[backdrop-filter]:bg-white/85 md:hidden"
+      className="no-callout fixed inset-x-0 bottom-0 z-30 border-t border-line/70 bg-surface/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-6px_24px_rgba(16,45,89,0.08)] backdrop-blur-md supports-[backdrop-filter]:bg-surface/85 md:hidden"
     >
       <ul
         className="mx-auto grid max-w-lg px-1"
@@ -45,7 +46,7 @@ export function BottomNav({ items, label }: { items: readonly BottomNavItem[]; l
 function Tab({ item }: { item: BottomNavItem }) {
   const { icon: Icon, active, badge } = item;
   const className = cn(
-    "group flex h-16 w-full flex-col items-center justify-center gap-1 rounded-xl text-[11px] leading-[14px] tracking-[0.01em] transition-colors select-none focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none focus-visible:ring-inset [-webkit-tap-highlight-color:transparent]",
+    "no-callout group flex h-16 w-full flex-col items-center justify-center gap-1 rounded-xl text-[11px] leading-[14px] tracking-[0.01em] transition-[color,transform] duration-150 active:scale-[0.96] motion-reduce:active:scale-100 focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none focus-visible:ring-inset",
     active ? "font-bold text-navy" : "font-semibold text-ink-muted hover:text-navy",
   );
   const content = (
@@ -54,7 +55,7 @@ function Tab({ item }: { item: BottomNavItem }) {
         <span
           aria-hidden
           className={cn(
-            "absolute inset-0 rounded-full bg-navy shadow-[0_4px_12px_rgba(16,45,89,0.25)] transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none",
+            "absolute inset-0 rounded-full bg-brand-navy shadow-[0_4px_12px_rgba(16,45,89,0.25)] transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none",
             active ? "scale-100 opacity-100" : "scale-75 opacity-0",
           )}
         />
@@ -70,7 +71,7 @@ function Tab({ item }: { item: BottomNavItem }) {
         {badge ? (
           <span
             aria-hidden
-            className="absolute -top-1 right-1.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-gold px-1 text-[10px] leading-none font-extrabold text-navy tabular-nums ring-2 ring-white"
+            className="absolute -top-1 right-1.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-gold px-1 text-[10px] leading-none font-extrabold text-brand-navy-deep tabular-nums ring-2 ring-surface"
           >
             {badge > 9 ? "9+" : badge}
           </span>
@@ -83,13 +84,35 @@ function Tab({ item }: { item: BottomNavItem }) {
 
   if (item.href) {
     return (
-      <Link href={item.href} aria-current={active ? "page" : undefined} className={className}>
+      <Link
+        href={item.href}
+        aria-current={active ? "page" : undefined}
+        onClick={() => {
+          haptic("light");
+          if (item.href === "/") {
+            try {
+              sessionStorage.setItem("cl_buyer_landed", "1");
+            } catch {
+              // Ignore storage restrictions.
+            }
+          }
+        }}
+        className={className}
+      >
         {content}
       </Link>
     );
   }
   return (
-    <button type="button" onClick={item.onClick} aria-haspopup="dialog" className={className}>
+    <button
+      type="button"
+      onClick={() => {
+        haptic("light");
+        item.onClick?.();
+      }}
+      aria-haspopup="dialog"
+      className={className}
+    >
       {content}
     </button>
   );

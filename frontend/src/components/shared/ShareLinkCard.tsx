@@ -61,7 +61,7 @@ export function ShareLinkCard({ url, message, title = "Share this link", classNa
   return (
     <Card
       className={cn(
-        "relative flex flex-col gap-4 overflow-hidden border-navy/10 bg-gradient-to-br from-white via-white to-navy-50/70 p-4 shadow-card sm:p-5",
+        "relative flex flex-col gap-4 overflow-hidden border-navy/10 bg-gradient-to-br from-surface via-surface to-navy-50/70 p-4 shadow-card sm:p-5",
         className,
       )}
     >
@@ -80,7 +80,7 @@ export function ShareLinkCard({ url, message, title = "Share this link", classNa
           </p>
         </div>
       </div>
-      <div className="relative flex flex-col gap-2 rounded-xl border border-navy/10 bg-white p-3 shadow-sm sm:flex-row sm:items-center sm:gap-3">
+      <div className="relative flex flex-col gap-2 rounded-xl border border-navy/10 bg-surface p-3 shadow-sm sm:flex-row sm:items-center sm:gap-3">
         <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-navy-50 text-navy">
           <Link2 size={16} aria-hidden />
         </span>
@@ -103,7 +103,7 @@ export function ShareLinkCard({ url, message, title = "Share this link", classNa
             "min-h-11 shadow-sm",
             copied
               ? "bg-success text-white hover:bg-success/90"
-              : "bg-navy text-white hover:bg-navy-700",
+              : "bg-brand-navy text-white hover:bg-brand-navy-mid",
           )}
           onClick={copy}
           aria-live="polite"
@@ -116,7 +116,7 @@ export function ShareLinkCard({ url, message, title = "Share this link", classNa
           {copied ? "Copied" : "Copy link"}
         </Button>
         {canShare ? (
-          <Button variant="outline" className="min-h-11 bg-white shadow-sm" onClick={share}>
+          <Button variant="outline" className="min-h-11 bg-surface shadow-sm" onClick={share}>
             <Share2 size={18} strokeWidth={1.75} aria-hidden />
             Share
           </Button>
@@ -148,7 +148,7 @@ export function ShareLinkCard({ url, message, title = "Share this link", classNa
             WhatsApp
           </a>
         </Button>
-        <Button variant="outline" className="min-h-11 bg-white shadow-sm" asChild>
+        <Button variant="outline" className="min-h-11 bg-surface shadow-sm" asChild>
           <a href={`sms:?&body=${encodeURIComponent(text)}`}>
             <MessageSquareText size={18} strokeWidth={1.75} aria-hidden />
             SMS

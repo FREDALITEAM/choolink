@@ -16,7 +16,7 @@ export function VendorCard({ vendor, className }: Props) {
   return (
     <article
       className={cn(
-        "relative overflow-hidden rounded-xl border border-line bg-white shadow-card transition-colors hover:border-navy-700",
+        "relative overflow-hidden rounded-xl border border-line bg-surface shadow-card transition-colors hover:border-navy/40",
         className,
       )}
     >
@@ -42,7 +42,7 @@ export function VendorCard({ vendor, className }: Props) {
           name={vendor.name}
           src={vendor.logoUrl}
           size="lg"
-          className="-mt-9 border-2 border-white"
+          className="-mt-9 border-2 border-surface"
         />
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <h3 className="line-clamp-1 text-[15px] leading-5 font-semibold text-navy">

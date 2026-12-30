@@ -217,11 +217,11 @@ export function CartView({ onNavigate }: Props) {
                         </p>
                       ) : null}
                     </>
-                  ) : (
+                  ) : line.quantity > 1 ? (
                     <p className="text-[13px] leading-[18px] font-medium text-ink-muted">
                       {formatGhs(line.unitPriceGhs)} each
                     </p>
-                  )}
+                  ) : null}
                 </div>
               </div>
               {problems.map((p, i) => (
@@ -298,7 +298,7 @@ export function CartView({ onNavigate }: Props) {
           );
         })}
 
-      <div className="sticky bottom-0 -mx-4 flex flex-col gap-2 border-t border-line bg-white px-4 pt-3 pb-3 md:static md:mx-0 md:border-0 md:bg-transparent md:p-0">
+      <div className="sticky bottom-0 -mx-4 flex flex-col gap-2 border-t border-line bg-surface/95 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur-sm md:static md:mx-0 md:border-0 md:bg-transparent md:p-0 md:backdrop-blur-none">
         {signedInKnown && !signedIn ? (
           <Button asChild size="lg" fullWidth onClick={onNavigate}>
             <Link href={"/login?next=%2Fcart" as Route}>Sign in to continue</Link>

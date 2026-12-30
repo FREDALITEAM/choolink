@@ -14,6 +14,7 @@ import { useVendorOrders } from "../hooks";
 import { useLocalPush, usePushConfig, useRefreshPush } from "@/features/notifications/push";
 import { enablePush } from "@/lib/pwa/push";
 import { useMe } from "@/features/auth/hooks";
+import { currentServerTimeMs } from "@/lib/time/server-clock";
 import {
   playChime,
   setOrderAlertsMuted,
@@ -22,6 +23,7 @@ import {
   useOrderAlertsMuted,
   useSoundEnabled,
 } from "./alerts";
+import { isAcceptanceOverdue } from "./actions";
 
 export function NewOrderAlerts() {
   const { active } = useVendor();
@@ -40,28 +42,31 @@ export function NewOrderAlerts() {
   const known = useRef<Set<string> | null>(null);
   const [fixing, setFixing] = useState(false);
   const [fixError, setFixError] = useState<string | null>(null);
+  const [expiredIds, setExpiredIds] = useState<Set<string>>(() => new Set());
   const orders = useMemo(() => data?.data ?? [], [data?.data]);
+  const now = currentServerTimeMs();
   const awaiting = orders.filter(
-    (order) => order.status === "AWAITING_ACCEPTANCE" && order.acceptBy,
+    (order) =>
+      order.status === "AWAITING_ACCEPTANCE" &&
+      order.acceptBy &&
+      !expiredIds.has(order.id) &&
+      !isAcceptanceOverdue(order, now),
   );
   const activeOrder = awaiting[0];
   const activeOrderId = activeOrder?.id ?? null;
   const detailOpen = activeOrder ? pathname === `/vendor/orders/${activeOrder.id}` : false;
   useEffect(() => {
-    if (!orders.length) return;
-    const ids = new Set(orders.map((order) => order.id));
+    if (orders.length === 0) return;
+    const ids = new Set(awaiting.map((order) => order.id));
     if (known.current) {
-      const fresh = orders.filter(
-        (order) =>
-          order.status === "AWAITING_ACCEPTANCE" && order.acceptBy && !known.current?.has(order.id),
-      );
+      const fresh = awaiting.filter((order) => !known.current?.has(order.id));
       if (fresh.length > 0) {
         if ("vibrate" in navigator) navigator.vibrate([180, 90, 180]);
         if (sound && !muted) playChime();
       }
     }
     known.current = ids;
-  }, [orders, sound, muted]);
+  }, [awaiting, orders.length, sound, muted]);
 
   useEffect(() => {
     if (!activeOrderId || detailOpen || muted || !sound) return;
@@ -148,7 +153,14 @@ export function NewOrderAlerts() {
             </p>
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-2">
-            <CountdownPill until={activeOrder.acceptBy!} purpose="to accept this order" />
+            <CountdownPill
+              until={activeOrder.acceptBy!}
+              purpose="to accept this order"
+              onExpire={() => {
+                setExpiredIds((current) => new Set(current).add(activeOrder.id));
+                void refetch();
+              }}
+            />
             <Button variant="outline" onClick={toggleMute} aria-pressed={muted}>
               {muted ? <VolumeX size={18} aria-hidden /> : <Volume2 size={18} aria-hidden />}
               {muted ? "Unmute" : "Mute"}

@@ -24,7 +24,7 @@ export function HandoverCode({
   return (
     <section
       aria-label={ready ? "Collect your food" : "Collection code"}
-      className={cn("flex flex-col gap-4 rounded-xl bg-navy p-5 text-white", className)}
+      className={cn("flex flex-col gap-4 rounded-xl bg-brand-navy p-5 text-white", className)}
     >
       <h2 className="text-[18px] leading-6 font-bold text-white">
         {ready ? "Collect your food" : "Your collection code"}

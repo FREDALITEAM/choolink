@@ -70,11 +70,11 @@ export function OrderTimeline({ events, timedOut = false, statusLabel, className
                 current && "bg-gold ring-4 ring-gold-100",
                 !current && !bad && !timedOutEvent && "bg-success text-white",
                 !current && bad && "bg-danger text-white",
-                !current && timedOutEvent && "bg-warning text-navy",
+                !current && timedOutEvent && "bg-warning text-brand-navy-deep",
               )}
             >
               {current ? (
-                <span className="size-2 rounded-full bg-navy" />
+                <span className="size-2 rounded-full bg-brand-navy-deep" />
               ) : (
                 <Check size={14} strokeWidth={3} />
               )}

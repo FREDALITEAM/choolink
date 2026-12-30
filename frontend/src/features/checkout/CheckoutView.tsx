@@ -78,7 +78,7 @@ function Section({
   return (
     <section
       aria-labelledby={`step-${step}`}
-      className="flex flex-col gap-4 rounded-2xl border border-line bg-white p-4 shadow-card md:p-5"
+      className="flex flex-col gap-4 rounded-2xl border border-line bg-surface p-4 shadow-card md:p-5"
     >
       <div className="flex items-center gap-3">
         <span
@@ -114,12 +114,22 @@ export function CheckoutView() {
 
   return (
     <CartSourceContext.Provider value={buyNow ? useBuyNowStore : useCartStore}>
-      <CheckoutForm key={buyNow ? "buy-now" : "cart"} initialMode={initialMode} />
+      <CheckoutForm
+        key={buyNow ? "buy-now" : "cart"}
+        initialMode={initialMode}
+        preselectedMode={buyNow && Boolean(asked)}
+      />
     </CartSourceContext.Provider>
   );
 }
 
-function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
+function CheckoutForm({
+  initialMode,
+  preselectedMode,
+}: {
+  initialMode: PaymentMode;
+  preselectedMode: boolean;
+}) {
   const router = useRouter();
   const source = useCartSource();
   const me = useMe();
@@ -152,6 +162,7 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
   const [mode, setMode] = useState<PaymentMode>(
     initialMode === "COMMUNITY" && !communityEnabled ? "SELF" : initialMode,
   );
+  const [changingPayMode, setChangingPayMode] = useState(!preselectedMode);
   const [payForMe, setPayForMe] = useState({ displayName: "", message: "" });
   const [story, setStory] = useState("");
   const [showName, setShowName] = useState(false);
@@ -195,7 +206,7 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
 
   if (leaving) {
     const label =
-      leaving === "paystack" ? "Taking you to Paystack…" : "Getting your YƐ Me CHOO…! link ready…";
+      leaving === "paystack" ? "Taking you to Paystack…" : "Getting your YƐ Mi CHOO…! link ready…";
     return <Cloche label={label} size="lg" className="my-16" />;
   }
 
@@ -209,7 +220,7 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
         aria-labelledby="community-success-title"
         className="mx-auto flex w-full max-w-xl scroll-mt-20 flex-col gap-5 py-5"
       >
-        <Card className="relative isolate flex flex-col gap-5 overflow-hidden border-success/20 bg-gradient-to-br from-success-50 via-white to-gold-100/50 p-5 shadow-raised sm:p-7">
+        <Card className="relative isolate flex flex-col gap-5 overflow-hidden border-success/20 bg-gradient-to-br from-success-50 via-surface to-gold-100/50 p-5 shadow-raised sm:p-7">
           <div
             aria-hidden
             className="pointer-events-none absolute -top-16 -right-10 -z-10 size-48 rounded-full bg-success/10 blur-2xl"
@@ -234,7 +245,7 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
             </div>
           </div>
 
-          <div className="flex flex-col gap-3 rounded-xl border border-line bg-white/90 p-4 shadow-sm">
+          <div className="flex flex-col gap-3 rounded-xl border border-line bg-surface/90 p-4 shadow-sm">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-[12px] leading-4 font-semibold text-ink-muted">Your request</p>
@@ -268,7 +279,7 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
               href={`/orders/${communitySuccess.id}?editCommunity=1`}
               className={cn(
                 buttonVariants({ size: "lg", variant: "outline", fullWidth: true }),
-                "h-auto min-h-13 flex-1 bg-white px-5 py-3 text-center whitespace-normal",
+                "h-auto min-h-13 flex-1 bg-surface px-5 py-3 text-center whitespace-normal",
               )}
             >
               Edit
@@ -519,7 +530,7 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
         }
       : mode === "PAY_FOR_ME"
         ? {
-            eyebrow: "YƐ ME CHOO…!",
+            eyebrow: "YƐ MI CHOO…!",
             title: "Let someone help you serve yourself.",
             description:
               "Set up your order and create a private link you can send to someone who can pay for it.",
@@ -534,7 +545,7 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
     mode === "SELF"
       ? "Placing your order…"
       : mode === "PAY_FOR_ME"
-        ? "Getting your YƐ Me CHOO…! link ready…"
+        ? "Getting your YƐ Mi CHOO…! link ready…"
         : "Posting…";
 
   const itemCount = cart.lines.reduce((total, line) => total + line.quantity, 0);
@@ -646,20 +657,39 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
     </div>
   );
 
+  const selectedModeMeta =
+    mode === "SELF"
+      ? {
+          label: "I'll pay",
+          description: "Pay now with Mobile Money or card",
+          Icon: Wallet,
+        }
+      : mode === "PAY_FOR_ME"
+        ? {
+            label: "Pay for Me",
+            description: "YƐ Mi CHOO…! · Tua Ma Mi — share a link and someone else pays",
+            Icon: HandCoins,
+          }
+        : {
+            label: "Ask the community",
+            description: "Post your request publicly; one kind person can cover it",
+            Icon: Users,
+          };
+
   return (
-    <div ref={checkoutRef} className="mx-auto flex w-full max-w-[1080px] flex-col gap-5">
-      <header className="relative isolate overflow-hidden rounded-2xl bg-gradient-to-br from-navy-900 via-navy to-navy-700 px-5 py-6 text-white shadow-card sm:px-7 md:px-8 md:py-7">
+    <div ref={checkoutRef} className="mx-auto flex w-full max-w-[1080px] flex-col gap-4 md:gap-5">
+      <header className="relative isolate overflow-hidden rounded-2xl bg-gradient-to-br from-brand-navy-deep via-brand-navy to-brand-navy-mid px-4 py-3.5 text-white shadow-card sm:px-7 sm:py-5 md:px-8 md:py-6">
         <div
           aria-hidden
-          className="pointer-events-none absolute -top-24 -right-14 size-64 rounded-full border border-white/10"
+          className="animate-hero-float-slow pointer-events-none absolute -top-24 -right-14 size-64 rounded-full border border-white/10"
         />
         <div
           aria-hidden
-          className="pointer-events-none absolute -top-12 -right-3 size-44 rounded-full border border-gold/20"
+          className="animate-hero-float pointer-events-none absolute -top-12 -right-3 hidden size-44 rounded-full border border-gold/20 sm:block"
         />
-        <div className="relative z-10 flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
+        <div className="relative z-10 flex flex-col gap-2.5 sm:gap-4 md:flex-row md:items-end md:justify-between">
           <div className="max-w-2xl">
-            <p className="mb-2 inline-flex items-center gap-2 rounded-full border border-gold/30 bg-gold/10 px-3 py-1.5 text-[11px] leading-4 font-bold tracking-[0.12em] text-gold">
+            <p className="mb-1.5 hidden items-center gap-2 rounded-full border border-gold/30 bg-gold/10 px-3 py-1 text-[11px] leading-4 font-bold tracking-[0.12em] text-gold sm:inline-flex">
               {mode === "SELF" ? (
                 <ShieldCheck size={14} aria-hidden />
               ) : (
@@ -667,19 +697,19 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
               )}
               {checkoutIntro.eyebrow}
             </p>
-            <h1 className="text-[26px] leading-[32px] font-extrabold tracking-[-0.03em] sm:text-[30px] sm:leading-9">
+            <h1 className="text-[19px] leading-6 font-extrabold tracking-[-0.025em] text-white sm:text-[26px] sm:leading-8 md:text-[30px] md:leading-9">
               {checkoutIntro.title}
             </h1>
-            <p className="mt-2 max-w-xl text-[14px] leading-5 text-white/75 sm:text-[15px] sm:leading-6">
+            <p className="mt-1.5 hidden max-w-xl text-[14px] leading-5 text-white/75 sm:block sm:text-[15px] sm:leading-6">
               {checkoutIntro.description}
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2 text-[12px] leading-4 font-semibold text-white/75">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-2">
-              <Check size={14} className="text-gold" aria-hidden />
+          <div className="flex flex-wrap items-center gap-2 text-[12px] leading-4 font-semibold text-white/80">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 sm:px-3 sm:py-1.5">
+              <Check size={13} className="text-gold" aria-hidden />
               {cart.vendorName}
             </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 sm:px-3 sm:py-1.5">
               {itemCount} {itemCount === 1 ? "meal" : "meals"}
             </span>
           </div>
@@ -871,35 +901,69 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
           </Section>
 
           <Section step={3} title="Who pays?">
-            <RadioCardGroup
-              label="Who pays"
-              value={mode}
-              onValueChange={(value) => setMode(value as PaymentMode)}
-              options={[
-                {
-                  value: "SELF",
-                  label: "I'll pay",
-                  description: "Pay now with Mobile Money or card",
-                  icon: <Wallet size={20} strokeWidth={1.75} aria-hidden />,
-                },
-                {
-                  value: "PAY_FOR_ME",
-                  label: "Pay for Me",
-                  description: "YƐ Me CHOO…!: share a link and someone else pays",
-                  icon: <HandCoins size={20} strokeWidth={1.75} aria-hidden />,
-                },
-                ...(communityEnabled
-                  ? [
-                      {
-                        value: "COMMUNITY",
-                        label: "Ask the community",
-                        description: "Post your request publicly; one kind person can cover it",
-                        icon: <Users size={20} strokeWidth={1.75} aria-hidden />,
-                      },
-                    ]
-                  : []),
-              ]}
-            />
+            {changingPayMode ? (
+              <RadioCardGroup
+                label="Who pays"
+                value={mode}
+                onValueChange={(value) => setMode(value as PaymentMode)}
+                options={[
+                  {
+                    value: "SELF",
+                    label: "I'll pay",
+                    description: "Pay now with Mobile Money or card",
+                    icon: <Wallet size={20} strokeWidth={1.75} aria-hidden />,
+                  },
+                  {
+                    value: "PAY_FOR_ME",
+                    label: "Pay for Me",
+                    description: "YƐ Mi CHOO…! · Tua Ma Mi: share a link and someone else pays",
+                    icon: <HandCoins size={20} strokeWidth={1.75} aria-hidden />,
+                  },
+                  ...(communityEnabled
+                    ? [
+                        {
+                          value: "COMMUNITY",
+                          label: "Ask the community",
+                          description: "Post your request publicly; one kind person can cover it",
+                          icon: <Users size={20} strokeWidth={1.75} aria-hidden />,
+                        },
+                      ]
+                    : []),
+                ]}
+              />
+            ) : (
+              <div className="flex flex-col gap-2">
+                <div className="flex items-start gap-3 rounded-xl border border-navy bg-navy-50 p-4">
+                  <selectedModeMeta.Icon
+                    size={20}
+                    strokeWidth={1.75}
+                    aria-hidden
+                    className="mt-0.5 shrink-0 text-navy"
+                  />
+                  <div className="flex flex-1 flex-col">
+                    <span className="text-[15px] leading-5 font-semibold text-navy">
+                      {selectedModeMeta.label}
+                    </span>
+                    <span className="text-[13px] leading-[18px] font-medium text-ink-muted">
+                      {selectedModeMeta.description}
+                    </span>
+                  </div>
+                  <span
+                    aria-hidden
+                    className="grid size-6 shrink-0 place-items-center rounded-full bg-brand-navy text-white dark:bg-gold dark:text-brand-navy-deep"
+                  >
+                    <Check size={14} strokeWidth={3} />
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setChangingPayMode(true)}
+                  className="w-fit rounded-md px-1 py-0.5 text-[12px] leading-4 font-semibold text-ink-muted underline decoration-line underline-offset-4 transition-colors hover:text-navy focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"
+                >
+                  Change payment option
+                </button>
+              </div>
+            )}
             {selfBlocked ? (
               <FormAlert tone="info">
                 Online payment is switched off right now. You can still use Pay for Me, or try again
@@ -1029,7 +1093,7 @@ function CheckoutForm({ initialMode }: { initialMode: PaymentMode }) {
         </aside>
       </div>
 
-      <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-20 -mx-4 border-t border-line bg-white px-4 py-3 md:hidden">
+      <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-20 -mx-4 border-t border-line bg-surface/95 px-4 py-3 backdrop-blur-sm md:hidden">
         <NetworkButton
           size="lg"
           fullWidth

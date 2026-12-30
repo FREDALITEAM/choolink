@@ -95,7 +95,7 @@ export function NavigationProgress() {
       role="progressbar"
       aria-label="Loading the next page"
       aria-busy={current === "running"}
-      className="pointer-events-none fixed inset-x-0 top-0 z-[70] h-[3px]"
+      className="pointer-events-none fixed inset-x-0 top-[env(safe-area-inset-top)] z-[70] h-[3px]"
     >
       <div
         className={
