@@ -151,6 +151,18 @@ export function installPushHandlers(scope: PushWorkerScope): void {
       display = Promise.reject(error);
     }
 
+    const notifyOpenClients = (async () => {
+      try {
+        const windows = await scope.clients.matchAll({
+          type: "window",
+          includeUncontrolled: true,
+        });
+        for (const client of windows) client.postMessage({ type: "push-received", id, url });
+      } catch (error) {
+        console.error("Could not notify open ChooLink tabs about a push.", error);
+      }
+    })();
+
     event.waitUntil(
       (async () => {
         try {
@@ -174,16 +186,7 @@ export function installPushHandlers(scope: PushWorkerScope): void {
         } catch {
           // App badging is optional across browsers.
         }
-
-        try {
-          const windows = await scope.clients.matchAll({
-            type: "window",
-            includeUncontrolled: true,
-          });
-          for (const client of windows) client.postMessage({ type: "push-received", id, url });
-        } catch (error) {
-          console.error("Could not notify open ChooLink tabs about a push.", error);
-        }
+        await notifyOpenClients;
       })(),
     );
   });

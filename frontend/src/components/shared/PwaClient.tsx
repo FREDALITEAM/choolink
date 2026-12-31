@@ -104,14 +104,8 @@ export function PwaClient() {
     const onMessage = (event: MessageEvent) => {
       if (!event.data || typeof event.data !== "object" || event.data.type !== "push-received")
         return;
-      void queryClient.invalidateQueries(
-        { queryKey: notificationKeys.lists() },
-        { cancelRefetch: false },
-      );
-      void queryClient.invalidateQueries(
-        { queryKey: notificationKeys.unread() },
-        { cancelRefetch: false },
-      );
+      void queryClient.invalidateQueries({ queryKey: notificationKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: notificationKeys.unread() });
       const orderId = orderIdFromUrl(event.data.url);
       if (orderId) {
         const orderDetailIsResolved = queryClient
