@@ -36,7 +36,7 @@ export function CartBar() {
   return (
     <aside
       aria-label="Your order"
-      className="pointer-events-none fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-20 px-3 pb-2 md:hidden"
+      className="pointer-events-none fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom)+var(--mobile-viewport-bottom-offset,0px))] z-20 px-3 pb-2 md:hidden"
     >
       <Link
         href={"/cart" as Route}

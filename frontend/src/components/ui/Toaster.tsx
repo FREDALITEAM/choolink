@@ -21,7 +21,7 @@ export function Toaster() {
     <div
       role="status"
       aria-live="polite"
-      className="pointer-events-none fixed inset-x-0 bottom-0 z-50 flex flex-col items-center gap-2 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] md:items-end"
+      className="pointer-events-none fixed inset-x-0 bottom-[var(--mobile-viewport-bottom-offset,0px)] z-50 flex flex-col items-center gap-2 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] md:items-end"
     >
       {items.map((item) => {
         const Icon = TONE_ICON[item.tone];
