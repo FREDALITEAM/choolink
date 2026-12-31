@@ -6,7 +6,7 @@ import Image from "next/image";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { Search, SlidersHorizontal, UtensilsCrossed, X } from "lucide-react";
+import { RotateCw, Search, SlidersHorizontal, UtensilsCrossed, X } from "lucide-react";
 import { MealGrid } from "@/components/customer/MealCards";
 import { FoodCardSkeleton } from "@/components/shared/FoodCard";
 import { Button } from "@/components/ui/Button";
@@ -96,12 +96,13 @@ function SearchBox({
 function ExploreCategoryRail({ categories }: { categories: CategoryDto[] }) {
   const viewport = useRef<HTMLDivElement>(null);
   const firstList = useRef<HTMLUListElement>(null);
-  const wrapWidth = useRef(0);
+  const track = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ pointerId: number; startX: number; lastX: number; moved: boolean } | null>(null);
+  const dragged = useRef(false);
+  const scrollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hintTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [loops, setLoops] = useState(false);
-  const [hovered, setHovered] = useState(false);
-  const [held, setHeld] = useState(false);
-  const [focused, setFocused] = useState(false);
-  const paused = hovered || held || focused;
+  const [loopHint, setLoopHint] = useState(false);
 
   useEffect(() => {
     const viewportNode = viewport.current;
@@ -109,9 +110,7 @@ function ExploreCategoryRail({ categories }: { categories: CategoryDto[] }) {
     if (!viewportNode || !listNode) return;
 
     const measure = () => {
-      const width = listNode.getBoundingClientRect().width;
-      wrapWidth.current = width;
-      const next = width > viewportNode.clientWidth + 8;
+      const next = listNode.scrollWidth > viewportNode.clientWidth + 8;
       setLoops((current) => (current === next ? current : next));
     };
     measure();
@@ -121,35 +120,50 @@ function ExploreCategoryRail({ categories }: { categories: CategoryDto[] }) {
     return () => observer.disconnect();
   }, [categories]);
 
-  useEffect(() => {
-    if (!loops || paused) return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const viewportNode = viewport.current;
-    if (!viewportNode) return;
+  useEffect(() => () => {
+    if (scrollTimer.current) clearTimeout(scrollTimer.current);
+    if (hintTimer.current) clearTimeout(hintTimer.current);
+  }, []);
 
-    let frame = 0;
-    let previousTime = 0;
-    const move = (time: number) => {
-      if (previousTime) {
-        const elapsed = Math.min(time - previousTime, 50);
-        const width = wrapWidth.current;
-        if (width > 0) {
-          const next = viewportNode.scrollLeft + (width * elapsed) / 32_000;
-          viewportNode.scrollLeft = next >= width ? 0 : next;
-        }
-      }
-      previousTime = time;
-      frame = window.requestAnimationFrame(move);
-    };
+  function pauseAnimation() {
+    const element = track.current;
+    const animation = element?.getAnimations()[0];
+    animation?.pause();
+  }
 
-    frame = window.requestAnimationFrame(move);
-    return () => window.cancelAnimationFrame(frame);
-  }, [loops, paused]);
+  function resumeAnimationAfterScroll() {
+    if (scrollTimer.current) clearTimeout(scrollTimer.current);
+    scrollTimer.current = setTimeout(() => {
+      const element = track.current;
+      const viewportNode = viewport.current;
+      const width = firstList.current?.getBoundingClientRect().width ?? 0;
+      const animation = element?.getAnimations()[0];
+      if (!viewportNode || !animation || !width || typeof animation.currentTime !== "number") return;
 
-  function wrapToStart() {
-    const width = wrapWidth.current;
-    const rail = viewport.current;
-    if (width > 0 && rail && rail.scrollLeft >= width) rail.scrollLeft = 0;
+      const duration = 32_000;
+      const unwrappedTime = animation.currentTime + (viewportNode.scrollLeft / width) * duration;
+      if (unwrappedTime >= duration || unwrappedTime < 0) onLoop();
+      animation.currentTime = ((unwrappedTime % duration) + duration) % duration;
+      viewportNode.scrollLeft = 0;
+      animation.play();
+    }, 140);
+  }
+
+  function finishDrag() {
+    if (drag.current?.moved) {
+      dragged.current = true;
+      window.setTimeout(() => {
+        dragged.current = false;
+      }, 0);
+    }
+    drag.current = null;
+    resumeAnimationAfterScroll();
+  }
+
+  function onLoop() {
+    setLoopHint(true);
+    if (hintTimer.current) clearTimeout(hintTimer.current);
+    hintTimer.current = setTimeout(() => setLoopHint(false), 700);
   }
 
   const chips = (copy: boolean) => (
@@ -196,34 +210,68 @@ function ExploreCategoryRail({ categories }: { categories: CategoryDto[] }) {
       tabIndex={0}
       role="region"
       aria-label="Food categories. Swipe or scroll horizontally to browse."
-      onPointerEnter={(event) => {
-        if (event.pointerType !== "touch") setHovered(true);
-      }}
-      onPointerLeave={(event) => {
-        if (event.pointerType !== "touch") setHovered(false);
-      }}
       onPointerDown={(event) => {
-        if (event.pointerType === "touch") setHeld(true);
+        if (!loops || !event.isPrimary) return;
+        pauseAnimation();
+        if (event.pointerType === "mouse" && event.button === 0) {
+          drag.current = {
+            pointerId: event.pointerId,
+            startX: event.clientX,
+            lastX: event.clientX,
+            moved: false,
+          };
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }
       }}
-      onPointerUp={(event) => {
-        if (event.pointerType === "touch") setHeld(false);
+      onPointerMove={(event) => {
+        const current = drag.current;
+        if (!current || current.pointerId !== event.pointerId) return;
+        const deltaX = current.lastX - event.clientX;
+        current.lastX = event.clientX;
+        if (Math.abs(current.startX - event.clientX) > 5) current.moved = true;
+        if (current.moved && viewport.current) {
+          pauseAnimation();
+          event.preventDefault();
+          viewport.current.scrollLeft += deltaX;
+        }
       }}
-      onPointerCancel={(event) => {
-        if (event.pointerType === "touch") setHeld(false);
+      onPointerUp={finishDrag}
+      onPointerCancel={finishDrag}
+      onClickCapture={(event) => {
+        if (dragged.current) {
+          event.preventDefault();
+          event.stopPropagation();
+          dragged.current = false;
+        }
       }}
-      onScroll={wrapToStart}
-      onFocusCapture={() => setFocused(true)}
-      onBlurCapture={(event) => {
-        const nextTarget = event.relatedTarget;
-        if (!(nextTarget instanceof Node) || !event.currentTarget.contains(nextTarget))
-          setFocused(false);
+      onWheel={(event) => {
+        if (loops && (event.deltaX || event.shiftKey)) {
+          pauseAnimation();
+          resumeAnimationAfterScroll();
+        }
       }}
-      className="touch-pan-x overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none] focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none [&::-webkit-scrollbar]:hidden"
+      onScroll={() => {
+        if (!loops) return;
+        pauseAnimation();
+        resumeAnimationAfterScroll();
+      }}
+      className="relative touch-auto overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none] focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none [&::-webkit-scrollbar]:hidden"
     >
-      <div className="flex w-max">
+      <div
+        ref={track}
+        onAnimationIteration={onLoop}
+        className={`flex w-max motion-safe:animate-category-marquee ${loops ? "" : "[animation:none]"}`}
+      >
         {chips(false)}
         {loops ? <div className="motion-reduce:hidden">{chips(true)}</div> : null}
       </div>
+      <span
+        aria-hidden
+        title="Category list looped"
+        className={`pointer-events-none absolute right-1 top-1/2 grid size-5 -translate-y-1/2 place-items-center rounded-full bg-surface/90 text-gold-700 shadow-sm transition-opacity duration-300 ${loopHint ? "opacity-100" : "opacity-0"}`}
+      >
+        <RotateCw size={12} strokeWidth={2.25} />
+      </span>
     </div>
   );
 }
