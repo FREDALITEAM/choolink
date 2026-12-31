@@ -2,24 +2,32 @@ import { describe, expect, it } from "vitest";
 import { visualViewportBottomOffset } from "./visualViewport";
 
 describe("visualViewportBottomOffset", () => {
-  it("returns no offset when the visible and layout viewports align", () => {
-    expect(visualViewportBottomOffset(844, 844, 0)).toBe(0);
+  it("does not adjust a fixed element already aligned to the visual viewport", () => {
+    expect(visualViewportBottomOffset(790, 0, 790, 0)).toBe(0);
   });
 
-  it("compensates for browser chrome below the visible viewport", () => {
-    expect(visualViewportBottomOffset(844, 790, 0)).toBe(54);
+  it("removes an offset if Safari already anchors the bar to the visual viewport", () => {
+    expect(visualViewportBottomOffset(736, 54, 790, 0)).toBe(0);
   });
 
-  it("accounts for a visual viewport shifted down within the layout viewport", () => {
-    expect(visualViewportBottomOffset(844, 700, 24)).toBe(120);
+  it("compensates when a fixed element remains at the layout viewport bottom", () => {
+    expect(visualViewportBottomOffset(844, 0, 790, 0)).toBe(54);
   });
 
-  it("never moves the dock below the layout viewport", () => {
-    expect(visualViewportBottomOffset(844, 860, 0)).toBe(0);
+  it("includes the visual viewport offset within the layout viewport", () => {
+    expect(visualViewportBottomOffset(844, 0, 700, 24)).toBe(120);
+  });
+
+  it("removes the prior correction before recalculating", () => {
+    expect(visualViewportBottomOffset(790, 54, 790, 0)).toBe(54);
+  });
+
+  it("supports a correction in either direction", () => {
+    expect(visualViewportBottomOffset(790, 0, 844, 0)).toBe(-54);
   });
 
   it("returns a safe value for invalid viewport measurements", () => {
-    expect(visualViewportBottomOffset(Number.NaN, 700, 0)).toBe(0);
-    expect(visualViewportBottomOffset(844, 0, 0)).toBe(0);
+    expect(visualViewportBottomOffset(Number.NaN, 0, 700, 0)).toBe(0);
+    expect(visualViewportBottomOffset(844, 0, 0, 0)).toBe(0);
   });
 });

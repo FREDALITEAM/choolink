@@ -35,11 +35,12 @@ export function BottomNav({ items, label }: { items: readonly BottomNavItem[]; l
 
     const root = document.documentElement;
     let scheduledFrame = 0;
-    let lastOffset = -1;
+    let lastOffset = Number.parseFloat(root.style.getPropertyValue("--mobile-viewport-bottom-offset")) || 0;
     const update = () => {
       scheduledFrame = 0;
       const offset = visualViewportBottomOffset(
-        root.clientHeight,
+        nav.getBoundingClientRect().bottom,
+        lastOffset,
         visualViewport.height,
         visualViewport.offsetTop,
       );

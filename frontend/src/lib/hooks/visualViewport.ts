@@ -1,10 +1,12 @@
-/** Distance from the layout viewport's bottom edge to the visible visual viewport's bottom edge. */
+/** Correction needed to align a fixed element's measured bottom with the visible viewport bottom. */
 export function visualViewportBottomOffset(
-  layoutHeight: number,
+  elementBottom: number,
+  currentOffset: number,
   visualHeight: number,
   visualOffsetTop: number,
 ): number {
-  if (![layoutHeight, visualHeight, visualOffsetTop].every(Number.isFinite)) return 0;
-  if (layoutHeight <= 0 || visualHeight <= 0) return 0;
-  return Math.max(0, layoutHeight - visualHeight - visualOffsetTop);
+  if (![elementBottom, currentOffset, visualHeight, visualOffsetTop].every(Number.isFinite))
+    return 0;
+  if (visualHeight <= 0) return 0;
+  return currentOffset + elementBottom - (visualOffsetTop + visualHeight);
 }
