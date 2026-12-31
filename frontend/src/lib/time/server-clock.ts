@@ -61,3 +61,8 @@ export function observeServerTime(
 export function currentServerTimeMs() {
   return serverClock.now();
 }
+
+/** Convert a browser wall-clock timestamp to the API clock using the latest server-time sample. */
+export function serverTimeFromWallClock(localTimeMs: number) {
+  return localTimeMs + serverClock.now() - Date.now();
+}

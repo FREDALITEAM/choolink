@@ -5,7 +5,7 @@ import type { Route } from "next";
 import { usePathname } from "next/navigation";
 import dynamic from "next/dynamic";
 import { Suspense, useEffect, type ReactNode } from "react";
-import { Home, Package, Search, UserRound, Users, Compass } from "lucide-react";
+import { Home, Package, UserRound, Users, Compass } from "lucide-react";
 import { SearchForm } from "@/components/customer/SearchForm";
 import { LazyAccountMenu, LazyNotificationsBell } from "@/components/shared/lazy";
 import { BottomNav } from "@/components/shared/BottomNav";
@@ -197,17 +197,10 @@ export function CustomerShell({ children }: { children: ReactNode }) {
             <DesktopNav />
           </Suspense>
           <div className="ml-auto flex items-center gap-1 md:ml-0">
-            <Link
-              href="/explore"
-              aria-label="Search meals and vendors"
-              className="inline-flex size-11 items-center justify-center rounded-lg text-navy hover:bg-navy-100 focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none md:hidden"
-            >
-              <Search size={22} strokeWidth={1.85} aria-hidden />
-            </Link>
             <RefreshAppButton />
             <CartButton />
             <LazyNotificationsBell />
-            <LazyAccountMenu hideTriggerOnMobile />
+            <LazyAccountMenu />
           </div>
         </div>
       </header>

@@ -5,7 +5,7 @@ import type { Route } from "next";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { Activity, Bike, ChefHat, ChevronRight, Inbox, ShoppingBag, TimerOff } from "lucide-react";
+import { Activity, Bike, ChefHat, ChevronRight, Inbox, Search, ShoppingBag, TimerOff } from "lucide-react";
 import { CountdownPill } from "@/components/shared/CountdownPill";
 import { LastSynced } from "@/components/shared/LastSynced";
 import { StatusBadge } from "@/components/shared/StatusBadge";
@@ -13,7 +13,6 @@ import { Badge } from "@/components/ui/Badge";
 import { NetworkButton } from "@/components/ui/NetworkButton";
 import { Input } from "@/components/ui/Input";
 import { Card } from "@/components/ui/Card";
-import { VendorPageHeader } from "@/components/vendor/VendorPageHeader";
 import { DataTable, type Column } from "@/components/ui/DataTable";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorState } from "@/components/ui/ErrorState";
@@ -24,7 +23,7 @@ import type { VendorOrderDto } from "@/lib/api/types/vendor";
 import type { OrderStatus } from "@/lib/api/types/order";
 import { formatDateTime, formatRelative } from "@/lib/format/dates";
 import { formatGhs } from "@/lib/format/money";
-import { currentServerTimeMs } from "@/lib/time/server-clock";
+import { currentServerTimeMs, serverTimeFromWallClock } from "@/lib/time/server-clock";
 import { useIsMobile } from "@/lib/hooks/useMediaQuery";
 import { useNowMinute } from "@/lib/hooks/useNowMinute";
 import { useDebouncedValue } from "@/lib/hooks/useDebouncedValue";
@@ -34,6 +33,7 @@ import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { useVendor } from "../VendorContext";
 import { useOrderAction, useVendorOrders, vendorKeys, type OrderBucket } from "../hooks";
+import { useAcknowledgeVendorOrderNotifications } from "@/features/notifications/hooks";
 import { ACTIVE_GROUPS, isAcceptanceOverdue, VENDOR_STATUS_TEXT } from "./actions";
 import { OrderNumber } from "@/components/shared/OrderNumber";
 
@@ -58,10 +58,11 @@ function historyEventDate(order: VendorOrderDto, nowMs: number): string {
   return order.timestamps.paidAt ?? order.timestamps.createdAt;
 }
 
-function QuickAccept({ order }: { order: VendorOrderDto }) {
+function QuickAccept({ order, seenThrough }: { order: VendorOrderDto; seenThrough: number }) {
   const { active } = useVendor();
   const queryClient = useQueryClient();
   const { mutateAsync, isPending } = useOrderAction(active.id, order.id);
+  const { acknowledge } = useAcknowledgeVendorOrderNotifications(active.id, order.id);
   return (
     <NetworkButton
       size="lg"
@@ -77,6 +78,9 @@ function QuickAccept({ order }: { order: VendorOrderDto }) {
         }
         try {
           const updated = await mutateAsync({ type: "accept" });
+          void acknowledge(seenThrough).catch((error: unknown) => {
+            console.error("Could not mark this order's notifications as read.", error);
+          });
           toast.success(
             updated.orderNumber
               ? `Accepted. Order number ${updated.orderNumber}. Write ${updated.orderNumber} on the package.`
@@ -108,7 +112,13 @@ function QuickAccept({ order }: { order: VendorOrderDto }) {
 }
 
 /** One order on the board. New orders count down to `acceptBy` and turn red once the time is up. */
-export function BoardCard({ order }: { order: VendorOrderDto }) {
+export function BoardCard({
+  order,
+  notificationsSeenThrough,
+}: {
+  order: VendorOrderDto;
+  notificationsSeenThrough?: number;
+}) {
   const queryClient = useQueryClient();
   const { active } = useVendor();
   const now = useNowMinute();
@@ -211,7 +221,7 @@ export function BoardCard({ order }: { order: VendorOrderDto }) {
               void queryClient.invalidateQueries({ queryKey: vendorKeys.orders(active.id) });
             }}
           />
-          <QuickAccept order={order} />
+          <QuickAccept order={order} seenThrough={notificationsSeenThrough ?? currentServerTimeMs()} />
         </div>
       ) : null}
     </Card>
@@ -293,6 +303,7 @@ function NewList({ q, date }: { q: string; date: string }) {
   const orders = query.data.data.filter(
     (order) => !isAcceptanceOverdue(order, currentServerTimeMs()),
   );
+  const notificationsSeenThrough = serverTimeFromWallClock(query.dataUpdatedAt);
   if (orders.length === 0)
     return (
       <EmptyState
@@ -308,7 +319,7 @@ function NewList({ q, date }: { q: string; date: string }) {
     <ul className="flex flex-col gap-3">
       {orders.map((order) => (
         <li key={order.id}>
-          <BoardCard order={order} />
+          <BoardCard order={order} notificationsSeenThrough={notificationsSeenThrough} />
         </li>
       ))}
     </ul>
@@ -608,17 +619,26 @@ export function OrdersBoard() {
     (o) => o.status !== "AWAITING_ACCEPTANCE",
   ).length;
   const searchAndDate = (
-    <div className="grid gap-3 rounded-xl border border-line bg-surface p-3 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
+    <div className="sticky top-[calc(6.75rem+env(safe-area-inset-top))] z-20 -mx-4 grid grid-cols-[minmax(0,1fr)_7.5rem] items-center gap-2 border-b border-line bg-canvas/95 px-4 py-2 backdrop-blur-sm md:top-16 md:-mx-6 md:px-6 lg:-mx-8 lg:px-8">
       <div className="relative min-w-0">
         <label htmlFor="vendor-order-search" className="sr-only">
-          Search orders
+          Search orders by number, reference, customer, or meal
         </label>
+        <Search
+          size={18}
+          strokeWidth={1.8}
+          aria-hidden
+          className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-navy"
+        />
         <Input
           id="vendor-order-search"
           value={search}
           maxLength={60}
-          placeholder="Search number, name, meal or reference"
-          className="pr-12"
+          placeholder="Search orders"
+          className={cn(
+            "border-navy/25 bg-surface-elevated shadow-card placeholder:text-ink-muted/70 pl-10 touch-manipulation",
+            search ? "pr-12" : "pr-3",
+          )}
           onChange={(event) => setSearch(event.target.value)}
         />
         {search ? (
@@ -631,13 +651,10 @@ export function OrdersBoard() {
             ×
           </button>
         ) : null}
-        {/^\d{1,4}$/.test(search.trim()) ? (
-          <p className="mt-1 text-[12px] text-ink-muted">Showing order number {search.trim()}</p>
-        ) : null}
       </div>
       <div className="flex items-center gap-2">
-        <label htmlFor="vendor-order-day" className="text-[13px] font-semibold text-ink-muted">
-          Day
+        <label htmlFor="vendor-order-day" className="sr-only">
+          Filter orders by day
         </label>
         <select
           id="vendor-order-day"
@@ -650,7 +667,7 @@ export function OrdersBoard() {
               setDay(event.target.value);
             }
           }}
-          className="min-h-11 rounded-lg border border-line bg-surface px-3 text-[14px] text-ink focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"
+          className="min-h-11 w-full touch-manipulation rounded-lg border border-line bg-surface px-2 text-[14px] text-ink focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"
         >
           <option value="today">Today</option>
           <option value="yesterday">Yesterday</option>
@@ -664,25 +681,20 @@ export function OrdersBoard() {
           aria-label="Choose order date"
           value={customDate}
           onChange={(event) => setCustomDate(event.target.value)}
+          className="col-span-2 w-full sm:col-span-1 sm:col-start-2 sm:w-48"
         />
       ) : null}
     </div>
   );
 
-  const header = (
-    <div className="flex flex-col gap-2">
-      <VendorPageHeader
-        title="Orders"
-        description="Review new requests, follow orders in progress, and revisit your order history."
-      />
-      {searchAndDate}
-      <div className="flex min-h-8 flex-wrap items-center gap-x-4 gap-y-1 px-1 text-[12px] leading-4 font-medium text-ink-muted">
-        <span className="inline-flex items-center gap-1.5">
-          <Activity size={15} strokeWidth={1.8} aria-hidden className="text-success" />
-          Live updates every 10 seconds
-        </span>
-        <LastSynced at={newBucket.dataUpdatedAt} />
-      </div>
+  const header = <h1 className="text-[22px] leading-7 font-bold tracking-tight text-navy">Orders</h1>;
+  const liveStatus = (
+    <div className="flex min-h-8 flex-wrap items-center gap-x-4 gap-y-1 px-1 text-[12px] leading-4 font-medium text-ink-muted">
+      <span className="inline-flex items-center gap-1.5">
+        <Activity size={15} strokeWidth={1.8} aria-hidden className="text-success" />
+        Live updates every 10 seconds
+      </span>
+      <LastSynced at={newBucket.dataUpdatedAt} />
     </div>
   );
 
@@ -690,6 +702,8 @@ export function OrdersBoard() {
     return (
       <div className="flex flex-col gap-4">
         {header}
+        {searchAndDate}
+        {liveStatus}
         <Tabs
           key="mobile"
           label="Order lists"
@@ -740,6 +754,8 @@ export function OrdersBoard() {
   return (
     <div className="flex flex-col gap-4">
       {header}
+      {searchAndDate}
+      {liveStatus}
       {/* Separate keys: the first render is the phone layout, and its tab value does not exist here. */}
       <Tabs
         key="desktop"

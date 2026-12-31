@@ -5,7 +5,8 @@ import type { Route } from "next";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { ArrowRight } from "lucide-react";
+import Link from "next/link";
+import { ArrowLeft, ArrowRight } from "lucide-react";
 import { AuthStoryPanel } from "@/components/shared/AuthStoryPanel";
 import { TextLink } from "@/components/shared/TextLink";
 import { Button } from "@/components/ui/Button";
@@ -114,7 +115,13 @@ export function LoginForm() {
 
       <section className="flex flex-col items-center justify-start bg-canvas px-4 pt-[calc(1rem+env(safe-area-inset-top))] pb-8 sm:px-8 md:justify-center md:px-8 md:py-10 lg:px-14">
         <div className="mb-4 flex w-full max-w-[440px] items-center justify-between md:hidden">
-          <Logo />
+          <Link
+            href="/"
+            aria-label="ChooLink home"
+            className="rounded-lg focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"
+          >
+            <Logo />
+          </Link>
           <TextLink
             href={
               next
@@ -200,6 +207,12 @@ export function LoginForm() {
             By signing in, you’re picking up where good food begins.
           </p>
         </div>
+        <Link
+          href="/"
+          className="mt-3 inline-flex min-h-10 w-full max-w-[440px] items-center justify-center gap-1.5 text-[14px] font-semibold text-navy hover:underline focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"
+        >
+          <ArrowLeft size={17} strokeWidth={1.8} aria-hidden /> Back to home
+        </Link>
       </section>
     </main>
   );
