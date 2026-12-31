@@ -62,7 +62,6 @@
   --animate-nav-done: nav-done 300ms ease-out forwards;
   --animate-hero-float: hero-float 9s ease-in-out infinite;
   --animate-hero-float-slow: hero-float-slow 13s ease-in-out infinite;
-  --animate-category-marquee: category-marquee 32s linear infinite;
   --animate-category-chip-in: category-chip-in 220ms var(--ease-out) both;
   --animate-word-rise: word-rise 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
   --animate-home-copy: home-copy-in 300ms cubic-bezier(0.16, 1, 0.3, 1) both;
@@ -84,11 +83,6 @@
     }
     50% {
       transform: translate3d(12px, -10px, 0) rotate(6deg);
-    }
-  }
-  @keyframes category-marquee {
-    to {
-      transform: translateX(-50%);
     }
   }
   @keyframes category-chip-in {

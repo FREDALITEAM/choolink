@@ -96,6 +96,7 @@ function SearchBox({
 function ExploreCategoryRail({ categories }: { categories: CategoryDto[] }) {
   const viewport = useRef<HTMLDivElement>(null);
   const firstList = useRef<HTMLUListElement>(null);
+  const wrapWidth = useRef(0);
   const [loops, setLoops] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [held, setHeld] = useState(false);
@@ -108,7 +109,9 @@ function ExploreCategoryRail({ categories }: { categories: CategoryDto[] }) {
     if (!viewportNode || !listNode) return;
 
     const measure = () => {
-      const next = listNode.scrollWidth > viewportNode.clientWidth + 8;
+      const width = listNode.getBoundingClientRect().width;
+      wrapWidth.current = width;
+      const next = width > viewportNode.clientWidth + 8;
       setLoops((current) => (current === next ? current : next));
     };
     measure();
@@ -117,6 +120,37 @@ function ExploreCategoryRail({ categories }: { categories: CategoryDto[] }) {
     observer.observe(listNode);
     return () => observer.disconnect();
   }, [categories]);
+
+  useEffect(() => {
+    if (!loops || paused) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const viewportNode = viewport.current;
+    if (!viewportNode) return;
+
+    let frame = 0;
+    let previousTime = 0;
+    const move = (time: number) => {
+      if (previousTime) {
+        const elapsed = Math.min(time - previousTime, 50);
+        const width = wrapWidth.current;
+        if (width > 0) {
+          const next = viewportNode.scrollLeft + (width * elapsed) / 32_000;
+          viewportNode.scrollLeft = next >= width ? 0 : next;
+        }
+      }
+      previousTime = time;
+      frame = window.requestAnimationFrame(move);
+    };
+
+    frame = window.requestAnimationFrame(move);
+    return () => window.cancelAnimationFrame(frame);
+  }, [loops, paused]);
+
+  function wrapToStart() {
+    const width = wrapWidth.current;
+    const rail = viewport.current;
+    if (width > 0 && rail && rail.scrollLeft >= width) rail.scrollLeft = 0;
+  }
 
   const chips = (copy: boolean) => (
     <ul
@@ -177,18 +211,16 @@ function ExploreCategoryRail({ categories }: { categories: CategoryDto[] }) {
       onPointerCancel={(event) => {
         if (event.pointerType === "touch") setHeld(false);
       }}
+      onScroll={wrapToStart}
       onFocusCapture={() => setFocused(true)}
       onBlurCapture={(event) => {
         const nextTarget = event.relatedTarget;
         if (!(nextTarget instanceof Node) || !event.currentTarget.contains(nextTarget))
           setFocused(false);
       }}
-      className="overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none] focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none [&::-webkit-scrollbar]:hidden"
+      className="touch-pan-x overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none] focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none [&::-webkit-scrollbar]:hidden"
     >
-      <div
-        className={`flex w-max motion-safe:animate-category-marquee ${loops ? "" : "[animation:none]"}`}
-        style={{ animationPlayState: paused ? "paused" : "running" }}
-      >
+      <div className="flex w-max">
         {chips(false)}
         {loops ? <div className="motion-reduce:hidden">{chips(true)}</div> : null}
       </div>
