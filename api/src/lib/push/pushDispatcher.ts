@@ -19,6 +19,8 @@ interface Claimed {
   id: string; subscription_id: string; user_id: string; title: string; body: string; url: string;
   data: Record<string, unknown>; topic: string | null; urgency: "very-low" | "low" | "normal" | "high"; ttl_seconds: number;
   attempt_count: number; max_attempts: number; created_at: Date;
+  notification_id: string; notification_type: string; notification_vendor_id: string | null;
+  notification_created_at: Date | string | null;
   endpoint: string; p256dh: string; auth: string;
   ok: boolean; skip_reason: string | null;
 }
@@ -34,7 +36,9 @@ const SQL_CLAIM = `
       FROM due WHERE n.id = due.id
     RETURNING n.*
   )
-  SELECT c.id, c.subscription_id, c.user_id, c.title, c.body, c.url, c.data, c.topic, c.urgency, c.ttl_seconds,
+  SELECT c.id, c.subscription_id, c.user_id, c.notification_id, c.event_type AS notification_type,
+         n.vendor_id AS notification_vendor_id, n.created_at AS notification_created_at,
+         c.title, c.body, c.url, c.data, c.topic, c.urgency, c.ttl_seconds,
          c.attempt_count, c.max_attempts, c.created_at, ps.endpoint, ps.p256dh, ps.auth,
          (ps.is_active AND u.status = 'ACTIVE' AND u.deleted_at IS NULL AND (us.id IS NULL OR (us.revoked_at IS NULL AND us.expires_at > now()))
            AND (ps.expires_at IS NULL OR ps.expires_at > now())) AS ok,
@@ -45,6 +49,7 @@ const SQL_CLAIM = `
     FROM claimed c
     JOIN push_subscriptions ps ON ps.id = c.subscription_id
     JOIN users u ON u.id = c.user_id
+    LEFT JOIN notifications n ON n.id = c.notification_id
     LEFT JOIN user_sessions us ON us.id = ps.session_id`;
 
 /**
@@ -87,9 +92,38 @@ export async function dispatchQueuedPush(opts: { limit?: number; budgetMs?: numb
 }
 
 /** Push payload, always inside the size limit: if it is too big, `data` is dropped first, then the body is shortened. */
-export function buildPushPayload(row: Pick<Claimed, "id" | "title" | "body" | "url" | "topic" | "urgency" | "data">): string {
+export function buildPushPayload(
+  row: Pick<
+    Claimed,
+    | "id"
+    | "notification_id"
+    | "notification_type"
+    | "notification_vendor_id"
+    | "notification_created_at"
+    | "title"
+    | "body"
+    | "url"
+    | "topic"
+    | "urgency"
+    | "data"
+  >,
+): string {
   const make = (body: string, data: Record<string, unknown> | undefined) =>
-    JSON.stringify({ v: 1, id: row.id, title: row.title, body, url: row.url, tag: row.topic ?? undefined, urgency: row.urgency, data });
+    JSON.stringify({
+      v: 1,
+      id: row.notification_id,
+      type: row.notification_type,
+      vendorId: row.notification_vendor_id,
+      createdAt: row.notification_created_at
+        ? new Date(row.notification_created_at).toISOString()
+        : new Date().toISOString(),
+      title: row.title,
+      body,
+      url: row.url,
+      tag: row.topic ?? undefined,
+      urgency: row.urgency,
+      data,
+    });
   let payload = make(row.body, row.data);
   if (Buffer.byteLength(payload) <= MAX_PAYLOAD_BYTES) return payload;
   payload = make(row.body, undefined);

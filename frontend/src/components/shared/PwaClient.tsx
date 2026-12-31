@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { markInstallEngaged, recordVisit } from "@/lib/pwa/install";
@@ -10,7 +10,11 @@ import { registerServiceWorker } from "@/lib/pwa/serviceWorker";
 import { dismissOrderPushNotifications } from "@/lib/pwa/dismissOrderPush";
 import { useMe } from "@/features/auth/hooks";
 import { usePushConfig } from "@/features/notifications/push";
-import { notificationKeys } from "@/features/notifications/hooks";
+import {
+  cachePushedNotification,
+  notificationKeys,
+  type NotificationDto,
+} from "@/features/notifications/hooks";
 import { orderKeys } from "@/features/orders/hooks";
 import { toast } from "@/lib/toast";
 
@@ -26,6 +30,38 @@ function orderIdFromUrl(value: unknown): string | null {
   }
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function pushedNotification(value: unknown): NotificationDto | null {
+  if (!isRecord(value)) return null;
+  if (
+    typeof value.id !== "string" ||
+    typeof value.type !== "string" ||
+    typeof value.title !== "string" ||
+    typeof value.body !== "string" ||
+    typeof value.createdAt !== "string" ||
+    Number.isNaN(Date.parse(value.createdAt)) ||
+    (value.vendorId !== null && typeof value.vendorId !== "string") ||
+    (value.url !== null && typeof value.url !== "string") ||
+    (value.data !== null && !isRecord(value.data))
+  )
+    return null;
+  return {
+    id: value.id,
+    vendorId: value.vendorId,
+    type: value.type,
+    title: value.title,
+    body: value.body,
+    url: value.url,
+    data: value.data,
+    read: false,
+    readAt: null,
+    createdAt: value.createdAt,
+  };
+}
+
 /** Registers the service worker, tracks engagement for install prompt, and syncs push/queries. */
 export function PwaClient() {
   const pathname = usePathname();
@@ -33,6 +69,7 @@ export function PwaClient() {
   const me = useMe();
   const userId = me.data?.id ?? null;
   const pushConfig = usePushConfig(Boolean(userId));
+  const pendingPushes = useRef<Array<{ notification: NotificationDto | null; url: unknown }>>([]);
 
   useEffect(() => {
     void registerServiceWorker().catch((error: unknown) =>
@@ -100,12 +137,24 @@ export function PwaClient() {
   }, [pushConfig.data, userId]);
 
   useEffect(() => {
-    if (!userId || !("serviceWorker" in navigator)) return;
+    if (!("serviceWorker" in navigator)) return;
+    if (!userId && !me.isPending) pendingPushes.current = [];
+    const refreshNotifications = (notifications: NotificationDto[]) => {
+      void queryClient.cancelQueries({ queryKey: notificationKeys.all }).then(() => {
+        notifications.forEach((notification) => cachePushedNotification(queryClient, notification));
+        void queryClient.invalidateQueries({ queryKey: notificationKeys.lists() });
+        void queryClient.invalidateQueries({ queryKey: notificationKeys.unread() });
+      });
+    };
     const onMessage = (event: MessageEvent) => {
       if (!event.data || typeof event.data !== "object" || event.data.type !== "push-received")
         return;
-      void queryClient.invalidateQueries({ queryKey: notificationKeys.lists() });
-      void queryClient.invalidateQueries({ queryKey: notificationKeys.unread() });
+      const notification = pushedNotification(event.data.notification);
+      if (!userId) {
+        if (me.isPending) pendingPushes.current.push({ notification, url: event.data.url });
+        return;
+      }
+      refreshNotifications(notification ? [notification] : []);
       const orderId = orderIdFromUrl(event.data.url);
       if (orderId) {
         const orderDetailIsResolved = queryClient
@@ -148,8 +197,20 @@ export function PwaClient() {
       );
     };
     navigator.serviceWorker.addEventListener("message", onMessage);
+    if (userId && pendingPushes.current.length > 0) {
+      const pending = pendingPushes.current.splice(0);
+      refreshNotifications(
+        pending.flatMap(({ notification }) => (notification ? [notification] : [])),
+      );
+      for (const { url } of pending) {
+        const orderId = orderIdFromUrl(url);
+        if (!orderId) continue;
+        void queryClient.invalidateQueries({ queryKey: orderKeys.detail(orderId) });
+        void queryClient.invalidateQueries({ queryKey: [...orderKeys.all, "list"] });
+      }
+    }
     return () => navigator.serviceWorker.removeEventListener("message", onMessage);
-  }, [pathname, queryClient, userId]);
+  }, [me.isPending, pathname, queryClient, userId]);
 
   return null;
 }

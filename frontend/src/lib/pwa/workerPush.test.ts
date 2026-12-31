@@ -103,6 +103,38 @@ describe("service worker push handlers", () => {
     });
   });
 
+  it("forwards the persisted notification to open pages for an immediate update", async () => {
+    const worker = makeWorker();
+    await push(worker.scope, {
+      id: "notification-1",
+      type: "ORDER_READY",
+      vendorId: null,
+      createdAt: "2026-12-31T20:00:00.000Z",
+      title: "Order ready",
+      body: "Your order is ready.",
+      url: "/orders/order-1",
+      data: { orderId: "order-1" },
+    });
+
+    expect(worker.client.postMessage).toHaveBeenCalledWith({
+      type: "push-received",
+      id: "notification-1",
+      url: "/orders/order-1",
+      notification: {
+        id: "notification-1",
+        vendorId: null,
+        type: "ORDER_READY",
+        title: "Order ready",
+        body: "Your order is ready.",
+        url: "/orders/order-1",
+        data: { orderId: "order-1" },
+        read: false,
+        readAt: null,
+        createdAt: "2026-12-31T20:00:00.000Z",
+      },
+    });
+  });
+
   it.each([
     ["good", { url: "/orders/o1" }, "https://choolink.test/orders/o1"],
     ["off-site", { url: "//evil.com/path" }, "https://choolink.test/"],

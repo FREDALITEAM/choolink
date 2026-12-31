@@ -5,6 +5,7 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
+  type QueryClient,
   type InfiniteData,
 } from "@tanstack/react-query";
 import { api } from "@/lib/api/client";
@@ -62,6 +63,69 @@ export function useUnreadCount(enabled: boolean, vendorId?: string) {
 
 const PAGE = 20;
 type Pages = InfiniteData<ApiResult<NotificationDto[]>, number>;
+
+/** Apply a push to the visible notification data immediately; the following fetch reconciles it with the server. */
+export function cachePushedNotification(queryClient: QueryClient, notification: NotificationDto) {
+  const listKeys = [
+    notificationKeys.list(),
+    ...(notification.vendorId ? [notificationKeys.list(notification.vendorId)] : []),
+  ];
+  const existing = listKeys.some((key) =>
+    queryClient
+      .getQueryData<Pages>(key)
+      ?.pages.some((page) => page.data.some((item) => item.id === notification.id)),
+  );
+  if (existing) return;
+
+  for (const key of listKeys) {
+    const current = queryClient.getQueryData<Pages>(key);
+    if (!current) {
+      queryClient.setQueryData<Pages>(key, {
+        pages: [
+          {
+            data: [notification],
+            meta: { page: 1, limit: PAGE, total: 1, totalPages: 1 },
+            message: "",
+          },
+        ],
+        pageParams: [1],
+      });
+      continue;
+    }
+
+    const firstPage = current.pages[0];
+    if (!firstPage) continue;
+    const total = firstPage.meta?.total;
+    queryClient.setQueryData<Pages>(key, {
+      ...current,
+      pages: [
+        {
+          ...firstPage,
+          data: [notification, ...firstPage.data.filter((item) => item.id !== notification.id)],
+          meta:
+            total === undefined
+              ? firstPage.meta
+              : {
+                  ...firstPage.meta,
+                  total: total + 1,
+                  totalPages: Math.ceil((total + 1) / (firstPage.meta?.limit ?? PAGE)),
+                },
+        },
+        ...current.pages.slice(1).map((page) => ({
+          ...page,
+          data: page.data.filter((item) => item.id !== notification.id),
+        })),
+      ],
+      pageParams: current.pageParams,
+    });
+  }
+
+  queryClient.setQueryData<number>(notificationKeys.unread(), (count) => (count ?? 0) + 1);
+  if (notification.vendorId) {
+    const vendorUnreadKey = [...notificationKeys.unread(), notification.vendorId] as const;
+    queryClient.setQueryData<number>(vendorUnreadKey, (count) => (count ?? 0) + 1);
+  }
+}
 
 export function useNotifications(enabled = true, vendorId?: string) {
   return useInfiniteQuery({
