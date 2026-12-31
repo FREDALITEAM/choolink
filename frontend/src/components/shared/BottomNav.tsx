@@ -27,7 +27,7 @@ export function BottomNav({ items, label }: { items: readonly BottomNavItem[]; l
   return (
     <nav
       aria-label={label}
-      className="no-callout fixed inset-x-0 bottom-0 z-30 border-t border-line/70 bg-surface/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-6px_24px_rgba(16,45,89,0.08)] backdrop-blur-md supports-[backdrop-filter]:bg-surface/85 md:hidden"
+      className="no-callout fixed inset-x-0 bottom-0 z-30 border-t border-line/70 bg-surface pb-[env(safe-area-inset-bottom)] shadow-[0_-6px_24px_rgba(16,45,89,0.08)] md:hidden"
     >
       <ul
         className="mx-auto grid max-w-lg px-1"

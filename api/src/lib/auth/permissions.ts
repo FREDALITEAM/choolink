@@ -20,6 +20,8 @@ export const Permission = {
   STAFF_MANAGE: "admin.staff.manage",
   AUDIT_VIEW: "admin.audit.view",
   MESSAGES_SEND: "admin.messages.send",
+  FINANCE_VIEW: "admin.finance.view",
+  EXPENSES_RECORD: "admin.expenses.record",
 } as const;
 export type PermissionCode = (typeof Permission)[keyof typeof Permission];
 
@@ -41,6 +43,8 @@ export const PERMISSION_CATALOG: { code: PermissionCode; name: string; group: st
   { code: Permission.STAFF_MANAGE, name: "Manage administrator accounts", group: "platform", groupLabel: "Platform", groupOrder: 8 },
   { code: Permission.AUDIT_VIEW, name: "See the audit log", group: "platform", groupLabel: "Platform", groupOrder: 8 },
   { code: Permission.MESSAGES_SEND, name: "Send messages to administrators, vendors and customers (email, SMS, push)", group: "messages", groupLabel: "Messages", groupOrder: 9 },
+  { code: Permission.FINANCE_VIEW, name: "See revenue, expenses and profit", group: "finance", groupLabel: "Finance", groupOrder: 10 },
+  { code: Permission.EXPENSES_RECORD, name: "Record ChooLink expenses (super administrators approve them)", group: "finance", groupLabel: "Finance", groupOrder: 10 },
 ];
 
 /** System administrator roles (seeded). New roles can be added later without code changes to the permission checks. */
@@ -60,7 +64,7 @@ export const ROLE_CATALOG: { code: string; name: string; description: string; pe
   },
   {
     code: RoleCode.FINANCE, name: "Finance", description: "Payments, refunds, vendor balances and reports.",
-    permissions: [Permission.DASHBOARD_VIEW, Permission.ANALYTICS_VIEW, Permission.REPORTS_EXPORT, Permission.VENDORS_VIEW, Permission.ORDERS_VIEW, Permission.PAYMENTS_VIEW, Permission.PAYMENTS_MANAGE, Permission.AUDIT_VIEW],
+    permissions: [Permission.DASHBOARD_VIEW, Permission.ANALYTICS_VIEW, Permission.REPORTS_EXPORT, Permission.FINANCE_VIEW, Permission.EXPENSES_RECORD, Permission.VENDORS_VIEW, Permission.ORDERS_VIEW, Permission.PAYMENTS_VIEW, Permission.PAYMENTS_MANAGE, Permission.AUDIT_VIEW],
   },
   {
     code: RoleCode.SUPPORT, name: "Customer support", description: "Helps customers and vendors with orders; moderates the community.",

@@ -257,9 +257,24 @@ Vendor endpoints accept `X-Vendor-Id` when the user belongs to several vendors. 
 | GET | `/admin/community/reports` | administrator: COMMUNITY_MODERATE | Open reports |
 | GET | `/admin/community/{id}` | administrator: COMMUNITY_MODERATE | Request detail with reports |
 | POST | `/admin/community/{id}/moderate` | administrator: COMMUNITY_MODERATE | Hide, restore or remove |
+| GET | `/admin/overview` | administrator: DASHBOARD_VIEW | The admin home (?period=today|week|month|last30): headline figures (total sales, vendor share, ChooLink revenue, expenses, net, remaining with GREEN/AMBER/RED), what needs attention (links), and where the money stands. Parts you may not see are left out |
+| GET | `/admin/finance/summary` | administrator: FINANCE_VIEW | Revenue split (everyone / vendors / ChooLink), approved expenses by category and net, for this month, this year and all time; remaining = ChooLink revenue since tracking started minus approved expenses |
+| GET | `/admin/finance/monthly` | administrator: FINANCE_VIEW | Month by month revenue, expenses and net for the last N months (?months=12, oldest first) |
+| GET | `/admin/expenses/categories` | administrator: FINANCE_VIEW | Expense categories |
+| GET | `/admin/expenses` | administrator: FINANCE_VIEW | Expenses and reversals, waiting ones first (?status=PENDING|APPROVED|REJECTED|EXPIRED|CANCELLED, ?category=, ?kind=EXPENSE|REVERSAL, ?from=&to= (dates), ?mine=true, ?awaitingMe=true). Waiting ones show approvals {received, needed} |
+| POST | `/admin/expenses` | administrator: EXPENSES_RECORD | Record an expense (multipart form: amountGhs, category, incurredOn YYYY-MM-DD, description, supplier?, idempotencyKey, receipt? image). It counts only after the other super administrators approve it |
+| GET | `/admin/expenses/{id}` | administrator: FINANCE_VIEW | One expense: votes, approvals needed, canVote, canCancel, canReverse, receiptUrl |
+| GET | `/admin/expenses/{id}/receipt` | administrator: FINANCE_VIEW | The receipt photo (private; sign-in required) |
+| POST | `/admin/expenses/{id}/vote` | administrator: FINANCE_VIEW | A super administrator (not the one who recorded it) approves or rejects: {decision: APPROVE|REJECT, note? (required to reject)} |
+| POST | `/admin/expenses/{id}/cancel` | administrator: FINANCE_VIEW | Cancel an expense that is still waiting (the person who recorded it, or a super administrator) |
+| POST | `/admin/expenses/{id}/reverse` | administrator: EXPENSES_RECORD | Correct an approved expense: records a reversal that also needs approval ({reason, idempotencyKey}). Approved expenses are never edited or deleted |
+| GET | `/admin/settings/changes` | administrator: SETTINGS_MANAGE | Requests to change protected settings (who approves money): waiting ones first |
+| POST | `/admin/settings/changes/{id}/approve` | administrator: SETTINGS_MANAGE | A second super administrator approves a protected setting change (it applies at once) |
+| POST | `/admin/settings/changes/{id}/reject` | administrator: SETTINGS_MANAGE | Reject it: {note} |
+| POST | `/admin/settings/changes/{id}/cancel` | administrator: SETTINGS_MANAGE | The person who asked withdraws it |
 | GET | `/admin/settings` | administrator: SETTINGS_MANAGE | Platform settings |
 | GET | `/admin/policies/vendor-refund` | administrator: VENDORS_VIEW | Vendor refund policy versions, acceptances, vendors yet to accept |
 | POST | `/admin/policies/vendor-refund` | administrator: SETTINGS_MANAGE | Publish a new version ({ title, summary, body }); vendors are asked to accept it |
-| PUT | `/admin/settings/{key}` | administrator: SETTINGS_MANAGE | Change a setting ({ value }) |
+| PUT | `/admin/settings/{key}` | administrator: SETTINGS_MANAGE | Change a setting ({ value }). Protected settings (expenses.approval_mode, expenses.min_approvals, finance.tracking_from) wait for a second super administrator and answer {pending: true, requestId}; with only one super administrator they apply at once |
 | GET | `/admin/audit-logs` | administrator: AUDIT_VIEW | Audit log |
 | GET | `/admin/audit-logs/{id}` | administrator: AUDIT_VIEW | Audit entry with old/new values |

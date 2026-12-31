@@ -3,5 +3,5 @@ import { adminRoute } from "@/middleware/routes";
 import { Permission } from "@/lib/auth/permissions";
 import { AdminController } from "@/modules/admin/admin.controller";
 
-/** Change a setting ({ value }) */
+/** Change a setting ({ value }). Protected settings (expenses.approval_mode, expenses.min_approvals, finance.tracking_from) wait for a second super administrator and answer {pending: true, requestId}; with only one super administrator they apply at once */
 export const PUT = adminRoute({ permissions: [Permission.SETTINGS_MANAGE] }, (ctx) => AdminController.updateSetting(ctx));

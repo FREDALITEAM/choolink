@@ -9,6 +9,7 @@ import {
   BadgePercent,
   Activity,
   Banknote,
+  ChartNoAxesCombined,
   ClipboardList,
   FileBarChart,
   FolderTree,
@@ -37,6 +38,7 @@ import { cn } from "@/lib/utils";
 import { useAdminGet, useAdminRefundSummary } from "@/features/admin/data";
 import { api } from "@/lib/api/client";
 import type { AdminVendorBalancesDto } from "@/lib/api/types/admin";
+import type { FinanceSummaryDto } from "@/lib/api/types/finance";
 import type { NotificationDto } from "@/features/notifications/hooks";
 
 type Item = {
@@ -133,6 +135,14 @@ const ITEMS: Item[] = [
     icon: MessagesSquare,
     perm: Permission.MESSAGES_SEND,
   },
+  { href: "/admin/finance" as Route, label: "Finance", icon: ChartNoAxesCombined, perm: Permission.FINANCE_VIEW },
+  { href: "/admin/expenses" as Route, label: "Expenses", icon: Receipt, perm: Permission.FINANCE_VIEW },
+  {
+    href: "/admin/settings/approvals" as Route,
+    label: "Settings approvals",
+    icon: ShieldCheck,
+    perm: Permission.SETTINGS_MANAGE,
+  },
   {
     href: "/admin/settings/vendor-refund-policy" as Route,
     label: "Refund policy",
@@ -149,11 +159,13 @@ function NavList({
   items,
   attentionTotal,
   pausedVendorCount,
+  financePendingCount,
   onNavigate,
 }: {
   items: Item[];
   attentionTotal: number | null;
   pausedVendorCount: number | null;
+  financePendingCount: number | null;
   onNavigate?: () => void;
 }) {
   const pathname = usePathname();
@@ -192,6 +204,14 @@ function NavList({
                 {pausedVendorCount > 99 ? "99+" : pausedVendorCount}
               </span>
             ) : null}
+            {(item.href === "/admin/finance" || item.href === "/admin/expenses") && financePendingCount ? (
+              <span
+                aria-label={`${financePendingCount} expenses waiting for your vote`}
+                className="ml-auto min-w-6 rounded-full bg-warning px-1.5 text-center text-[12px] leading-6 font-bold text-navy tabular-nums"
+              >
+                {financePendingCount > 99 ? "99+" : financePendingCount}
+              </span>
+            ) : null}
             {current ? <span aria-hidden className="ml-auto h-5 w-1 rounded-full bg-gold" /> : null}
           </Link>
         );
@@ -213,6 +233,11 @@ export function AdminShell({ children }: { children: ReactNode }) {
     { onHold: true },
     hasPermission(me.permissions, Permission.PAYMENTS_VIEW),
   );
+  const financeSummary = useAdminGet<FinanceSummaryDto>(
+    "admin/finance/summary",
+    undefined,
+    hasPermission(me.permissions, Permission.FINANCE_VIEW),
+  );
   const queryClient = useQueryClient();
   const alerts = useQuery({
     queryKey: ["admin", "refund-alert-notifications"],
@@ -221,7 +246,9 @@ export function AdminShell({ children }: { children: ReactNode }) {
         query: { limit: 30 },
         signal,
       }),
-    enabled: hasPermission(me.permissions, Permission.PAYMENTS_VIEW),
+    enabled:
+      hasPermission(me.permissions, Permission.PAYMENTS_VIEW) ||
+      hasPermission(me.permissions, Permission.FINANCE_VIEW),
     refetchInterval: 60_000,
     refetchOnWindowFocus: true,
   });
@@ -236,11 +263,18 @@ export function AdminShell({ children }: { children: ReactNode }) {
       void queryClient.invalidateQueries({
         queryKey: ["admin", "get", "admin/vendor-balances"],
       });
+      void queryClient.invalidateQueries({
+        queryKey: ["admin", "get", "admin/finance/summary"],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["admin", "get", "admin/settings/changes"],
+      });
     }
     seenAlerts.current = new Set(current);
   }, [alerts.data, queryClient]);
   const attentionTotal = refundSummary.data?.attentionTotal ?? null;
   const pausedVendorCount = pausedVendors.data?.items.length ?? null;
+  const financePendingCount = financeSummary.data?.pendingExpenses.awaitingYourVote ?? null;
 
   return (
     <div className="flex min-h-dvh">
@@ -255,6 +289,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
           items={items}
           attentionTotal={attentionTotal}
           pausedVendorCount={pausedVendorCount}
+          financePendingCount={financePendingCount}
         />
       </aside>
 
@@ -290,6 +325,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
             items={items}
             attentionTotal={attentionTotal}
             pausedVendorCount={pausedVendorCount}
+            financePendingCount={financePendingCount}
             onNavigate={() => setMenuOpen(false)}
           />
         </div>

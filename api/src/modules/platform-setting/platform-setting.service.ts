@@ -7,8 +7,15 @@ import type { Actor, RequestMeta } from "@/lib/auth/actor";
 import { env } from "@/config/env";
 import { actorLabel, emailSuperAdmins } from "@/lib/email/superAdminAlert";
 
-/** Settings that move money: super administrators are e-mailed when one changes. */
-const MONEY_SETTING = /^(commission\.|payments\.|refunds\.|vendor_debt\.(limit_ghs|repay_days))/;
+/** Settings with real impact on money, approvals or messaging: every super administrator is told (e-mail and in the app) who changed what. */
+const MONEY_SETTING = /^(commission\.|payments\.|refunds\.|vendor_debt\.|expenses\.|finance\.|messages\.)/;
+
+/**
+ * Settings that decide WHO approves money or what the figures cover. One person must not be able to change them alone, so a change waits for
+ * a second super administrator (see SettingChangeService). With only one super administrator there is nobody else, so it applies at once.
+ */
+const PROTECTED_SETTINGS: ReadonlySet<string> = new Set(["expenses.approval_mode", "expenses.min_approvals", "finance.tracking_from"]);
+export const isProtectedSetting = (key: string) => PROTECTED_SETTINGS.has(key);
 
 /**
  * Business rules the operator can change without a deployment. Every key has a default, so a fresh database works; a value is stored
@@ -22,7 +29,7 @@ type Def = { label?: string } & (
   | { kind: "bool"; default: boolean; description: string; public?: boolean }
   /** One of a fixed list of values (stored as the `value`; `label` is what administrators see). */
   | { kind: "choice"; default: string; options: readonly { value: string; label: string }[]; description: string; public?: boolean }
-  | { kind: "text"; default: string | null; max: number; description: string; public?: boolean; email?: boolean; phone?: boolean }
+  | { kind: "text"; default: string | null; max: number; description: string; public?: boolean; email?: boolean; phone?: boolean; date?: boolean }
 );
 
 export const SETTINGS = {
@@ -59,6 +66,12 @@ export const SETTINGS = {
   "messages.enabled": { kind: "bool", default: true, description: "Lets administrators with the messages permission send email, SMS and push messages to administrators, vendors and customers. Switch off to stop all new sends at once (messages already sending carry on; an administrator can cancel them)." },
   "messages.max_recipients": { kind: "int", default: 5000, min: 1, max: 100000, description: "Most people one message may go to. A safety rail against sending to far more people than intended; raise it when the audience genuinely grows." },
   "messages.sms_max_recipients": { kind: "int", default: 1000, min: 1, max: 100000, description: "Most people one message may be sent to BY SMS. SMS costs money for every message part, so this is lower than the general limit." },
+  "expenses.approval_mode": { kind: "choice", label: "Who must approve an expense", default: "ALL", options: [{ value: "ALL", label: "Every other super administrator" }, { value: "MIN", label: "At least the number below" }], description: "How many super administrators must approve an expense before it counts. The person who recorded it never approves their own. A change to this waits for a second super administrator." },
+  "expenses.min_approvals": { kind: "int", default: 2, min: 1, max: 20, description: "Used when approval mode is 'At least the number below'. Never more than the super administrators available. A change to this waits for a second super administrator." },
+  "expenses.expiry_days": { kind: "int", default: 14, min: 1, max: 90, description: "An expense nobody decided in this many days expires (it never counts). Super administrators who have not voted get a reminder first." },
+  "expenses.receipt_required_above_ghs": { kind: "ghs", default: 200, min: 0, max: 1000000, description: "An expense above this amount (in cedis) must have a receipt photo. 0 = always required." },
+  "finance.safety_threshold_ghs": { kind: "ghs", default: 0, min: 0, max: 100000000, description: "The remaining revenue turns amber below this amount (red below zero)." },
+  "finance.tracking_from": { kind: "text", default: null, max: 10, date: true, description: "The first day the revenue and expense figures cover (YYYY-MM-DD). Earlier sales are left out of 'remaining revenue' and expenses cannot be dated before it. Empty = since the first paid order. A change to this waits for a second super administrator." },
   "messages.allow_promotional_sms": { kind: "bool", default: false, description: "Allows promotional (offers, marketing) messages by SMS. Off by default: people have no way to opt out of an SMS, so only service messages (account, policy and platform notices) may go by SMS. Email and push can always carry promotions (people can opt out of those)." },
   "reviews.enabled": { kind: "bool", default: true, public: true, description: "Customer ratings and reviews. When on, a customer can rate an order once it is completed, ratings show on vendor cards and stores, and vendors see their reviews. When off, no new reviews are accepted and no ratings are shown anywhere (nothing is deleted; turning it on again brings everything back)." },
   "reviews.window_days": { kind: "int", default: 14, min: 1, max: 90, description: "How many days after an order is completed the customer can still leave a review." },
@@ -114,6 +127,7 @@ async function loadAll(m?: EntityManager): Promise<Map<string, unknown>> {
   return values;
 }
 
+export function validateSetting(key: SettingKey, raw: unknown): unknown { return validate(key, raw); }
 function validate(key: SettingKey, raw: unknown): unknown {
   const def = SETTINGS[key] as Def;
   if (def.kind === "int") {
@@ -139,6 +153,10 @@ function validate(key: SettingKey, raw: unknown): unknown {
   const s = raw.trim();
   if (s === "") return null;
   if ("email" in def && def.email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(s)) throw Errors.validation([{ field: "value", message: `${key} must be an email address` }]);
+  if ("date" in def && def.date) {
+    const d = new Date(`${s}T00:00:00Z`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== s || d.getTime() > Date.now() + 86_400_000) throw Errors.validation([{ field: "value", message: `${key} must be a real date such as 2026-01-01, not in the future` }]);
+  }
   if ("phone" in def && def.phone && !/^\+233[235]\d{8}$/.test(s)) throw Errors.validation([{ field: "value", message: `${key} must be a Ghana number such as +233241234567` }]);
   return s;
 }
@@ -170,8 +188,9 @@ export const PlatformSettingService = {
     return out;
   },
 
-  async update(actor: Actor, key: string, raw: unknown, meta: RequestMeta) {
+  async update(actor: Actor, key: string, raw: unknown, meta: RequestMeta, approval?: { label: string }) {
     if (!(key in SETTINGS)) throw Errors.notFound("Setting");
+    if (isProtectedSetting(key) && !approval) throw Errors.invalidState("This setting changes through the approval flow (PUT /admin/settings/{key} does that for you).");
     const k = key as SettingKey;
     const value = validate(k, raw);
     const db = await getDataSource();
@@ -181,8 +200,18 @@ export const PlatformSettingService = {
         `INSERT INTO platform_settings (key, value, updated_by_user_id, updated_at) VALUES ($1, $2::jsonb, $3, now())
          ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by_user_id = EXCLUDED.updated_by_user_id, updated_at = now()`,
         [k, JSON.stringify(value), actor.userId]);
-      await writeAuditLog({ actorUserId: actor.userId, category: AuditCategory.PLATFORM, action: AuditAction.PLATFORM_SETTING_UPDATED, entityType: "platform_setting", summary: `${k} changed`, oldValues: { [k]: before }, newValues: { [k]: value }, meta }, m);
+      await writeAuditLog({ actorUserId: actor.userId, category: AuditCategory.PLATFORM, action: AuditAction.PLATFORM_SETTING_UPDATED, entityType: "platform_setting", summary: `${k} changed${approval ? ` (${approval.label})` : ""}`, oldValues: { [k]: before }, newValues: { [k]: value }, meta }, m);
+      // In the app as well as by e-mail: every other super administrator sees who changed what.
+      if (MONEY_SETTING.test(k) && JSON.stringify(before) !== JSON.stringify(value)) {
+        const { notify } = await import("@/lib/notifications/notify");
+        const { activeSuperAdmins } = await import("@/lib/auth/superAdmins");
+        const show = (v: unknown) => (v === null || v === undefined ? "empty" : typeof v === "string" ? v : JSON.stringify(v)).slice(0, 80);
+        const others = (await activeSuperAdmins(m)).map((x) => x.id).filter((id) => id !== actor.userId);
+        if (others.length) await notify(m, { type: "ADMIN_ALERT", userIds: others, title: `Setting changed: ${k}`.slice(0, 120), url: "/admin/settings",
+          body: `${actor.firstName} ${actor.lastName} changed ${k} from ${show(before)} to ${show(value)}.`.slice(0, 500), data: { kind: "setting_changed", key: k }, dedupeKey: `setting:${k}:${Date.now()}`, push: { urgency: "normal" } });
+      }
     });
+    if (MONEY_SETTING.test(k)) { const { dispatchAfterCommit } = await import("@/lib/notifications/notify"); dispatchAfterCommit(); }
     cache = null;
     // Money settings: every super administrator is told by e-mail who changed what (most of all when refund approval is switched off).
     if (MONEY_SETTING.test(k) && JSON.stringify(before) !== JSON.stringify(value)) {

@@ -1,3 +1,5 @@
+import { ExpenseService } from "@/modules/finance/expense.service";
+import { SettingChangeService } from "@/modules/platform-setting/setting-change.service";
 import { processMessageCampaigns } from "@/modules/message/message.worker";
 import { getDataSource } from "@/database/data-source";
 import { rowsOf } from "@/lib/money/money";
@@ -19,8 +21,8 @@ import { RefundService } from "@/modules/payment/refund.service";
  * Background jobs. Order matters in `tick`: payments are settled first (so a just-paid order is never expired), then time-outs,
  * then refunds created by those time-outs are sent, then the outboxes are flushed.
  */
-export type JobName = "payments-reconcile" | "acceptance-timeout" | "expire-unpaid" | "group-orders" | "refunds" | "vendor-debt" | "vendor-reliability" | "paystack-sync" | "sms-dispatch" | "push-dispatch" | "admin-messages" | "storage-cleanup" | "purge";
-export const JOB_NAMES: readonly JobName[] = ["payments-reconcile", "acceptance-timeout", "expire-unpaid", "group-orders", "refunds", "vendor-debt", "vendor-reliability", "paystack-sync", "sms-dispatch", "push-dispatch", "admin-messages", "storage-cleanup", "purge"];
+export type JobName = "payments-reconcile" | "acceptance-timeout" | "expire-unpaid" | "group-orders" | "refunds" | "vendor-debt" | "vendor-reliability" | "paystack-sync" | "sms-dispatch" | "push-dispatch" | "admin-messages" | "finance" | "storage-cleanup" | "purge";
+export const JOB_NAMES: readonly JobName[] = ["payments-reconcile", "acceptance-timeout", "expire-unpaid", "group-orders", "refunds", "vendor-debt", "vendor-reliability", "paystack-sync", "sms-dispatch", "push-dispatch", "admin-messages", "finance", "storage-cleanup", "purge"];
 
 const count = (r: unknown) => (Array.isArray(r) ? Number(r[1] ?? 0) : 0); // pg driver returns [rows, affected] for DELETE/UPDATE
 
@@ -76,6 +78,7 @@ export const CronService = {
       case "paystack-sync": return { ...(await PaystackSyncService.run()) };
       case "sms-dispatch": return { ...(await dispatchQueuedSms({ limit: 200 })), backlog: await smsBacklog() };
       case "push-dispatch": return { ...(await dispatchQueuedPush({ limit: 500 })), backlog: await pushBacklog() };
+      case "finance": return { ...(await ExpenseService.maintain()), settingRequestsExpired: await SettingChangeService.expireDue() };
       case "admin-messages": return { ...(await processMessageCampaigns({ budgetMs: 20_000 })) };
       case "storage-cleanup": return { ...(await flushStorageDeletes(150)) };
       case "purge": return purge(!!opts.force);

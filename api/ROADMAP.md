@@ -38,3 +38,7 @@ Mark an item **Done** here when it ships. Money-touching items always get a test
 - Clear SPYTA's old GH₵24.25 debt with the waive action after deploying.
 - Publish the new vendor refund policy version (vendor-fault Paystack fee), with legal review.
 - Frontend prompts to run in order: `FRONTEND_PROMPT_time_up_status.md`, then `FRONTEND_PROMPT_payouts_debts_refunds.md`, then `FRONTEND_PROMPT_reviews.md`, then `FRONTEND_PROMPT_favourites_reorder_share.md`, `FRONTEND_PROMPT_vendor_deals.md`, `FRONTEND_PROMPT_vendor_tools.md`, `FRONTEND_PROMPT_support.md`, `FRONTEND_PROMPT_group_orders.md`.
+
+## Finance (done: api-updated-22)
+- Revenue split, expenses with super-administrator approval, reversals, receipts, protected settings, cleaned-up admin overview. Frontend: `FRONTEND_PROMPT_finance.md`.
+- Later, if wanted: recurring expenses, per-category monthly budgets, CSV export of the monthly P&L.

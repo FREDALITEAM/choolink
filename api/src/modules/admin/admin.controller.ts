@@ -1,3 +1,4 @@
+import { SettingChangeService } from "@/modules/platform-setting/setting-change.service";
 import { respond } from "@/lib/http/response";
 import { Errors } from "@/lib/errors/errors";
 import { paginationFrom } from "@/lib/http/pagination";
@@ -187,8 +188,16 @@ export const AdminController = {
     if (!v.has("value")) v.fail("value", "value is required");
     v.done();
     const key = ctx.params.key ?? "";
-    return respond.updated(await PlatformSettingService.update(ctx.actor, key, v.raw("value"), ctx.meta), "Setting saved");
+    const r = await SettingChangeService.submit(ctx.actor, key, v.raw("value"), ctx.meta);
+    return respond.updated(r, r.pending ? "Waiting for a second super administrator to approve it" : "Setting saved");
   },
+  async settingChanges(ctx: AuthedContext) { void ctx; return respond.ok(await SettingChangeService.list()); },
+  async approveSettingChange(ctx: AuthedContext) { return respond.updated(await SettingChangeService.decide(ctx.actor, ctx.id(), "APPROVE", undefined, ctx.meta), "Change approved and applied"); },
+  async rejectSettingChange(ctx: AuthedContext) {
+    const v = new Validator(await ctx.body()); const note = v.string("note", { required: true, min: 3, max: 300, collapse: true }); v.done();
+    return respond.updated(await SettingChangeService.decide(ctx.actor, ctx.id(), "REJECT", note, ctx.meta), "Change rejected");
+  },
+  async cancelSettingChange(ctx: AuthedContext) { return respond.updated(await SettingChangeService.decide(ctx.actor, ctx.id(), "CANCEL", undefined, ctx.meta), "Request withdrawn"); },
   async auditLogs(ctx: AuthedContext) {
     const q = ctx.query;
     const { items, meta } = await AuditService.list({

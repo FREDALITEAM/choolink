@@ -12,6 +12,7 @@ Built with Next.js App Router API routes, PostgreSQL (Neon) through TypeORM (mig
 5. [Business rules](#5-business-rules)
 6. [Payments, split and refunds](#6-payments-split-and-refunds)
 7. [Notifications (always on)](#7-notifications-always-on)
+   - [7b. Finance: revenue, expenses and approvals](#7b-finance-revenue-expenses-and-approvals)
 8. [Background jobs](#8-background-jobs)
 9. [Analytics definitions](#9-analytics-definitions)
 10. [Platform settings](#10-platform-settings)
@@ -212,6 +213,28 @@ Permission `admin.messages.send` (super and operations administrators; run `npm 
 - **Needs in production:** `FRONTEND_URL` set to the real public site (links and unsubscribe), `JWT_ACCESS_SECRET` (signs unsubscribe links), working email and SMS providers.
 - **Limits worth knowing:** no personalisation placeholders; no `List-Unsubscribe` header (footer link only); "SENT" means the provider accepted it, not that it was read.
 
+## 7b. Finance: revenue, expenses and approvals
+
+**Figures** (`GET /admin/finance/summary`, `/admin/finance/monthly`, `/admin/overview`; permission `admin.finance.view`). They reuse the analytics money definitions, so every screen agrees. For this month, this year and all time (all time starts at `finance.tracking_from`, or the first paid order):
+
+- *Total sales* = what customers paid for orders (items + delivery + service fees, minus refunds/reversals).
+- *Vendors' share* = gross − commission. *ChooLink revenue* = commission + service fees (net of reversals) − Paystack costs.
+- Identity checked by tests: total = vendors' share + ChooLink revenue + Paystack fees.
+- *Net (remaining)* = ChooLink revenue − approved expenses (an approved reversal subtracts). Vendors' costs are never included. Pending, rejected, expired and cancelled expenses never count.
+- Colour: GREEN at or above `finance.safety_threshold_ghs`, AMBER between 0 and the threshold, RED below 0.
+
+**Expenses** (`admin.expenses.record` to record). Categories HOSTING, MESSAGING, MARKETING, SALARIES, SOFTWARE, LEGAL, TAX, EQUIPMENT, OTHER. Date cannot be in the future or before `finance.tracking_from`; amount up to GH₵1,000,000; a receipt photo (private, compressed, streamed through the API) is required above `expenses.receipt_required_above_ghs` (default GH₵200). Each create carries an `idempotencyKey`.
+
+**Approval.** Only active super administrators other than the person who recorded it vote. Mode `ALL` (default) needs every eligible one; `MIN` needs `expenses.min_approvals` (never more than the eligible number). One rejection (with a note) rejects at once. Only votes of currently active super admins count. If the recorder is the only super administrator it is approved on the spot and flagged `selfApproved`. Pending expenses expire after `expenses.expiry_days`. Approved rows are never edited or deleted (database triggers refuse it); mistakes are corrected with a **reversal**, which needs approval too. Everything is in the audit log.
+
+**Protected settings** `expenses.approval_mode`, `expenses.min_approvals`, `finance.tracking_from` change only through a request that a second super administrator approves (`GET /admin/settings/changes`, `POST .../{id}/approve|reject|cancel`); `PUT /admin/settings/{key}` answers `{pending: true, requestId}`. With only one super administrator they apply at once. Every change to a money setting also alerts the other super admins in the app (plus the existing e-mail).
+
+**Admin overview** (`GET /admin/overview?period=`): headline figures, a "needs attention" list with links (refund approvals, failed refunds, stores owing, Paystack sync errors, expenses and setting changes awaiting your vote, vendor applications, open support cases, messages sending), and where the money stands. Items you lack permission for are left out.
+
+Migration `0026` adds `expenses`, `expense_votes`, `setting_change_requests` and the two permissions (SUPER_ADMIN, OPERATIONS_ADMIN, FINANCE). Not built: recurring expenses, per-category budgets, CSV export.
+
+---
+
 ## 8. Background jobs
 
 `POST /api/v1/cron/tick` (Bearer `CRON_SECRET`) runs, in order, each under its own advisory lock (a slow run is skipped, never doubled) and reports each job separately:
@@ -228,6 +251,7 @@ Permission `admin.messages.send` (super and operations administrators; run `npm 
 | `paystack-sync` | every 15 min (throttled): copies Paystack's settlement list (main account and subaccounts) and the payments inside them into `paystack_settlements` / `paystack_settlement_payments`, decides refund debts Paystack had not answered yet, alerts admins once about payouts stuck > 3 working days, failed, or aimed at an inactive/unverified account (not for test stores). Read-only toward Paystack; on failure the last copy is kept and shown as old (`isStale`) |
 | `sms-dispatch` / `push-dispatch` | sends the outboxes (also report `backlog`: rows due now and the age of the oldest, so a stalled queue is visible) |
 | `admin-messages` | delivers administrator messages (see section 7a). One cheap query when nothing is sending; budget 20 s per tick |
+| `finance` | expires expenses nobody decided (default 14 days), reminds the super admins who have not voted 3 days before, re-checks decisions when the set of super admins changed, expires stale setting-change requests (7 days). One cheap query when nothing is waiting |
 | `storage-cleanup` | deletes replaced/removed images from storage |
 | `purge` | old tokens, sessions, OTPs, per-person delivery rows of administrator messages older than 90 days, read notifications, OTP SMS text, view stats, dead push devices. Runs about once a day (the tick skips it if it ran in the last 23 hours; `POST /cron/purge` always runs it) and writes its audit row only when it removed something |
 

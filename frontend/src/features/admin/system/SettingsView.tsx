@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Search } from "lucide-react";
+import Link from "next/link";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { NetworkButton } from "@/components/ui/NetworkButton";
@@ -17,7 +18,8 @@ import { Select } from "@/components/ui/Select";
 import { errorMessage } from "@/lib/api/errors";
 import { useUnsavedChanges } from "@/lib/hooks/useUnsavedChanges";
 import type { PushHealthDto, SettingDto } from "@/lib/api/types/admin";
-import { formatGhs, pesewasToGhs } from "@/lib/format/money";
+import type { ProtectedSettingChangeDto, ProtectedSettingChangesDto } from "@/lib/api/types/finance";
+import { formatGhs, pesewasToGhs, toMoneyString } from "@/lib/format/money";
 import { useAdminGet, useAdminWrite } from "../data";
 import { ActionDialog, AdminPage } from "../ui";
 
@@ -31,6 +33,8 @@ const GROUPS: { prefix: string; title: string; extraPrefixes?: string[] }[] = [
   { prefix: "vendors.", title: "Vendor reliability" },
   { prefix: "support.", title: "Support" },
   { prefix: "refunds.", title: "Refunds" },
+  { prefix: "expenses.", title: "Expenses and approvals" },
+  { prefix: "finance.", title: "Finance" },
   { prefix: "vendor_debt.", title: "Vendor debt" },
   { prefix: "notifications.", title: "Notifications" },
   { prefix: "maintenance.", title: "Maintenance" },
@@ -92,7 +96,7 @@ function getSettingGroups(settings: SettingDto[]) {
 function shown(setting: SettingDto, value: string): string {
   if (value === "") return "empty";
   if (setting.type === "percent") return `${value}%`;
-  if (setting.type === "ghs") return formatGhs(Number(value).toFixed(2));
+  if (setting.type === "ghs") return formatGhs(toMoneyString(value));
   if (setting.type === "choice") {
     return setting.options?.find((option) => option.value === value)?.label ?? value;
   }
@@ -105,12 +109,14 @@ function SettingRow({
   disabledNote,
   onDraftChange,
   highlighted = false,
+  pendingChange = false,
 }: {
   setting: SettingDto;
   disabled?: boolean;
   disabledNote?: string;
   onDraftChange?: (value: string) => void;
   highlighted?: boolean;
+  pendingChange?: boolean;
 }) {
   const write = useAdminWrite();
   const initial = setting.value === null ? "" : String(setting.value);
@@ -119,6 +125,8 @@ function SettingRow({
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [pending, setPending] = useState(false);
+  const [waitingForApproval, setWaitingForApproval] = useState(pendingChange);
+  const locked = pendingChange || waitingForApproval;
   const id = `setting-${setting.key}`;
   const rowFocus = {
     id: `setting-${encodeURIComponent(setting.key)}`,
@@ -137,13 +145,20 @@ function SettingRow({
     setPending(true);
     setError(null);
     try {
-      await write.mutateAsync({
+      const response = await write.mutateAsync({
         method: "put",
         path: `admin/settings/${setting.key}`,
         body: { value },
         fallback: "Setting saved.",
       });
-      if (setting.type !== "bool") setSavedText(value === null ? "" : String(value));
+      const responseData = response.data as { pending?: boolean } | undefined;
+      if (responseData?.pending) {
+        setWaitingForApproval(true);
+        if (setting.type !== "bool") setText(savedText);
+      } else {
+        setWaitingForApproval(false);
+        if (setting.type !== "bool") setSavedText(value === null ? "" : String(value));
+      }
     } catch (err) {
       setError(errorMessage(err));
       throw err;
@@ -198,11 +213,15 @@ function SettingRow({
                 {settingName}
               </span>
               {setting.isDefault ? <Badge tone="neutral">Default</Badge> : null}
+              {waitingForApproval || pendingChange ? <Badge tone="warning">Change waiting</Badge> : null}
               <code className="text-[12px] text-ink-muted">{setting.key}</code>
             </div>
             <p id={`${id}-help`} className="text-[13px] leading-[18px] text-ink-muted">
               {setting.description}
             </p>
+            {locked ? (
+              <p className="text-[13px] font-semibold text-warning">Sent for approval: another super administrator must approve this change.</p>
+            ) : null}
             {error ? (
               <p role="alert" className="text-[13px] font-semibold text-danger">
                 {error}
@@ -211,7 +230,7 @@ function SettingRow({
           </div>
           <Switch
             checked={Boolean(setting.value)}
-            disabled={pending}
+            disabled={pending || locked}
             aria-label={settingName}
             aria-describedby={`${id}-help`}
             onCheckedChange={(on) => void save(on).catch(() => undefined)}
@@ -245,6 +264,7 @@ function SettingRow({
           {settingName}
         </span>
         {setting.isDefault ? <Badge tone="neutral">Default</Badge> : null}
+        {waitingForApproval || pendingChange ? <Badge tone="warning">Change waiting</Badge> : null}
         <code className="text-[12px] text-ink-muted">{setting.key}</code>
       </div>
       <FormField
@@ -259,7 +279,7 @@ function SettingRow({
               <RadioCardGroup
                 label={settingName}
                 value={text}
-                onValueChange={change}
+                onValueChange={locked ? () => undefined : change}
                 options={setting.options ?? []}
                 columns={2}
                 className="w-full"
@@ -269,14 +289,14 @@ function SettingRow({
                 {setting.type === "percent" ? (
                   <PercentInput
                     {...c}
-                    disabled={disabled}
+                    disabled={disabled || locked}
                     value={text}
                     onChange={(e) => change(e.target.value)}
                   />
                 ) : (
                   <MoneyInput
                     {...c}
-                    disabled={disabled}
+                    disabled={disabled || locked}
                     value={text}
                     onChange={(e) => change(e.target.value)}
                   />
@@ -286,15 +306,16 @@ function SettingRow({
               <Input
                 {...c}
                 inputMode={setting.type === "int" ? "numeric" : undefined}
+                type={setting.key === "finance.tracking_from" ? "date" : "text"}
                 className={setting.type === "int" ? "w-36" : "w-full max-w-md"}
-                disabled={disabled}
+                disabled={disabled || locked}
                 value={text}
                 onChange={(e) => change(e.target.value)}
               />
             )}
             <NetworkButton
               variant="outline"
-              disabled={disabled || !dirtyText}
+              disabled={disabled || locked || !dirtyText}
               loading={pending && !confirming}
               loadingLabel="Saving…"
               onClick={() => {
@@ -312,6 +333,9 @@ function SettingRow({
           </div>
         )}
       </FormField>
+      {locked ? (
+        <p className="text-[13px] font-semibold text-warning">Sent for approval: another super administrator must approve this change.</p>
+      ) : null}
       {disabledNote ? (
         <p className="text-[13px] leading-[18px] text-ink-muted">{disabledNote}</p>
       ) : null}
@@ -340,11 +364,13 @@ function SettingGroup({
   items,
   refundFeeSetting,
   highlightedKey,
+  pendingSettingKeys,
 }: {
   group: (typeof GROUPS)[number];
   items: SettingDto[];
   refundFeeSetting?: SettingDto;
   highlightedKey: string | null;
+  pendingSettingKeys: ReadonlySet<string>;
 }) {
   const payerSetting = items.find((setting) => setting.key === "payments.paystack_fee_payer");
   const feeSetting = items.find((setting) => setting.key === "payments.customer_fee_percent");
@@ -361,12 +387,14 @@ function SettingGroup({
                   payerSetting={setting}
                   feeSetting={feeSetting}
                   highlightedKey={highlightedKey}
+                  pendingSettingKeys={pendingSettingKeys}
                 />
                 {group.prefix === "commission." && refundFeeSetting ? (
                   <SettingRow
                     key={`${refundFeeSetting.key}:${String(refundFeeSetting.value)}`}
                     setting={refundFeeSetting}
                     highlighted={highlightedKey === refundFeeSetting.key}
+                    pendingChange={pendingSettingKeys.has(refundFeeSetting.key)}
                   />
                 ) : null}
               </div>
@@ -386,6 +414,7 @@ function SettingGroup({
               key={`${setting.key}:${String(setting.value)}`}
               setting={setting}
               highlighted={highlightedKey === setting.key}
+              pendingChange={pendingSettingKeys.has(setting.key)}
             />
           );
         })}
@@ -398,10 +427,12 @@ function PaystackFeeSettings({
   payerSetting,
   feeSetting,
   highlightedKey,
+  pendingSettingKeys,
 }: {
   payerSetting: SettingDto;
   feeSetting: SettingDto;
   highlightedKey: string | null;
+  pendingSettingKeys: ReadonlySet<string>;
 }) {
   const [payerDraft, setPayerDraft] = useState(
     String(payerSetting.value ?? payerSetting.default ?? "PLATFORM"),
@@ -430,6 +461,7 @@ function PaystackFeeSettings({
         setting={payerSetting}
         onDraftChange={setPayerDraft}
         highlighted={highlightedKey === payerSetting.key}
+        pendingChange={pendingSettingKeys.has(payerSetting.key)}
       />
       <SettingRow
         setting={feeSetting}
@@ -441,6 +473,7 @@ function PaystackFeeSettings({
         }
         onDraftChange={setPercentDraft}
         highlighted={highlightedKey === feeSetting.key}
+        pendingChange={pendingSettingKeys.has(feeSetting.key)}
       />
       <li className="border-t border-line py-3 text-[14px] leading-5 text-ink-muted" aria-live="polite">
         {chargeExample}
@@ -497,6 +530,7 @@ function Health() {
 
 export function SettingsView() {
   const query = useAdminGet<SettingDto[]>("admin/settings");
+  const changesQuery = useAdminGet<ProtectedSettingChangesDto | ProtectedSettingChangeDto[]>("admin/settings/changes");
   const [search, setSearch] = useState("");
   const [headingFilter, setHeadingFilter] = useState("");
   const [highlightedKey, setHighlightedKey] = useState<string | null>(null);
@@ -507,6 +541,12 @@ export function SettingsView() {
     [query.data],
   );
   const settings = query.data ?? [];
+  const protectedChanges = Array.isArray(changesQuery.data)
+    ? changesQuery.data
+    : changesQuery.data?.items ?? [];
+  const pendingSettingKeys = new Set(
+    protectedChanges.filter((change) => change.status === "PENDING").map((change) => change.setting),
+  );
   const refundIsCombined = settings.some((setting) => setting.key === "refunds.customer_fee_policy") &&
     settings.some((setting) => setting.key === "payments.paystack_fee_payer") &&
     settings.some((setting) => setting.key === "payments.customer_fee_percent");
@@ -564,6 +604,7 @@ export function SettingsView() {
     <AdminPage
       title="Settings"
       description="Business rules that apply without a new release. Every change is in the audit log."
+      actions={<Button asChild variant="outline"><Link href="/admin/settings/approvals">Approvals</Link></Button>}
     >
       {query.isPending ? (
         <Skeleton className="h-96 rounded-xl" />
@@ -687,6 +728,7 @@ export function SettingsView() {
                 items={items}
                 refundFeeSetting={group.prefix === "commission." ? refundFeeSetting : undefined}
                 highlightedKey={highlightedKey}
+                pendingSettingKeys={pendingSettingKeys}
               />
             );
               })}
@@ -699,6 +741,13 @@ export function SettingsView() {
           );
         })()
       )}
+      {changesQuery.isError ? (
+        <ErrorState
+          error={changesQuery.error}
+          onRetry={() => void changesQuery.refetch()}
+          retrying={changesQuery.isFetching}
+        />
+      ) : null}
       <section aria-labelledby="health" className="flex flex-col gap-3">
         <h2 id="health" className="text-[18px] leading-6 font-bold text-navy">
           Notification health
