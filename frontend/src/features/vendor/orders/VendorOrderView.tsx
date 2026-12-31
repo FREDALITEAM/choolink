@@ -1,16 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import Image from "next/image";
 import type { Route } from "next";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   Bike,
-  CalendarDays,
+  ChevronDown,
   ExternalLink,
+  MessageSquareText,
   Phone,
-  ShoppingBag,
   Store,
   TimerOff,
 } from "lucide-react";
@@ -34,10 +33,11 @@ import { formatDateTime } from "@/lib/format/dates";
 import { formatGhs } from "@/lib/format/money";
 import { formatPhone } from "@/lib/format/phone";
 import { toast } from "@/lib/toast";
-import { currentServerTimeMs } from "@/lib/time/server-clock";
+import { currentServerTimeMs, serverTimeFromWallClock } from "@/lib/time/server-clock";
+import { useAcknowledgeVendorOrderNotifications } from "@/features/notifications/hooks";
 import { cn } from "@/lib/utils";
 import { useVendor } from "../VendorContext";
-import { useMyVendor, useOrderAction, useVendorOrder } from "../hooks";
+import { useOrderAction, useVendorOrder } from "../hooks";
 import {
   ACTION_DONE,
   ACTION_LABEL,
@@ -45,7 +45,6 @@ import {
   ATTEMPT_REASONS,
   CANCEL_REASONS,
   REJECT_REASONS,
-  VENDOR_STATUS_TEXT,
   vendorActions,
   type ActionKind,
 } from "./actions";
@@ -103,6 +102,19 @@ function Details({ order }: { order: VendorOrderDto }) {
           )}
         </Badge>
       </div>
+      {order.customerNote ? (
+        <div
+          role="note"
+          aria-label="Customer note"
+          className="rounded-xl border border-gold/40 bg-gold-50 p-3 sm:p-4"
+        >
+          <p className="mb-1.5 flex items-center gap-2 text-[13px] leading-[18px] font-bold text-gold-700">
+            <MessageSquareText size={16} strokeWidth={1.8} aria-hidden />
+            Customer note
+          </p>
+          <p className="break-words text-[15px] leading-[22px] text-ink">{order.customerNote}</p>
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-navy-50/70 p-4">
         <div className="flex min-w-0 flex-col gap-1">
           <p className="text-[15px] font-semibold text-navy">{order.recipientName}</p>
@@ -117,9 +129,6 @@ function Details({ order }: { order: VendorOrderDto }) {
           </a>
         </Button>
       </div>
-      {order.customerNote ? (
-        <FormAlert tone="info">Note from the customer: {order.customerNote}</FormAlert>
-      ) : null}
       {d ? (
         <dl className="grid gap-3 sm:grid-cols-2">
           {d.zone ? <Row label="Zone">{d.zone}</Row> : null}
@@ -166,22 +175,37 @@ function Details({ order }: { order: VendorOrderDto }) {
 
 function Items({ order }: { order: VendorOrderDto }) {
   return (
-    <Card className="flex flex-col gap-5 rounded-2xl p-5 shadow-card sm:p-6">
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex flex-col gap-0.5">
-          <h2 className="text-[18px] leading-6 font-bold text-navy">Order items</h2>
-          <p className="text-[13px] leading-[18px] text-ink-muted">
-            {order.items.length} {order.items.length === 1 ? "item" : "items"} in this order
+    <Card className="flex flex-col gap-4 rounded-2xl p-4 shadow-card sm:p-6">
+      <div className="flex items-center justify-between gap-3 border-b border-line pb-3">
+        <h2 className="text-[18px] leading-6 font-bold text-navy">Order items</h2>
+        <span className="shrink-0 rounded-lg bg-navy-50 px-2.5 py-1 text-[12px] leading-4 font-semibold text-navy tabular-nums">
+          {order.items.length} {order.items.length === 1 ? "item" : "items"}
+        </span>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <div className="min-w-0 flex-1">
+          {order.timestamps.paidAt ? (
+            <p className="flex flex-wrap items-baseline gap-x-1.5 text-[14px] leading-5">
+              <span className="font-semibold text-ink-muted">Paid</span>
+              <time
+                dateTime={order.timestamps.paidAt}
+                className="font-semibold text-ink tabular-nums"
+              >
+                {formatDateTime(order.timestamps.paidAt)}
+              </time>
+            </p>
+          ) : null}
+          <p className="mt-0.5 text-[12px] leading-4 text-ink-muted tabular-nums">
+            Placed{" "}
+            <time dateTime={order.timestamps.createdAt}>
+              {formatDateTime(order.timestamps.createdAt)}
+            </time>
           </p>
         </div>
-        <Badge tone="neutral" className="normal-case">
-          {order.fulfilment === "DELIVERY" ? (
-            <Bike size={14} strokeWidth={1.75} aria-hidden />
-          ) : (
-            <ShoppingBag size={14} strokeWidth={1.75} aria-hidden />
-          )}
-          {order.fulfilment === "DELIVERY" ? "Delivery" : "Pickup"}
-        </Badge>
+        <span className="inline-flex shrink-0 items-center gap-1.5">
+          <span className="sr-only">Payment status:</span>
+          <StatusBadge kind="orderPayment" status={order.paymentStatus} />
+        </span>
       </div>
       <ul className="flex flex-col divide-y divide-line">
         {order.items.map((line, i) => (
@@ -246,19 +270,16 @@ function Items({ order }: { order: VendorOrderDto }) {
           <dd className="tabular-nums">{formatGhs(order.vendorEarningsGhs)}</dd>
         </div>
       </dl>
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4">
-        <span className="text-[13px] font-semibold text-ink-muted">Payment status</span>
-        <StatusBadge kind="orderPayment" status={order.paymentStatus} />
-      </div>
     </Card>
   );
 }
 
 export function VendorOrderView({ id }: { id: string }) {
   const { active } = useVendor();
-  const vendor = useMyVendor(active.id);
   const query = useVendorOrder(active.id, id);
   const action = useOrderAction(active.id, id);
+  const { acknowledge } = useAcknowledgeVendorOrderNotifications(active.id, id);
+  const acknowledgedOrder = useRef<string | null>(null);
   const [dialog, setDialog] = useState<DialogKind | null>(null);
   const [running, setRunning] = useState<ActionKind | null>(null);
   const [deliveryLink, setDeliveryLink] = useState<string | null>(null);
@@ -271,6 +292,34 @@ export function VendorOrderView({ id }: { id: string }) {
       return () => clearTimeout(timer);
     }
   }, [id]);
+
+  useEffect(() => {
+    if (
+      !query.data ||
+      query.data.id !== id ||
+      query.dataUpdatedAt <= 0 ||
+      query.isFetching ||
+      !query.isFetchedAfterMount
+    )
+      return;
+    const key = `${active.id}:${id}`;
+    if (acknowledgedOrder.current === key) return;
+    acknowledgedOrder.current = key;
+
+    // React Query records dataUpdatedAt using the device clock; align it to the API clock so later alerts stay unread.
+    const seenThrough = serverTimeFromWallClock(query.dataUpdatedAt);
+    void acknowledge(seenThrough).catch((error: unknown) => {
+      console.error("Could not mark this order's notifications as read.", error);
+    });
+  }, [
+    acknowledge,
+    active.id,
+    id,
+    query.data,
+    query.dataUpdatedAt,
+    query.isFetchedAfterMount,
+    query.isFetching,
+  ]);
 
   if (query.isPending) {
     return (
@@ -395,110 +444,40 @@ export function VendorOrderView({ id }: { id: string }) {
 
       <section
         aria-labelledby="vendor-order-title"
-        className="relative isolate overflow-hidden rounded-2xl bg-gradient-to-br from-brand-navy-deep via-brand-navy to-brand-navy-mid p-5 text-white shadow-raised sm:p-7 md:rounded-3xl md:p-8"
+        className="flex flex-col gap-3 border-b border-line pb-4"
       >
-        {vendor.data?.coverUrl ?? vendor.data?.logoUrl ? (
-          <Image
-            src={(vendor.data.coverUrl ?? vendor.data.logoUrl) as string}
-            alt=""
-            fill
-            sizes="(max-width: 768px) 100vw, 1200px"
-            unoptimized
-            className={
-              vendor.data.coverUrl ? "object-cover" : "scale-110 object-cover opacity-55 blur-md"
-            }
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 id="vendor-order-title" className="min-w-0">
+            <OrderNumber
+              orderNumber={order.orderNumber}
+              orderNumberDate={order.orderNumberDate}
+              reference={order.code}
+              size="md"
+            />
+          </h1>
+          <span aria-live="polite">
+            {acceptanceTimedOut ? (
+              <Badge tone="danger" className="normal-case">
+                <TimerOff size={13} strokeWidth={1.8} aria-hidden /> Time up
+              </Badge>
+            ) : (
+              <StatusBadge
+                kind="order"
+                status={order.status}
+                timedOut={order.timedOut === true}
+                statusLabel={order.statusLabel}
+              />
+            )}
+          </span>
+        </div>
+        {order.status === "AWAITING_ACCEPTANCE" && order.acceptBy && !acceptanceExpired ? (
+          <CountdownPill
+            until={order.acceptBy}
+            purpose="to accept this order"
+            className="w-fit"
+            onExpire={markAcceptanceExpired}
           />
         ) : null}
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-0 bg-gradient-to-r from-brand-navy-deep/85 via-brand-navy/65 to-brand-navy/45"
-        />
-        <div
-          aria-hidden
-          className="pointer-events-none absolute -top-32 -right-20 size-80 rounded-full border border-white/10"
-        />
-        <div
-          aria-hidden
-          className="pointer-events-none absolute -top-20 -right-8 size-60 rounded-full border border-gold/20"
-        />
-        <div className="relative grid gap-6 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
-          <div className="flex min-w-0 flex-col items-start gap-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] leading-4 font-bold tracking-[0.12em] text-gold uppercase">
-                Order details
-              </span>
-              {acceptanceTimedOut ? (
-                <Badge tone="danger" className="normal-case">
-                  <TimerOff size={13} strokeWidth={1.8} aria-hidden /> Time up
-                </Badge>
-              ) : (
-                <StatusBadge
-                  kind="order"
-                  status={order.status}
-                  timedOut={order.timedOut === true}
-                  statusLabel={order.statusLabel}
-                />
-              )}
-            </div>
-            <div className="flex flex-col gap-2">
-              <h1 id="vendor-order-title" className="sr-only">
-                Order {order.orderNumber ? `number ${order.orderNumber}, reference ` : ""}
-                {order.code}
-              </h1>
-              <OrderNumber
-                orderNumber={order.orderNumber}
-                orderNumberDate={order.orderNumberDate}
-                reference={order.code}
-                size="lg"
-                tone="dark"
-              />
-              <p aria-live="polite" className="text-[16px] leading-6 font-semibold text-white/90">
-                {acceptanceTimedOut
-                  ? "Acceptance time passed"
-                  : order.status === "REJECTED" && order.timedOut === true
-                  ? (order.statusLabel ?? "Time up")
-                  : VENDOR_STATUS_TEXT[order.status]}
-                {order.timestamps.paidAt ? (
-                  <span className="font-normal text-white/70">
-                    {" "}
-                    · paid {formatDateTime(order.timestamps.paidAt)}
-                  </span>
-                ) : null}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-white/15 bg-white/10 px-3 text-[13px] font-medium text-white/90">
-                <CalendarDays size={15} strokeWidth={1.8} aria-hidden />
-                {formatDateTime(order.timestamps.createdAt)}
-              </span>
-              <span className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-white/15 bg-white/10 px-3 text-[13px] font-medium text-white/90">
-                {order.fulfilment === "DELIVERY" ? (
-                  <Bike size={15} strokeWidth={1.8} aria-hidden />
-                ) : (
-                  <ShoppingBag size={15} strokeWidth={1.8} aria-hidden />
-                )}
-                {order.fulfilment === "DELIVERY" ? "Delivery" : "Pickup"}
-              </span>
-            </div>
-            {order.status === "AWAITING_ACCEPTANCE" && order.acceptBy && !acceptanceExpired ? (
-              <CountdownPill
-                until={order.acceptBy}
-                purpose="to accept this order"
-                className="border border-white/15"
-                onExpire={markAcceptanceExpired}
-              />
-            ) : null}
-          </div>
-          <div className="flex min-w-[190px] flex-col gap-1 rounded-2xl border border-white/15 bg-white/10 p-4 backdrop-blur-sm md:min-w-[220px] md:p-5">
-            <span className="text-[12px] leading-4 font-semibold text-white/70">Customer paid</span>
-            <span className="text-[28px] leading-9 font-extrabold tracking-[-0.03em] text-white tabular-nums">
-              {formatGhs(order.totalGhs)}
-            </span>
-            <span className="mt-1 flex items-center gap-2 text-[13px] text-white/75">
-              Payment <StatusBadge kind="orderPayment" status={order.paymentStatus} />
-            </span>
-          </div>
-        </div>
       </section>
 
       {acceptanceTimedOut ? (
@@ -575,25 +554,37 @@ export function VendorOrderView({ id }: { id: string }) {
       {showDeliveryLink ? <DeliveryLinkCard order={order} url={deliveryLink} /> : null}
 
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(320px,.85fr)] lg:gap-6">
-        <div className="flex min-w-0 flex-col gap-5 lg:gap-6">
+        <div className="min-w-0">
           <Items order={order} />
-          <Card className="rounded-2xl p-5 shadow-card sm:p-6">
-            <div className="mb-4 flex flex-col gap-0.5">
-              <h2 className="text-[18px] leading-6 font-bold text-navy">Order activity</h2>
-              <p className="text-[13px] leading-[18px] text-ink-muted">
-                Updates and important events
-              </p>
-            </div>
-            <OrderTimeline
-              events={order.timeline}
-              timedOut={order.timedOut === true}
-              statusLabel={order.statusLabel}
-            />
-          </Card>
         </div>
         <div className="flex min-w-0 flex-col gap-5 lg:sticky lg:top-5 lg:gap-6">
           <Details order={order} />
         </div>
+        <Card className="overflow-hidden p-0 lg:col-span-2">
+          <details className="group">
+            <summary className="flex min-h-16 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none [&::-webkit-details-marker]:hidden sm:px-6">
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <h2 className="text-[16px] leading-5 font-bold text-navy">Order activity</h2>
+                <p className="text-[13px] leading-[18px] text-ink-muted">
+                  Updates and important events
+                </p>
+              </div>
+              <ChevronDown
+                size={20}
+                strokeWidth={1.8}
+                aria-hidden
+                className="shrink-0 text-ink-muted transition-transform duration-150 ease-out group-open:rotate-180 motion-reduce:transition-none"
+              />
+            </summary>
+            <div className="border-t border-line px-4 py-4 sm:px-6">
+              <OrderTimeline
+                events={order.timeline}
+                timedOut={order.timedOut === true}
+                statusLabel={order.statusLabel}
+              />
+            </div>
+          </details>
+        </Card>
       </div>
 
       {primary ? (

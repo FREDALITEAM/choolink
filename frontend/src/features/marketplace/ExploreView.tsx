@@ -14,7 +14,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorState } from "@/components/ui/ErrorState";
 import { Sheet } from "@/components/ui/Sheet";
 import { api } from "@/lib/api/client";
-import type { CardDto } from "@/lib/api/types/marketplace";
+import type { CardDto, CategoryDto } from "@/lib/api/types/marketplace";
 import { formatGhs } from "@/lib/format/money";
 import {
   EMPTY_FILTERS,
@@ -93,7 +93,110 @@ function SearchBox({
   );
 }
 
-export function ExploreView({ title, fixedCategory }: Props) {
+function ExploreCategoryRail({ categories }: { categories: CategoryDto[] }) {
+  const viewport = useRef<HTMLDivElement>(null);
+  const firstList = useRef<HTMLUListElement>(null);
+  const [loops, setLoops] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [held, setHeld] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const paused = hovered || held || focused;
+
+  useEffect(() => {
+    const viewportNode = viewport.current;
+    const listNode = firstList.current;
+    if (!viewportNode || !listNode) return;
+
+    const measure = () => {
+      const next = listNode.scrollWidth > viewportNode.clientWidth + 8;
+      setLoops((current) => (current === next ? current : next));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(viewportNode);
+    observer.observe(listNode);
+    return () => observer.disconnect();
+  }, [categories]);
+
+  const chips = (copy: boolean) => (
+    <ul
+      ref={copy ? undefined : firstList}
+      aria-hidden={copy || undefined}
+      className="flex w-max shrink-0 items-center gap-2 pr-2"
+    >
+      {categories.map((category, index) => (
+        <li
+          key={`${copy ? "copy-" : ""}${category.id}`}
+          className={copy ? "shrink-0" : "shrink-0 motion-safe:animate-category-chip-in"}
+          style={copy ? undefined : { animationDelay: `${Math.min(index * 28, 196)}ms` }}
+        >
+          <Link
+            href={`/food/${category.slug}` as Route}
+            tabIndex={copy ? -1 : undefined}
+            className="inline-flex h-10 items-center gap-2 rounded-full border border-line bg-surface px-3 text-[13px] leading-5 font-semibold text-navy shadow-card transition-transform duration-150 hover:border-gold/70 hover:bg-gold-50 focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none active:scale-[0.98] motion-reduce:active:scale-100"
+          >
+            <span className="relative grid size-7 shrink-0 place-items-center overflow-hidden rounded-full bg-gold-100 text-navy">
+              {category.imageUrl ? (
+                <Image
+                  src={category.imageUrl}
+                  alt=""
+                  fill
+                  sizes="28px"
+                  unoptimized
+                  className="object-cover"
+                />
+              ) : (
+                <UtensilsCrossed size={14} strokeWidth={1.7} aria-hidden />
+              )}
+            </span>
+            <span className="max-w-32 truncate">{category.name}</span>
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+
+  return (
+    <div
+      ref={viewport}
+      tabIndex={0}
+      role="region"
+      aria-label="Food categories. Swipe or scroll horizontally to browse."
+      onPointerEnter={(event) => {
+        if (event.pointerType !== "touch") setHovered(true);
+      }}
+      onPointerLeave={(event) => {
+        if (event.pointerType !== "touch") setHovered(false);
+      }}
+      onPointerDown={(event) => {
+        if (event.pointerType === "touch") setHeld(true);
+      }}
+      onPointerUp={(event) => {
+        if (event.pointerType === "touch") setHeld(false);
+      }}
+      onPointerCancel={(event) => {
+        if (event.pointerType === "touch") setHeld(false);
+      }}
+      onFocusCapture={() => setFocused(true)}
+      onBlurCapture={(event) => {
+        const nextTarget = event.relatedTarget;
+        if (!(nextTarget instanceof Node) || !event.currentTarget.contains(nextTarget))
+          setFocused(false);
+      }}
+      className="overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none] focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none [&::-webkit-scrollbar]:hidden"
+    >
+      <div
+        className={`flex w-max motion-safe:animate-category-marquee ${loops ? "" : "[animation:none]"}`}
+        style={{ animationPlayState: paused ? "paused" : "running" }}
+      >
+        {chips(false)}
+        {loops ? <div className="motion-reduce:hidden">{chips(true)}</div> : null}
+      </div>
+    </div>
+  );
+}
+
+export function ExploreView({ fixedCategory }: Props) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -223,78 +326,25 @@ export function ExploreView({ title, fixedCategory }: Props) {
   return (
     <div className="flex flex-col gap-6 md:gap-8">
       {!fixedCategory ? (
-        <section
-          aria-labelledby="explore-title"
-          className="relative isolate overflow-hidden rounded-2xl bg-gradient-to-br from-brand-navy-deep via-brand-navy to-brand-navy-mid p-4 text-white shadow-raised sm:p-6 md:rounded-3xl md:p-8"
-        >
-          <div
-            aria-hidden
-            className="animate-hero-float pointer-events-none absolute -top-24 -right-14 size-72 rounded-full bg-gold/15 blur-3xl"
-          />
-          <div
-            aria-hidden
-            className="animate-hero-float-slow pointer-events-none absolute -top-32 -right-20 size-80 rounded-full border border-white/10 md:size-96"
-          />
-          <div
-            aria-hidden
-            className="animate-hero-float pointer-events-none absolute -top-16 -right-4 hidden size-64 rounded-full border border-gold/20 md:block"
-          />
-          <div className="relative z-10 flex flex-col gap-3.5 sm:gap-5 md:max-w-3xl">
-            <p className="inline-flex w-fit items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] leading-4 font-bold tracking-[0.12em] text-gold uppercase sm:py-1.5 sm:text-[12px]">
-              <UtensilsCrossed size={14} strokeWidth={1.8} aria-hidden />
-              Made nearby, ready to discover
-            </p>
-            <div className="flex flex-col gap-1.5 sm:gap-2">
-              <h1
-                id="explore-title"
-                className="text-[26px] leading-[1.1] font-extrabold tracking-[-0.03em] text-white sm:text-[36px] md:text-[42px]"
-              >
-                {title === "Explore" ? "Find your next favourite." : title}
-              </h1>
-              <p className="max-w-2xl text-[13px] leading-[19px] text-white/80 sm:text-[15px] sm:leading-[22px]">
-                Browse meals from local vendors, then filter by what works for you.
-              </p>
-            </div>
-            {categories.data && categories.data.length > 0 ? (
-              <div className="flex flex-col gap-2">
-                <h2 className="text-[13px] leading-[18px] font-semibold text-white/75">
-                  Browse by category
-                </h2>
-                <ul className="flex snap-x [scrollbar-width:none] gap-2 overflow-x-auto pb-1 [&::-webkit-scrollbar]:hidden">
-                  {categories.data.slice(0, 8).map((category) => (
-                    <li key={category.id} className="shrink-0 snap-start">
-                      <Link
-                        href={`/food/${category.slug}` as Route}
-                        className="inline-flex h-12 min-w-32 items-center gap-2 rounded-full border border-white/20 bg-white/10 py-1 pr-4 pl-1 text-[13px] leading-[18px] font-semibold text-white transition-colors hover:border-gold/70 hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"
-                      >
-                        <span className="relative grid size-9 shrink-0 place-items-center overflow-hidden rounded-full bg-brand-navy-mid text-gold">
-                          {category.imageUrl ? (
-                            <Image
-                              src={category.imageUrl}
-                              alt=""
-                              fill
-                              sizes="36px"
-                              unoptimized
-                              className="object-cover"
-                            />
-                          ) : (
-                            <UtensilsCrossed size={16} strokeWidth={1.7} aria-hidden />
-                          )}
-                        </span>
-                        <span className="max-w-32 truncate">{category.name}</span>
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-          </div>
-          <span
-            aria-hidden
-            className="pointer-events-none absolute right-10 bottom-5 hidden text-gold/20 md:block"
+        <section aria-labelledby="explore-title" className="flex min-w-0 flex-col gap-2">
+          <h1
+            id="explore-title"
+            className="text-[18px] leading-6 font-bold tracking-[-0.02em] text-ink sm:text-xl"
           >
-            <UtensilsCrossed size={120} strokeWidth={0.75} />
-          </span>
+            Browse by category
+          </h1>
+          {categories.data && categories.data.length > 0 ? (
+            <ExploreCategoryRail categories={categories.data} />
+          ) : categories.isLoading ? (
+            <div aria-hidden className="flex gap-2 overflow-hidden pb-1">
+              {["w-28", "w-24", "w-32", "w-24"].map((width, index) => (
+                <span
+                  key={index}
+                  className={`h-10 ${width} shrink-0 animate-shimmer rounded-full bg-navy-100`}
+                />
+              ))}
+            </div>
+          ) : null}
         </section>
       ) : null}
 

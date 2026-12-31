@@ -19,6 +19,16 @@ type NotificationClickEventLike = {
   waitUntil(promise: Promise<unknown>): void;
 };
 
+type WorkerMessageEventLike = {
+  data: unknown;
+  waitUntil(promise: Promise<unknown>): void;
+};
+
+type DisplayedNotificationLike = {
+  close(): void;
+  data?: unknown;
+};
+
 type WindowClientLike = {
   url: string;
   focus(): Promise<unknown>;
@@ -31,6 +41,7 @@ type PushWorkerScope = {
   navigator?: { setAppBadge?: (count?: number) => Promise<void> };
   registration: {
     showNotification(title: string, options: NotificationOptions): Promise<void>;
+    getNotifications?(): Promise<readonly DisplayedNotificationLike[]>;
   };
   fetch(input: string, init?: RequestInit): Promise<unknown>;
   clients: {
@@ -45,6 +56,7 @@ type PushWorkerScope = {
     type: "notificationclick",
     listener: (event: NotificationClickEventLike) => void,
   ): void;
+  addEventListener(type: "message", listener: (event: WorkerMessageEventLike) => void): void;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -77,6 +89,26 @@ function stringValue(value: unknown): string | undefined {
 }
 
 export function installPushHandlers(scope: PushWorkerScope): void {
+  scope.addEventListener("message", (event) => {
+    if (!isRecord(event.data) || event.data.type !== "dismiss-order-push") return;
+    const orderId = stringValue(event.data.orderId);
+    if (!orderId) return;
+
+    event.waitUntil(
+      (async () => {
+        try {
+          const notifications = await scope.registration.getNotifications?.();
+          for (const notification of notifications ?? []) {
+            if (isRecord(notification.data) && notification.data.orderId === orderId)
+              notification.close();
+          }
+        } catch (error) {
+          console.error("Could not close push notifications for this order.", error);
+        }
+      })(),
+    );
+  });
+
   scope.addEventListener("push", (event) => {
     const payload = parsePayload(event.data);
     const data = isRecord(payload.data) ? payload.data : {};
@@ -90,7 +122,8 @@ export function installPushHandlers(scope: PushWorkerScope): void {
     const id = stringValue(payload.id) ?? null;
     const linkedOrderId =
       orderId ?? url.match(/^\/vendor\/orders\/([^/?#]+)/)?.[1] ?? undefined;
-    const tag = stringValue(payload.tag) ?? linkedOrderId;
+    // Vendor order alerts share one browser-visible tag so a timeout/cancel update replaces a stale new-order card.
+    const tag = linkedOrderId ?? stringValue(payload.tag);
     const title = stringValue(payload.title) ?? "ChooLink";
     const body = stringValue(payload.body) ?? "You have a new update.";
     const options = {

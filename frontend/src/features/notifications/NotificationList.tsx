@@ -55,6 +55,7 @@ const ICONS: Record<string, LucideIcon> = {
   GROUP_ORDER: UsersRound,
   THANK_YOU_RECEIVED: Heart,
   VENDOR_NEW_ORDER: ClipboardList,
+  VENDOR_ORDER_REMINDER: TimerOff,
   VENDOR_ORDER_TIMED_OUT: TimerOff,
   VENDOR_CANCELLATION_REQUESTED: ClipboardList,
   VENDOR_ORDER_CANCELLED: Ban,
@@ -99,21 +100,22 @@ export function NotificationItems({
       .map(vendorOrderId)
       .filter((orderId): orderId is string => orderId !== null),
   );
-  const staleNewOrders = items.filter(
+  const staleOrderPrompts = items.filter(
     (notification) =>
-      notification.type === "VENDOR_NEW_ORDER" &&
+      (notification.type === "VENDOR_NEW_ORDER" ||
+        notification.type === "VENDOR_ORDER_REMINDER") &&
       closedOrderIds.has(vendorOrderId(notification) ?? ""),
   );
   useEffect(() => {
-    const unreadIds = staleNewOrders
+    const unreadIds = staleOrderPrompts
       .filter((notification) => !notification.read && !supersededRead.current.has(notification.id))
       .map((notification) => notification.id);
     if (unreadIds.length === 0) return;
     unreadIds.forEach((id) => supersededRead.current.add(id));
     markRead(unreadIds);
-  }, [markRead, staleNewOrders]);
+  }, [markRead, staleOrderPrompts]);
 
-  const visibleItems = items.filter((notification) => !staleNewOrders.includes(notification));
+  const visibleItems = items.filter((notification) => !staleOrderPrompts.includes(notification));
   const today = now === null ? null : dayKey(now);
   const groups = [
     {

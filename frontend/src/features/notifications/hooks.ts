@@ -12,6 +12,7 @@ import type { ApiResult } from "@/lib/api/types/common";
 import type { UnreadCountDto } from "@/lib/api/types/config";
 import { toast } from "@/lib/toast";
 import { pollingOptions } from "@/lib/hooks/polling";
+import { dismissOrderPushNotifications } from "@/lib/pwa/dismissOrderPush";
 
 // mirrors dto() in notification.service.ts
 export type NotificationDto = {
@@ -165,4 +166,75 @@ export function useMarkRead() {
     mutation.mutate(newIds);
   }
   return { markRead, isPending: mutation.isPending };
+}
+
+/** Acknowledge the notifications represented by one order snapshot without affecting later updates or other vendors. */
+export function useAcknowledgeVendorOrderNotifications(vendorId: string, orderId: string) {
+  const queryClient = useQueryClient();
+  const mutation = useMutation({
+    mutationFn: async (seenThrough: number) =>
+      api.post<{ notificationIds: string[] }>(
+        `vendor/orders/${orderId}/notifications/read`,
+        {
+          body: { seenThrough: new Date(seenThrough).toISOString() },
+          vendorId,
+        },
+      ),
+    retry: 1,
+    onMutate: () => dismissOrderPushNotifications(orderId),
+    onSuccess: ({ data }) => {
+      const ids = new Set(data.notificationIds);
+      if (ids.size === 0) return;
+
+      const lists = queryClient.getQueriesData<Pages>({ queryKey: notificationKeys.lists() });
+      const knownIds = new Set<string>();
+      const knownUnread = new Set<string>();
+      for (const [, list] of lists) {
+        for (const notification of (list?.pages ?? []).flatMap((page) => page.data)) {
+          if (!ids.has(notification.id)) continue;
+          knownIds.add(notification.id);
+          if (!notification.read) knownUnread.add(notification.id);
+        }
+      }
+
+      const readAt = new Date().toISOString();
+      for (const [key, list] of lists) {
+        if (!list) continue;
+        queryClient.setQueryData<Pages>(key, {
+          ...list,
+          pages: list.pages.map((page) => ({
+            ...page,
+            data: page.data.map((notification) =>
+              ids.has(notification.id)
+                ? { ...notification, read: true, readAt: notification.readAt ?? readAt }
+                : notification,
+            ),
+          })),
+        });
+      }
+
+      const unreadToRemove = [...ids].filter(
+        (id) => !knownIds.has(id) || knownUnread.has(id),
+      ).length;
+      if (unreadToRemove > 0) {
+        const unreadQueries = queryClient.getQueriesData<number>({
+          queryKey: notificationKeys.unread(),
+        });
+        for (const [key, unread] of unreadQueries) {
+          const scopeVendorId = key[2];
+          if (unread === undefined || (scopeVendorId !== undefined && scopeVendorId !== vendorId))
+            continue;
+          queryClient.setQueryData<number>(
+            key,
+            Math.max(0, unread - unreadToRemove),
+          );
+        }
+      }
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: notificationKeys.all });
+    },
+  });
+
+  return { acknowledge: mutation.mutateAsync, isPending: mutation.isPending };
 }
