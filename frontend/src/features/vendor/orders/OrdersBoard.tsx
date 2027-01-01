@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import type { Route } from "next";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { Activity, Bike, ChefHat, ChevronRight, Inbox, Search, ShoppingBag, TimerOff } from "lucide-react";
@@ -596,10 +596,22 @@ function CountBadge({ count }: { count: number | undefined }) {
 
 export function OrdersBoard() {
   const isMobile = useIsMobile();
+  const orderSearchRef = useRef<HTMLInputElement>(null);
   const [search, setSearch] = useState("");
   const q = useDebouncedValue(search.trim().slice(0, 60), 300);
   const [day, setDay] = useState("today");
   const [customDate, setCustomDate] = useState("");
+
+  useEffect(() => {
+    if (window.location.hash !== "#vendor-order-search") return;
+    const frame = window.requestAnimationFrame(() => {
+      setSearch("");
+      setDay("all");
+      orderSearchRef.current?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
+
   const now = currentServerTimeMs();
   const today = ghanaDay();
   const date =
@@ -631,6 +643,7 @@ export function OrdersBoard() {
           className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-navy"
         />
         <Input
+          ref={orderSearchRef}
           id="vendor-order-search"
           value={search}
           maxLength={60}

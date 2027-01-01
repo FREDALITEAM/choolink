@@ -506,6 +506,11 @@ export function CompleteDialog({
               {confirming ? "Back" : "Cancel"}
             </Button>
             <NetworkButton
+              className={
+                !isLocked && order.fulfilment === "PICKUP" && order.status === "READY"
+                  ? "collect-order-pulse"
+                  : undefined
+              }
               onClick={() => void (confirming ? confirmHandover() : checkCode(code))}
               loading={isPending}
               loadingLabel="Checking…"

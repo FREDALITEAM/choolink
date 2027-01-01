@@ -10,6 +10,7 @@ import {
   ExternalLink,
   MessageSquareText,
   Phone,
+  Search,
   Store,
   TimerOff,
 } from "lucide-react";
@@ -30,7 +31,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { ApiError } from "@/lib/api/errors";
 import type { VendorOrderDto } from "@/lib/api/types/vendor";
 import { formatDateTime } from "@/lib/format/dates";
-import { formatGhs } from "@/lib/format/money";
+import { formatGhs, mulGhs } from "@/lib/format/money";
 import { formatPhone } from "@/lib/format/phone";
 import { toast } from "@/lib/toast";
 import { currentServerTimeMs, serverTimeFromWallClock } from "@/lib/time/server-clock";
@@ -86,9 +87,6 @@ function Details({ order }: { order: VendorOrderDto }) {
       <div className="flex items-center justify-between gap-3">
         <div className="flex flex-col gap-0.5">
           <h2 className="text-[18px] leading-6 font-bold text-navy">Customer & fulfilment</h2>
-          <p className="text-[13px] leading-[18px] text-ink-muted">
-            Contact and handover details for this order
-          </p>
         </div>
         <Badge tone="neutral" className="normal-case">
           {order.fulfilment === "PICKUP" ? (
@@ -110,7 +108,7 @@ function Details({ order }: { order: VendorOrderDto }) {
         >
           <p className="mb-1.5 flex items-center gap-2 text-[13px] leading-[18px] font-bold text-gold-700">
             <MessageSquareText size={16} strokeWidth={1.8} aria-hidden />
-            Customer note
+            Customer note:
           </p>
           <p className="break-words text-[15px] leading-[22px] text-ink">{order.customerNote}</p>
         </div>
@@ -225,12 +223,19 @@ function Items({ order }: { order: VendorOrderDto }) {
                 ) : null}
                 {line.extras.length > 0 ? (
                   <p className="mt-1 text-[13px] leading-5 text-ink-muted">
-                    Add-ons:{" "}
-                    {line.extras
-                      .map((e) =>
-                        e.quantity > 1 ? `${e.quantity} × ${e.displayName}` : e.displayName,
-                      )
-                      .join(", ")}
+                    <span className="font-semibold text-ink-muted">
+                      {line.quantity > 1 ? "Add-ons per meal: " : "Add-ons: "}
+                    </span>
+                    {line.extras.map((extra, extraIndex) => (
+                      <span key={`${extra.extraId}-${extra.optionId}`} className="break-words">
+                        {extra.quantity > 1 ? `${extra.quantity} × ` : ""}
+                        {extra.displayName}{" "}
+                        <span className="whitespace-nowrap font-semibold text-ink tabular-nums">
+                          ({formatGhs(mulGhs(extra.unitPriceGhs, extra.quantity))})
+                        </span>
+                        {extraIndex < line.extras.length - 1 ? ", " : ""}
+                      </span>
+                    ))}
                   </p>
                 ) : null}
                 {line.quantity > 1 ? (
@@ -428,25 +433,41 @@ export function VendorOrderView({ id }: { id: string }) {
 
   const showDeliveryLink =
     deliveryLink && (order.status === "OUT_FOR_DELIVERY" || order.status === "DELIVERY_ATTEMPTED");
+  const pulseCollectAction =
+    primary === "complete" &&
+    order.fulfilment === "PICKUP" &&
+    order.status === "READY" &&
+    running !== "complete" &&
+    dialog === null;
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 pb-2 md:gap-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="sticky top-[calc(6.75rem+env(safe-area-inset-top))] z-20 -mx-4 flex items-center justify-between gap-2 border-b border-line bg-canvas/95 px-4 py-2 backdrop-blur-sm md:top-16 md:-mx-6 md:px-6 lg:-mx-8 lg:px-8">
         <Link
           href={"/vendor/orders" as Route}
-          className="inline-flex min-h-10 items-center gap-2 rounded-lg pr-3 text-[14px] font-semibold text-navy transition-colors hover:bg-navy-50 focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none"
+          aria-label="Back to all orders"
+          className="inline-flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg border border-line bg-surface px-2 text-[13px] leading-5 font-semibold text-navy transition-colors hover:bg-navy-50 focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none active:scale-[0.98] motion-reduce:active:scale-100 sm:flex-initial sm:gap-2 sm:px-3 sm:text-[14px]"
         >
           <ArrowLeft size={18} strokeWidth={1.9} aria-hidden />
-          All orders
+          <span className="truncate sm:hidden">All orders</span>
+          <span className="hidden truncate sm:inline">Back to all orders</span>
         </Link>
-        <LastSynced at={query.dataUpdatedAt} />
+        <Link
+          href={"/vendor/orders#vendor-order-search" as Route}
+          aria-label="Search other orders"
+          className="inline-flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg bg-brand-navy px-2 text-[13px] leading-5 font-semibold text-white transition-colors hover:bg-brand-navy-mid focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none active:scale-[0.98] motion-reduce:active:scale-100 sm:flex-initial sm:gap-2 sm:px-3 sm:text-[14px]"
+        >
+          <Search size={17} strokeWidth={1.9} aria-hidden className="shrink-0 text-gold" />
+          <span className="truncate sm:hidden">Search orders</span>
+          <span className="hidden truncate sm:inline">Search other orders</span>
+        </Link>
       </div>
 
       <section
         aria-labelledby="vendor-order-title"
         className="flex flex-col gap-3 border-b border-line pb-4"
       >
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
           <h1 id="vendor-order-title" className="min-w-0">
             <OrderNumber
               orderNumber={order.orderNumber}
@@ -478,6 +499,9 @@ export function VendorOrderView({ id }: { id: string }) {
             onExpire={markAcceptanceExpired}
           />
         ) : null}
+        <div className="flex justify-end">
+          <LastSynced at={query.dataUpdatedAt} />
+        </div>
       </section>
 
       {acceptanceTimedOut ? (
@@ -602,7 +626,7 @@ export function VendorOrderView({ id }: { id: string }) {
               <NetworkButton
                 size="lg"
                 fullWidth
-                className="sm:min-w-52"
+                className={cn("sm:min-w-52", pulseCollectAction && "collect-order-pulse")}
                 onClick={() => void run(primary)}
                 loading={running === primary}
                 loadingLabel={ACTION_PENDING[primary]}

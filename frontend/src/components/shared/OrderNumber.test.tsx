@@ -30,17 +30,17 @@ describe("OrderNumber", () => {
     expect(screen.queryByText("N/A")).toBeNull();
   });
 
-  it("shows the collection code and order number without copy controls", () => {
+  it("shows the collection code and an unpadded order number without a copy control", () => {
     render(
       <HandoverCode
         code="482915"
         orderNumber="06"
-        reference="CL-MV5VVX"
       />,
     );
 
     expect(screen.getByText("482915")).toBeTruthy();
-    expect(screen.getByText("06")).toBeTruthy();
+    expect(screen.getByLabelText("Order number 6")).toBeTruthy();
+    expect(screen.getByText("6")).toBeTruthy();
     expect(screen.queryByRole("button")).toBeNull();
   });
 });
