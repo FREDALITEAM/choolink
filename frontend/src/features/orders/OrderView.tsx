@@ -366,8 +366,6 @@ export function OrderView({ id }: { id: string }) {
         <HandoverCode
           code={o.handoverCode}
           orderNumber={o.orderNumber}
-          orderNumberDate={o.orderNumberDate}
-          reference={o.code}
           ready={o.status === "READY"}
         />
       ) : null}
