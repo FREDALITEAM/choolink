@@ -6,7 +6,7 @@ import Image from "next/image";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { Search, SlidersHorizontal, UtensilsCrossed, X } from "lucide-react";
+import { RotateCw, Search, SlidersHorizontal, UtensilsCrossed, X } from "lucide-react";
 import { MealGrid } from "@/components/customer/MealCards";
 import { FoodCardSkeleton } from "@/components/shared/FoodCard";
 import { Button } from "@/components/ui/Button";
@@ -96,11 +96,14 @@ function SearchBox({
 function ExploreCategoryRail({ categories }: { categories: CategoryDto[] }) {
   const viewport = useRef<HTMLDivElement>(null);
   const firstList = useRef<HTMLUListElement>(null);
+  const track = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ pointerId: number; startX: number; lastX: number; moved: boolean } | null>(null);
+  const dragged = useRef(false);
+  const scrollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hintTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pauseReasons = useRef({ hovered: false, held: false, focused: false });
   const [loops, setLoops] = useState(false);
-  const [hovered, setHovered] = useState(false);
-  const [held, setHeld] = useState(false);
-  const [focused, setFocused] = useState(false);
-  const paused = hovered || held || focused;
+  const [loopHint, setLoopHint] = useState(false);
 
   useEffect(() => {
     const viewportNode = viewport.current;
@@ -118,6 +121,62 @@ function ExploreCategoryRail({ categories }: { categories: CategoryDto[] }) {
     return () => observer.disconnect();
   }, [categories]);
 
+  useEffect(
+    () => () => {
+      if (scrollTimer.current) clearTimeout(scrollTimer.current);
+      if (hintTimer.current) clearTimeout(hintTimer.current);
+    },
+    [],
+  );
+
+  function pauseAnimation() {
+    if (scrollTimer.current) clearTimeout(scrollTimer.current);
+    track.current?.getAnimations()[0]?.pause();
+  }
+
+  function resumeAnimationAfterScroll() {
+    if (scrollTimer.current) clearTimeout(scrollTimer.current);
+    scrollTimer.current = setTimeout(() => {
+      if (Object.values(pauseReasons.current).some(Boolean)) return;
+      const element = track.current;
+      const viewportNode = viewport.current;
+      const width = firstList.current?.getBoundingClientRect().width ?? 0;
+      const animation = element?.getAnimations()[0];
+      if (!viewportNode || !animation || !width || typeof animation.currentTime !== "number") return;
+
+      const duration = 32000;
+      const unwrappedTime = animation.currentTime + (viewportNode.scrollLeft / width) * duration;
+      if (unwrappedTime >= duration || unwrappedTime < 0) onLoop();
+      animation.currentTime = ((unwrappedTime % duration) + duration) % duration;
+      viewportNode.scrollLeft = 0;
+      animation.play();
+    }, 140);
+  }
+
+  function setPauseReason(reason: keyof typeof pauseReasons.current, paused: boolean) {
+    pauseReasons.current[reason] = paused;
+    if (paused) pauseAnimation();
+    else if (!Object.values(pauseReasons.current).some(Boolean)) resumeAnimationAfterScroll();
+  }
+
+  function finishDrag(event: React.PointerEvent<HTMLDivElement>) {
+    if (drag.current?.moved) {
+      dragged.current = true;
+      window.setTimeout(() => {
+        dragged.current = false;
+      }, 100);
+    }
+    drag.current = null;
+    if (event.pointerType === "touch") setPauseReason("held", false);
+    else resumeAnimationAfterScroll();
+  }
+
+  function onLoop() {
+    setLoopHint(true);
+    if (hintTimer.current) clearTimeout(hintTimer.current);
+    hintTimer.current = setTimeout(() => setLoopHint(false), 700);
+  }
+
   const chips = (copy: boolean) => (
     <ul
       ref={copy ? undefined : firstList}
@@ -126,12 +185,12 @@ function ExploreCategoryRail({ categories }: { categories: CategoryDto[] }) {
     >
       {categories.map((category, index) => (
         <li
-          key={`${copy ? "copy-" : ""}${category.id}`}
+          key={(copy ? "copy-" : "") + category.id}
           className={copy ? "shrink-0" : "shrink-0 motion-safe:animate-category-chip-in"}
-          style={copy ? undefined : { animationDelay: `${Math.min(index * 28, 196)}ms` }}
+          style={copy ? undefined : { animationDelay: Math.min(index * 28, 196) + "ms" }}
         >
           <Link
-            href={`/food/${category.slug}` as Route}
+            href={("/food/" + category.slug) as Route}
             tabIndex={copy ? -1 : undefined}
             className="inline-flex h-10 items-center gap-2 rounded-full border border-line bg-surface px-3 text-[13px] leading-5 font-semibold text-navy shadow-card transition-transform duration-150 hover:border-gold/70 hover:bg-gold-50 focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none active:scale-[0.98] motion-reduce:active:scale-100"
           >
@@ -163,39 +222,86 @@ function ExploreCategoryRail({ categories }: { categories: CategoryDto[] }) {
       role="region"
       aria-label="Food categories. Swipe or scroll horizontally to browse."
       onPointerEnter={(event) => {
-        if (event.pointerType !== "touch") setHovered(true);
+        if (event.pointerType !== "touch") setPauseReason("hovered", true);
       }}
       onPointerLeave={(event) => {
-        if (event.pointerType !== "touch") setHovered(false);
+        if (event.pointerType !== "touch") setPauseReason("hovered", false);
       }}
       onPointerDown={(event) => {
-        if (event.pointerType === "touch") setHeld(true);
+        if (event.pointerType === "touch") setPauseReason("held", true);
+        if (!loops || !event.isPrimary) return;
+        pauseAnimation();
+        if (event.pointerType === "mouse" && event.button === 0) {
+          drag.current = {
+            pointerId: event.pointerId,
+            startX: event.clientX,
+            lastX: event.clientX,
+            moved: false,
+          };
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }
       }}
-      onPointerUp={(event) => {
-        if (event.pointerType === "touch") setHeld(false);
+      onPointerMove={(event) => {
+        const current = drag.current;
+        if (!current || current.pointerId !== event.pointerId) return;
+        const deltaX = current.lastX - event.clientX;
+        current.lastX = event.clientX;
+        if (Math.abs(current.startX - event.clientX) > 5) current.moved = true;
+        if (current.moved && viewport.current) {
+          pauseAnimation();
+          event.preventDefault();
+          viewport.current.scrollLeft += deltaX;
+        }
       }}
-      onPointerCancel={(event) => {
-        if (event.pointerType === "touch") setHeld(false);
+      onPointerUp={finishDrag}
+      onPointerCancel={finishDrag}
+      onClickCapture={(event) => {
+        if (dragged.current) {
+          event.preventDefault();
+          event.stopPropagation();
+          dragged.current = false;
+        }
       }}
-      onFocusCapture={() => setFocused(true)}
+      onWheel={(event) => {
+        if (loops && (event.deltaX || event.shiftKey)) {
+          pauseAnimation();
+          resumeAnimationAfterScroll();
+        }
+      }}
+      onScroll={() => {
+        if (!loops) return;
+        pauseAnimation();
+        resumeAnimationAfterScroll();
+      }}
+      onFocusCapture={() => setPauseReason("focused", true)}
       onBlurCapture={(event) => {
         const nextTarget = event.relatedTarget;
         if (!(nextTarget instanceof Node) || !event.currentTarget.contains(nextTarget))
-          setFocused(false);
+          setPauseReason("focused", false);
       }}
-      className="overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none] focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none [&::-webkit-scrollbar]:hidden"
+      className="relative touch-auto overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none] focus-visible:ring-2 focus-visible:ring-gold focus-visible:outline-none [&::-webkit-scrollbar]:hidden"
     >
       <div
-        className={`flex w-max motion-safe:animate-category-marquee ${loops ? "" : "[animation:none]"}`}
-        style={{ animationPlayState: paused ? "paused" : "running" }}
+        ref={track}
+        onAnimationIteration={onLoop}
+        className={"flex w-max motion-safe:animate-category-marquee " + (loops ? "" : "[animation:none]")}
       >
         {chips(false)}
         {loops ? <div className="motion-reduce:hidden">{chips(true)}</div> : null}
       </div>
+      <span
+        aria-hidden
+        title="Category list looped"
+        className={
+          "pointer-events-none absolute right-1 top-1/2 grid size-5 -translate-y-1/2 place-items-center rounded-full bg-surface/90 text-gold-700 shadow-sm transition-opacity duration-300 " +
+          (loopHint ? "opacity-100" : "opacity-0")
+        }
+      >
+        <RotateCw size={12} strokeWidth={2.25} />
+      </span>
     </div>
   );
 }
-
 export function ExploreView({ fixedCategory }: Props) {
   const router = useRouter();
   const pathname = usePathname();

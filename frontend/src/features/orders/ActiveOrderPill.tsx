@@ -53,8 +53,8 @@ export function ActiveOrderPill() {
       className={cn(
         "pointer-events-none fixed inset-x-0 z-20 px-3 md:inset-x-auto md:bottom-6 md:left-6 md:px-0",
         count > 0
-          ? "bottom-[calc(7.65rem+env(safe-area-inset-bottom))]"
-          : "bottom-[calc(4.25rem+env(safe-area-inset-bottom))]",
+          ? "bottom-[calc(7.65rem+env(safe-area-inset-bottom)+var(--mobile-viewport-bottom-offset,0px))]"
+          : "bottom-[calc(4.25rem+env(safe-area-inset-bottom)+var(--mobile-viewport-bottom-offset,0px))]",
       )}
     >
       <Link

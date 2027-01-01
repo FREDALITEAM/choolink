@@ -129,6 +129,9 @@ async function topMeals(vendorId: string | null, r: Range, limit = 10) {
   return rows.map((x) => ({ mealId: x.meal_id, mealName: x.meal_name, vendorName: x.vendor_name, quantity: x.quantity, orders: x.orders, revenueGhs: ghs(x.revenue) }));
 }
 
+/** The platform's money figures for any period (also used by the finance screens, so every screen agrees). */
+export async function platformMoney(r: Range) { return money(null, r); }
+
 export const AnalyticsService = {
   async vendor(vendorId: string, r: Range) {
     const db = await getDataSource();

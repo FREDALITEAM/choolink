@@ -37,6 +37,7 @@ export const RateRules = {
   PASSWORD_CHANGE:  { name: "pwd-change",    limit: 5,   windowMs: 15 * MIN },
   PUSH_SUBSCRIBE:   { name: "push-sub",      limit: 30,  windowMs: 10 * MIN },
   PUSH_TEST:        { name: "push-test",     limit: 5,   windowMs: 10 * MIN },
+  EXPENSE_WRITE:    { name: "expense-write", limit: 40,  windowMs: 10 * MIN },
   MESSAGE_PREVIEW:  { name: "msg-preview",   limit: 60,  windowMs: 10 * MIN },
   MESSAGE_SEND:     { name: "msg-send",      limit: 10,  windowMs: 60 * MIN },
   MESSAGE_TEST:     { name: "msg-test",      limit: 10,  windowMs: 10 * MIN },

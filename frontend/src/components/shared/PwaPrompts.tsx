@@ -102,7 +102,7 @@ export function PwaPrompts({ area }: { area: "customer" | "vendor" }) {
 
   const dockClass = cn(
     "pointer-events-none fixed inset-x-0 z-30 px-3 md:inset-x-auto md:right-6 md:bottom-6 md:w-[390px] md:px-0",
-    "bottom-[calc(4.35rem+env(safe-area-inset-bottom))]",
+    "bottom-[calc(4.35rem+env(safe-area-inset-bottom)+var(--mobile-viewport-bottom-offset,0px))]",
   );
 
   if (install.inAppBrowser && env.inAppBrowser) {

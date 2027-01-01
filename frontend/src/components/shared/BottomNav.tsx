@@ -3,6 +3,8 @@
 import Link from "next/link";
 import type { Route } from "next";
 import type { LucideIcon } from "lucide-react";
+import { useEffect, useRef } from "react";
+import { visualViewportBottomOffset } from "@/lib/hooks/visualViewport";
 import { haptic } from "@/lib/pwa/environment";
 import { cn } from "@/lib/utils";
 
@@ -24,10 +26,54 @@ export type BottomNavItem = {
  * sticky action bars of several screens sit right above it. The active tab gets a navy pill behind its icon.
  */
 export function BottomNav({ items, label }: { items: readonly BottomNavItem[]; label: string }) {
+  const navRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const nav = navRef.current;
+    const visualViewport = window.visualViewport;
+    if (!nav || !visualViewport) return;
+
+    const root = document.documentElement;
+    let scheduledFrame = 0;
+    let lastOffset = Number.parseFloat(root.style.getPropertyValue("--mobile-viewport-bottom-offset")) || 0;
+    const update = () => {
+      scheduledFrame = 0;
+      const offset = visualViewportBottomOffset(
+        nav.getBoundingClientRect().bottom,
+        lastOffset,
+        visualViewport.height,
+        visualViewport.offsetTop,
+      );
+      if (Math.abs(offset - lastOffset) < 0.5) return;
+      lastOffset = offset;
+      root.style.setProperty("--mobile-viewport-bottom-offset", `${offset}px`);
+    };
+    const scheduleUpdate = () => {
+      if (scheduledFrame) return;
+      scheduledFrame = window.requestAnimationFrame(update);
+    };
+
+    update();
+    visualViewport.addEventListener("resize", scheduleUpdate);
+    visualViewport.addEventListener("scroll", scheduleUpdate);
+    window.addEventListener("resize", scheduleUpdate);
+    window.addEventListener("scroll", scheduleUpdate, { passive: true });
+
+    return () => {
+      visualViewport.removeEventListener("resize", scheduleUpdate);
+      visualViewport.removeEventListener("scroll", scheduleUpdate);
+      window.removeEventListener("resize", scheduleUpdate);
+      window.removeEventListener("scroll", scheduleUpdate);
+      if (scheduledFrame) window.cancelAnimationFrame(scheduledFrame);
+      root.style.removeProperty("--mobile-viewport-bottom-offset");
+    };
+  }, []);
+
   return (
     <nav
+      ref={navRef}
       aria-label={label}
-      className="no-callout fixed inset-x-0 bottom-0 z-30 border-t border-line/70 bg-surface/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-6px_24px_rgba(16,45,89,0.08)] backdrop-blur-md supports-[backdrop-filter]:bg-surface/85 md:hidden"
+      className="no-callout fixed inset-x-0 bottom-0 z-30 border-t border-line/70 bg-surface pb-[env(safe-area-inset-bottom)] shadow-[0_-6px_24px_rgba(16,45,89,0.08)] md:hidden"
     >
       <ul
         className="mx-auto grid max-w-lg px-1"

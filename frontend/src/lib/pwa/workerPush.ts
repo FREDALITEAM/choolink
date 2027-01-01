@@ -1,5 +1,8 @@
 type PushPayload = {
   id?: unknown;
+  type?: unknown;
+  vendorId?: unknown;
+  createdAt?: unknown;
   title?: unknown;
   body?: unknown;
   url?: unknown;
@@ -126,6 +129,22 @@ export function installPushHandlers(scope: PushWorkerScope): void {
     const tag = linkedOrderId ?? stringValue(payload.tag);
     const title = stringValue(payload.title) ?? "ChooLink";
     const body = stringValue(payload.body) ?? "You have a new update.";
+    const notificationId = stringValue(payload.id);
+    const notificationType = stringValue(payload.type);
+    const notification = notificationId && notificationType
+      ? {
+          id: notificationId,
+          vendorId: stringValue(payload.vendorId) ?? null,
+          type: notificationType,
+          title,
+          body,
+          url: typeof payload.url === "string" ? url : null,
+          data,
+          read: false,
+          readAt: null,
+          createdAt: stringValue(payload.createdAt) ?? new Date().toISOString(),
+        }
+      : undefined;
     const options = {
       body,
       icon: "/icons/notification-icon.png",
@@ -151,6 +170,24 @@ export function installPushHandlers(scope: PushWorkerScope): void {
       display = Promise.reject(error);
     }
 
+    const notifyOpenClients = (async () => {
+      try {
+        const windows = await scope.clients.matchAll({
+          type: "window",
+          includeUncontrolled: true,
+        });
+        for (const client of windows)
+          client.postMessage({
+            type: "push-received",
+            id: notificationId,
+            url,
+            ...(notification ? { notification } : {}),
+          });
+      } catch (error) {
+        console.error("Could not notify open ChooLink tabs about a push.", error);
+      }
+    })();
+
     event.waitUntil(
       (async () => {
         try {
@@ -174,16 +211,7 @@ export function installPushHandlers(scope: PushWorkerScope): void {
         } catch {
           // App badging is optional across browsers.
         }
-
-        try {
-          const windows = await scope.clients.matchAll({
-            type: "window",
-            includeUncontrolled: true,
-          });
-          for (const client of windows) client.postMessage({ type: "push-received", id, url });
-        } catch (error) {
-          console.error("Could not notify open ChooLink tabs about a push.", error);
-        }
+        await notifyOpenClients;
       })(),
     );
   });
