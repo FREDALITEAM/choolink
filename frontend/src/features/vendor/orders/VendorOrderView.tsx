@@ -312,8 +312,8 @@ export function VendorOrderView({ id }: { id: string }) {
     acknowledgedOrder.current = key;
 
     // React Query records dataUpdatedAt using the device clock; align it to the API clock so later alerts stay unread.
-    const seenThrough = serverTimeFromWallClock(query.dataUpdatedAt);
-    void acknowledge(seenThrough).catch((error: unknown) => {
+    const snapshotAt = new Date(serverTimeFromWallClock(query.dataUpdatedAt)).toISOString();
+    void acknowledge(snapshotAt).catch((error: unknown) => {
       console.error("Could not mark this order's notifications as read.", error);
     });
   }, [
@@ -420,7 +420,11 @@ export function VendorOrderView({ id }: { id: string }) {
       if (error instanceof ApiError && error.status === 409) {
         try {
           const current = await query.refetch();
-          if (kind === "accept" && current.data?.status === "ACCEPTED") return;
+          if (kind === "accept" && current.data?.status === "ACCEPTED") {
+            const snapshotAt = new Date(currentServerTimeMs()).toISOString();
+            void acknowledge(snapshotAt).catch(() => undefined);
+            return;
+          }
         } catch {
           // Retain the original action error when the refetch fails.
         }

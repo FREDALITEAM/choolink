@@ -23,7 +23,7 @@ import type { VendorOrderDto } from "@/lib/api/types/vendor";
 import type { OrderStatus } from "@/lib/api/types/order";
 import { formatDateTime, formatRelative } from "@/lib/format/dates";
 import { formatGhs } from "@/lib/format/money";
-import { currentServerTimeMs, serverTimeFromWallClock } from "@/lib/time/server-clock";
+import { currentServerTimeMs } from "@/lib/time/server-clock";
 import { useIsMobile } from "@/lib/hooks/useMediaQuery";
 import { useNowMinute } from "@/lib/hooks/useNowMinute";
 import { useDebouncedValue } from "@/lib/hooks/useDebouncedValue";
@@ -32,8 +32,8 @@ import { api } from "@/lib/api/client";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { useVendor } from "../VendorContext";
-import { useOrderAction, useVendorOrders, vendorKeys, type OrderBucket } from "../hooks";
 import { useAcknowledgeVendorOrderNotifications } from "@/features/notifications/hooks";
+import { useOrderAction, useVendorOrders, vendorKeys, type OrderBucket } from "../hooks";
 import { ACTIVE_GROUPS, isAcceptanceOverdue, VENDOR_STATUS_TEXT } from "./actions";
 import { OrderNumber } from "@/components/shared/OrderNumber";
 
@@ -58,7 +58,7 @@ function historyEventDate(order: VendorOrderDto, nowMs: number): string {
   return order.timestamps.paidAt ?? order.timestamps.createdAt;
 }
 
-function QuickAccept({ order, seenThrough }: { order: VendorOrderDto; seenThrough: number }) {
+function QuickAccept({ order }: { order: VendorOrderDto }) {
   const { active } = useVendor();
   const queryClient = useQueryClient();
   const { mutateAsync, isPending } = useOrderAction(active.id, order.id);
@@ -78,9 +78,6 @@ function QuickAccept({ order, seenThrough }: { order: VendorOrderDto; seenThroug
         }
         try {
           const updated = await mutateAsync({ type: "accept" });
-          void acknowledge(seenThrough).catch((error: unknown) => {
-            console.error("Could not mark this order's notifications as read.", error);
-          });
           toast.success(
             updated.orderNumber
               ? `Accepted. Order number ${updated.orderNumber}. Write ${updated.orderNumber} on the package.`
@@ -96,6 +93,8 @@ function QuickAccept({ order, seenThrough }: { order: VendorOrderDto; seenThroug
               });
               if (updated.status === "ACCEPTED") {
                 void queryClient.invalidateQueries({ queryKey: vendorKeys.orders(active.id) });
+                const snapshotAt = new Date(currentServerTimeMs()).toISOString();
+                void acknowledge(snapshotAt).catch(() => undefined);
                 return;
               }
             } catch {
@@ -112,13 +111,7 @@ function QuickAccept({ order, seenThrough }: { order: VendorOrderDto; seenThroug
 }
 
 /** One order on the board. New orders count down to `acceptBy` and turn red once the time is up. */
-export function BoardCard({
-  order,
-  notificationsSeenThrough,
-}: {
-  order: VendorOrderDto;
-  notificationsSeenThrough?: number;
-}) {
+export function BoardCard({ order }: { order: VendorOrderDto }) {
   const queryClient = useQueryClient();
   const { active } = useVendor();
   const now = useNowMinute();
@@ -221,7 +214,7 @@ export function BoardCard({
               void queryClient.invalidateQueries({ queryKey: vendorKeys.orders(active.id) });
             }}
           />
-          <QuickAccept order={order} seenThrough={notificationsSeenThrough ?? currentServerTimeMs()} />
+          <QuickAccept order={order} />
         </div>
       ) : null}
     </Card>
@@ -303,7 +296,6 @@ function NewList({ q, date }: { q: string; date: string }) {
   const orders = query.data.data.filter(
     (order) => !isAcceptanceOverdue(order, currentServerTimeMs()),
   );
-  const notificationsSeenThrough = serverTimeFromWallClock(query.dataUpdatedAt);
   if (orders.length === 0)
     return (
       <EmptyState
@@ -319,7 +311,7 @@ function NewList({ q, date }: { q: string; date: string }) {
     <ul className="flex flex-col gap-3">
       {orders.map((order) => (
         <li key={order.id}>
-          <BoardCard order={order} notificationsSeenThrough={notificationsSeenThrough} />
+          <BoardCard order={order} />
         </li>
       ))}
     </ul>

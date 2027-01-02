@@ -38,6 +38,7 @@ export const notificationKeys = {
 };
 
 const pendingReadIds = new Set<string>();
+const acknowledgedSnapshots = new Set<string>();
 let markAllPending = false;
 
 /**
@@ -232,71 +233,71 @@ export function useMarkRead() {
   return { markRead, isPending: mutation.isPending };
 }
 
-/** Acknowledge the notifications represented by one order snapshot without affecting later updates or other vendors. */
+export type VendorOrderNotificationsReadDto = {
+  ids: string[];
+  count: number;
+  unread: number;
+};
+
+/** Apply the order acknowledgement response to every cached notification list, with no refetch. */
+export function applyVendorOrderNotificationsRead(
+  queryClient: QueryClient,
+  vendorId: string,
+  data: VendorOrderNotificationsReadDto,
+) {
+  const ids = new Set(data.ids);
+  const readAt = new Date().toISOString();
+  const lists = queryClient.getQueriesData<Pages>({ queryKey: notificationKeys.lists() });
+
+  const cachedUnreadForVendor = new Set<string>();
+  for (const [key, list] of lists) {
+    if (!list) continue;
+    queryClient.setQueryData<Pages>(key, {
+      ...list,
+      pages: list.pages.map((page) => ({
+        ...page,
+        data: page.data.map((notification) => {
+          if (!ids.has(notification.id)) return notification;
+          if (key.at(-1) === vendorId && !notification.read) {
+            cachedUnreadForVendor.add(notification.id);
+          }
+          return { ...notification, read: true, readAt };
+        }),
+      })),
+    });
+  }
+
+  queryClient.setQueryData<number>(notificationKeys.unread(), data.unread);
+  const vendorUnreadKey = [...notificationKeys.unread(), vendorId] as const;
+  const vendorUnread = queryClient.getQueryData<number>(vendorUnreadKey);
+  if (vendorUnread !== undefined) {
+    queryClient.setQueryData<number>(
+      vendorUnreadKey,
+      Math.max(0, vendorUnread - Math.max(data.count, cachedUnreadForVendor.size)),
+    );
+  }
+}
+
+/** Acknowledge one order snapshot once, retrying once silently, and dismissing push only after API success. */
 export function useAcknowledgeVendorOrderNotifications(vendorId: string, orderId: string) {
   const queryClient = useQueryClient();
   const mutation = useMutation({
-    mutationFn: async (seenThrough: number) =>
-      api.post<{ notificationIds: string[] }>(
+    mutationFn: async (snapshotAt: string) => {
+      const snapshotKey = `${vendorId}:${orderId}:${snapshotAt}`;
+      if (acknowledgedSnapshots.has(snapshotKey)) {
+        return null;
+      }
+      acknowledgedSnapshots.add(snapshotKey);
+      return api.post<VendorOrderNotificationsReadDto>(
         `vendor/orders/${orderId}/notifications/read`,
-        {
-          body: { seenThrough: new Date(seenThrough).toISOString() },
-          vendorId,
-        },
-      ),
-    retry: 1,
-    onMutate: () => dismissOrderPushNotifications(orderId),
-    onSuccess: ({ data }) => {
-      const ids = new Set(data.notificationIds);
-      if (ids.size === 0) return;
-
-      const lists = queryClient.getQueriesData<Pages>({ queryKey: notificationKeys.lists() });
-      const knownIds = new Set<string>();
-      const knownUnread = new Set<string>();
-      for (const [, list] of lists) {
-        for (const notification of (list?.pages ?? []).flatMap((page) => page.data)) {
-          if (!ids.has(notification.id)) continue;
-          knownIds.add(notification.id);
-          if (!notification.read) knownUnread.add(notification.id);
-        }
-      }
-
-      const readAt = new Date().toISOString();
-      for (const [key, list] of lists) {
-        if (!list) continue;
-        queryClient.setQueryData<Pages>(key, {
-          ...list,
-          pages: list.pages.map((page) => ({
-            ...page,
-            data: page.data.map((notification) =>
-              ids.has(notification.id)
-                ? { ...notification, read: true, readAt: notification.readAt ?? readAt }
-                : notification,
-            ),
-          })),
-        });
-      }
-
-      const unreadToRemove = [...ids].filter(
-        (id) => !knownIds.has(id) || knownUnread.has(id),
-      ).length;
-      if (unreadToRemove > 0) {
-        const unreadQueries = queryClient.getQueriesData<number>({
-          queryKey: notificationKeys.unread(),
-        });
-        for (const [key, unread] of unreadQueries) {
-          const scopeVendorId = key[2];
-          if (unread === undefined || (scopeVendorId !== undefined && scopeVendorId !== vendorId))
-            continue;
-          queryClient.setQueryData<number>(
-            key,
-            Math.max(0, unread - unreadToRemove),
-          );
-        }
-      }
+        { body: { snapshotAt }, vendorId },
+      );
     },
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: notificationKeys.all });
+    retry: 1,
+    onSuccess: (result, snapshotAt) => {
+      if (!result) return;
+      applyVendorOrderNotificationsRead(queryClient, vendorId, result.data);
+      void dismissOrderPushNotifications(orderId, snapshotAt);
     },
   });
 

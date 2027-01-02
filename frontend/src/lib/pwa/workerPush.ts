@@ -30,6 +30,7 @@ type WorkerMessageEventLike = {
 type DisplayedNotificationLike = {
   close(): void;
   data?: unknown;
+  tag?: string;
 };
 
 type WindowClientLike = {
@@ -95,15 +96,27 @@ export function installPushHandlers(scope: PushWorkerScope): void {
   scope.addEventListener("message", (event) => {
     if (!isRecord(event.data) || event.data.type !== "dismiss-order-push") return;
     const orderId = stringValue(event.data.orderId);
+    const snapshotAt = stringValue(event.data.snapshotAt);
     if (!orderId) return;
 
     event.waitUntil(
       (async () => {
         try {
           const notifications = await scope.registration.getNotifications?.();
+          const expectedUrl = `/vendor/orders/${encodeURIComponent(orderId)}`;
+          const expectedTag = `o${orderId.replace(/-/g, "")}`;
           for (const notification of notifications ?? []) {
-            if (isRecord(notification.data) && notification.data.orderId === orderId)
+            const data = isRecord(notification.data) ? notification.data : null;
+            const dataUrl = typeof data?.url === "string" ? data.url : "";
+            const urlMatches = dataUrl.replace(/\/$/, "") === expectedUrl;
+            const tagMatches = notification.tag === expectedTag;
+            const createdAt = typeof data?.createdAt === "string" ? data.createdAt : "";
+            const arrivesAfterSnapshot = snapshotAt && createdAt
+              ? Date.parse(createdAt) > Date.parse(snapshotAt)
+              : false;
+            if (!arrivesAfterSnapshot && (urlMatches || tagMatches || data?.orderId === orderId)) {
               notification.close();
+            }
           }
         } catch (error) {
           console.error("Could not close push notifications for this order.", error);
@@ -125,8 +138,9 @@ export function installPushHandlers(scope: PushWorkerScope): void {
     const id = stringValue(payload.id) ?? null;
     const linkedOrderId =
       orderId ?? url.match(/^\/vendor\/orders\/([^/?#]+)/)?.[1] ?? undefined;
-    // Vendor order alerts share one browser-visible tag so a timeout/cancel update replaces a stale new-order card.
-    const tag = linkedOrderId ?? stringValue(payload.tag);
+    // Prefer the API's order tag; retain a derived tag as the fallback for older payloads.
+    const suppliedTag = stringValue(payload.tag);
+    const tag = suppliedTag ?? (linkedOrderId ? `o${linkedOrderId.replace(/-/g, "")}` : undefined);
     const title = stringValue(payload.title) ?? "ChooLink";
     const body = stringValue(payload.body) ?? "You have a new update.";
     const notificationId = stringValue(payload.id);
@@ -156,7 +170,14 @@ export function installPushHandlers(scope: PushWorkerScope): void {
             actions: [{ action: "open", title: isOrderAlert ? "Open order" : "View" }],
           }
         : {}),
-      data: { url, id, ...data, ...(linkedOrderId ? { orderId: linkedOrderId } : {}) },
+      data: {
+        url,
+        id,
+        ...data,
+        ...(notificationId ? { notificationId } : {}),
+        ...(stringValue(payload.createdAt) ? { createdAt: stringValue(payload.createdAt) } : {}),
+        ...(linkedOrderId ? { orderId: linkedOrderId } : {}),
+      },
     } as NotificationOptions & {
       renotify?: boolean;
       vibrate?: number[];

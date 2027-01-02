@@ -174,7 +174,7 @@ export const ROUTES = [
   // ── vendor orders ──
   ["GET", "/vendor/orders", "vendor", { suspended: true }, "OrderController.vendorList", "Incoming and past orders. Filters: status, bucket, from/to, date (YYYY-MM-DD business day), q (search: daily number, reference, name on the order, meal)"],
   ["GET", "/vendor/orders/[id]", "vendor", { suspended: true }, "OrderController.vendorGet", "Order detail"],
-  ["POST", "/vendor/orders/[id]/notifications/read", "vendor", { suspended: true }, "NotificationController.acknowledgeVendorOrder", "Mark this vendor member's notifications for an order as read through the order snapshot they opened"],
+  ["POST", "/vendor/orders/[id]/notifications/read", "vendor", { suspended: true }, "NotificationController.markOrderRead", "Mark this order's unread in-app notifications as read (they stay in history). Body {snapshotAt?}: only those created up to that time (when the screen was loaded); later alerts stay unread. Returns {ids, count, unread}"],
   ["POST", "/vendor/orders/[id]/accept", "vendor", { verified: true }, "OrderController.accept", "Accept a paid order"],
   ["POST", "/vendor/orders/[id]/reject", "vendor", VS, "OrderController.reject", "Reject a paid order (refunds the customer)"],
   ["POST", "/vendor/orders/[id]/cancel", "vendor", VS, "OrderController.vendorCancel", "Cancel an accepted order (refunds the customer)"],

@@ -2,5 +2,5 @@
 import { vendorRoute } from "@/middleware/routes";
 import { NotificationController } from "@/modules/notification/notification.controller";
 
-/** Mark this vendor member's notifications for an order as read through the order snapshot they opened */
-export const POST = vendorRoute({ allowSuspended: true }, (ctx) => NotificationController.acknowledgeVendorOrder(ctx));
+/** Mark this order's unread in-app notifications as read (they stay in history). Body {snapshotAt?}: only those created up to that time (when the screen was loaded); later alerts stay unread. Returns {ids, count, unread} */
+export const POST = vendorRoute({ allowSuspended: true }, (ctx) => NotificationController.markOrderRead(ctx));

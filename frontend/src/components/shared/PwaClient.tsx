@@ -7,7 +7,6 @@ import { markInstallEngaged, recordVisit } from "@/lib/pwa/install";
 import { pushPermission, pushSupported, syncPushSubscription } from "@/lib/pwa/push";
 import { unlockAudio } from "@/features/vendor/orders/alerts";
 import { registerServiceWorker } from "@/lib/pwa/serviceWorker";
-import { dismissOrderPushNotifications } from "@/lib/pwa/dismissOrderPush";
 import { useMe } from "@/features/auth/hooks";
 import { usePushConfig } from "@/features/notifications/push";
 import {
@@ -157,20 +156,6 @@ export function PwaClient() {
       refreshNotifications(notification ? [notification] : []);
       const orderId = orderIdFromUrl(event.data.url);
       if (orderId) {
-        const orderDetailIsResolved = queryClient
-          .getQueriesData<{ status?: string }>({
-            predicate: (query) =>
-              query.queryKey[0] === "vendor" &&
-              query.queryKey.includes("orders") &&
-              query.queryKey.includes("detail") &&
-              query.queryKey.includes(orderId),
-          })
-          .some(([, order]) => order !== undefined && order.status !== "AWAITING_ACCEPTANCE");
-        if (
-          pathname.replace(/\/$/, "") === `/vendor/orders/${orderId}` ||
-          orderDetailIsResolved
-        )
-          dismissOrderPushNotifications(orderId);
         void queryClient.invalidateQueries(
           { queryKey: orderKeys.detail(orderId) },
           { cancelRefetch: false },

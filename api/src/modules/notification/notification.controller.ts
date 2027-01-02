@@ -1,3 +1,4 @@
+import { Errors } from "@/lib/errors/errors";
 import { respond } from "@/lib/http/response";
 import { paginationFrom } from "@/lib/http/pagination";
 import { RateRules } from "@/lib/rateLimit/rules";
@@ -14,14 +15,14 @@ export const NotificationController = {
   },
   async unreadCount(ctx: AuthedContext) { return respond.ok(await NotificationService.unreadCount(ctx.actor)); },
   async markRead(ctx: AuthedContext) { await NotificationService.markRead(ctx.actor, ctx.id()); return respond.ok(undefined, "Marked as read"); },
-  async acknowledgeVendorOrder(ctx: VendorContext) {
-    const v = new Validator(await ctx.body());
-    const seenThrough = v.dateTime("seenThrough", { required: true })!;
+  async markOrderRead(ctx: VendorContext) {
+    const body = (await ctx.optionalBody()) ?? {};
+    const v = new Validator(body);
+    const raw = v.string("snapshotAt", { max: 40, nullable: true });
     v.done();
-    return respond.ok(
-      await NotificationService.markVendorOrderRead(ctx.actor, ctx.id(), seenThrough),
-      "Order notifications marked as read",
-    );
+    const at = raw ? new Date(raw) : undefined;
+    if (at && Number.isNaN(at.getTime())) throw Errors.validation([{ field: "snapshotAt", message: "snapshotAt must be a valid ISO-8601 date-time" }]);
+    return respond.ok(await NotificationService.markOrderRead(ctx.actor, ctx.id(), at), "Notifications for this order marked as read");
   },
   async markAllRead(ctx: AuthedContext) { return respond.ok(await NotificationService.markAllRead(ctx.actor), "All marked as read"); },
 

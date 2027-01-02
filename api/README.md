@@ -193,6 +193,8 @@ AWAITING_PAYMENT ──paid──► AWAITING_ACCEPTANCE ──accept──► A
 
 ## 7. Notifications (always on)
 
+
+**Order notifications and read state.** `POST /vendor/orders/{id}/notifications/read` (optional body `{snapshotAt}`) marks the calling vendor member's unread in-app notifications about that order (url `/vendor/orders/{id}`) as read, only those created up to `snapshotAt` (default now), so alerts that arrive after the screen was loaded stay unread. Other orders, stores and people are untouched, rows stay in history, the call is repeatable, another store's order is a 404. It returns `{ids, count, unread}`. Phone pushes are dismissed by the frontend (service worker) using the push `tag`.
 There is **no switch**: notifications cannot be turned off by `.env`. Every event calls `notify()` inside its transaction, which writes:
 - an **in-app** notification per recipient (`GET /notifications`),
 - **push** messages to each of the recipient's registered browsers (Web Push, VAPID),

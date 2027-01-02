@@ -27,6 +27,8 @@ import { marketKeys } from "@/features/marketplace/hooks";
 import { pollingOptions } from "@/lib/hooks/polling";
 import { toast } from "@/lib/toast";
 import { authKeys } from "@/features/auth/keys";
+import { useAcknowledgeVendorOrderNotifications } from "@/features/notifications/hooks";
+import { currentServerTimeMs } from "@/lib/time/server-clock";
 
 /** Every key starts with the workspace id, so switching workspace never shows the other vendor's data. */
 export const vendorKeys = {
@@ -334,11 +336,14 @@ export type OrderAction =
 /** Runs one action on an order, then shows the API's answer (it decides what is allowed) and refreshes the board. */
 export function useOrderAction(vendorId: string, orderId: string) {
   const queryClient = useQueryClient();
+  const { acknowledge } = useAcknowledgeVendorOrderNotifications(vendorId, orderId);
   const mutation = useMutation({
     mutationFn: async ({ type, ...body }: OrderAction) =>
       (await api.post<VendorOrderDto>(`vendor/orders/${orderId}/${type}`, { body })).data,
     onSuccess: (order) => {
       queryClient.setQueryData(vendorKeys.order(vendorId, orderId), order);
+      const snapshotAt = new Date(currentServerTimeMs()).toISOString();
+      void acknowledge(snapshotAt).catch(() => undefined);
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: vendorKeys.orders(vendorId) });
@@ -349,11 +354,14 @@ export function useOrderAction(vendorId: string, orderId: string) {
 
 export function useDispatch(vendorId: string, orderId: string) {
   const queryClient = useQueryClient();
+  const { acknowledge } = useAcknowledgeVendorOrderNotifications(vendorId, orderId);
   const mutation = useMutation({
     mutationFn: async (body: { deliveryGuyName: string; deliveryGuyPhone: string }) =>
       (await api.post<DispatchResultDto>(`vendor/orders/${orderId}/dispatch`, { body })).data,
     onSuccess: (result) => {
       queryClient.setQueryData(vendorKeys.order(vendorId, orderId), result.order);
+      const snapshotAt = new Date(currentServerTimeMs()).toISOString();
+      void acknowledge(snapshotAt).catch(() => undefined);
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: vendorKeys.orders(vendorId) });

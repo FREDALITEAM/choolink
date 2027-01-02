@@ -191,6 +191,6 @@ describe("service worker push handlers", () => {
       url: "/vendor/orders/order-1",
     });
 
-    expect(worker.shown[0].options.tag).toBe("order-1");
+    expect(worker.shown[0].options.tag).toBe("oorder1");
   });
 });

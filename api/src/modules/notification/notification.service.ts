@@ -3,7 +3,7 @@ import { getDataSource } from "@/database/data-source";
 import { env } from "@/config/env";
 import { appError, Errors } from "@/lib/errors/errors";
 import { ErrorCodes } from "@/lib/errors/errorCodes";
-import type { Actor, VendorActor } from "@/lib/auth/actor";
+import type { Actor } from "@/lib/auth/actor";
 import { buildPaginationMeta } from "@/lib/http/pagination";
 import { rowsOf } from "@/lib/money/money";
 import { PushService } from "@/lib/push/push.service";
@@ -50,20 +50,24 @@ export const NotificationService = {
     if (!r.length) throw Errors.notFound("Notification");
   },
 
-  /** Mark this vendor member's notifications for one order read, limited to the order snapshot they opened. */
-  async markVendorOrderRead(actor: VendorActor, orderId: string, seenThrough: Date) {
+  /**
+   * A vendor opened or handled an order: mark that vendor's unread notifications about THIS order as read (they stay in history).
+   * Only this person's notifications, only this store's, only this order's page, and only those created up to `snapshotAt`
+   * (the moment the vendor's screen was loaded), so an alert that arrived afterwards stays unread. Safe to repeat.
+   */
+  async markOrderRead(actor: { userId: string; vendor: { vendorId: string } }, orderId: string, snapshotAt?: Date) {
     const db = await getDataSource();
+    const vendorId = actor.vendor.vendorId;
+    const own = rowsOf<{ id: string }>(await db.query(`SELECT id FROM orders WHERE id = $1 AND vendor_id = $2`, [orderId, vendorId]));
+    if (!own.length) throw Errors.notFound("Order");
+    const page = `/vendor/orders/${orderId}`;
     const rows = rowsOf<{ id: string }>(await db.query(
-      `UPDATE notifications n
-          SET read_at = COALESCE(n.read_at, now())
-        WHERE n.user_id = $1 AND n.vendor_id = $2 AND n.read_at IS NULL
-          AND n.created_at <= $4
-          AND EXISTS (SELECT 1 FROM orders o WHERE o.id = $3 AND o.vendor_id = $2)
-          AND (n.data->>'orderId' = $3 OR n.url = $5)
-        RETURNING n.id`,
-      [actor.userId, actor.vendor.vendorId, orderId, seenThrough, `/vendor/orders/${orderId}`],
-    ));
-    return { notificationIds: rows.map((row) => row.id) };
+      `UPDATE notifications SET read_at = now()
+        WHERE user_id = $1 AND vendor_id = $2 AND read_at IS NULL AND created_at <= LEAST(COALESCE($3::timestamptz, now()), now())
+          AND (url = $4 OR url LIKE $4 || '?%' OR url LIKE $4 || '/%' OR url LIKE $4 || '#%')
+        RETURNING id`, [actor.userId, vendorId, snapshotAt ?? null, page]));
+    const unread = rowsOf<{ n: number }>(await db.query(`SELECT count(*)::int AS n FROM notifications WHERE user_id = $1 AND read_at IS NULL`, [actor.userId]))[0].n;
+    return { ids: rows.map((r) => r.id), count: rows.length, unread };
   },
 
   async markAllRead(actor: Actor) {
