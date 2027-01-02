@@ -22,7 +22,7 @@ import { Tabs } from "@/components/ui/Tabs";
 import type { VendorOrderDto } from "@/lib/api/types/vendor";
 import type { OrderStatus } from "@/lib/api/types/order";
 import { formatDateTime, formatRelative } from "@/lib/format/dates";
-import { formatGhs } from "@/lib/format/money";
+import { formatGhs, mulGhs } from "@/lib/format/money";
 import { currentServerTimeMs } from "@/lib/time/server-clock";
 import { useIsMobile } from "@/lib/hooks/useMediaQuery";
 import { useNowMinute } from "@/lib/hooks/useNowMinute";
@@ -34,16 +34,75 @@ import { cn } from "@/lib/utils";
 import { useVendor } from "../VendorContext";
 import { useAcknowledgeVendorOrderNotifications } from "@/features/notifications/hooks";
 import { useOrderAction, useVendorOrders, vendorKeys, type OrderBucket } from "../hooks";
-import { ACTIVE_GROUPS, isAcceptanceOverdue, VENDOR_STATUS_TEXT } from "./actions";
+import {
+  ACTION_DONE,
+  ACTION_LABEL,
+  ACTION_PENDING,
+  ACTIVE_GROUPS,
+  isAcceptanceOverdue,
+  vendorActions,
+  VENDOR_STATUS_TEXT,
+} from "./actions";
+import { CompleteDialog, DeliveredDialog, DeliveryLinkCard, DispatchSheet } from "./OrderDialogs";
 import { OrderNumber } from "@/components/shared/OrderNumber";
 
 export const orderHref = (id: string) => `/vendor/orders/${id}` as Route;
 
 export function itemsSummary(order: VendorOrderDto) {
-  const names = order.items.map((i) => `${i.quantity} × ${i.mealName}`);
+  const names = order.items.map((item) => `${item.quantity} × ${item.mealName}`);
   return names.length > 2
     ? `${names.slice(0, 2).join(", ")}, +${names.length - 2} more`
     : names.join(", ");
+}
+
+function boardItemsSummary(order: VendorOrderDto) {
+  const names = order.items.map((item) => {
+    const meal = `${item.quantity} × ${item.mealName}`;
+    if (item.extras.length === 0) return meal;
+
+    const extras = item.extras.map((extra) => {
+      const quantity = extra.quantity > 1 ? `${extra.quantity} × ` : "";
+      const amount = formatGhs(mulGhs(extra.unitPriceGhs, extra.quantity));
+      return `${quantity}${extra.displayName} (${amount})`;
+    });
+
+    return `${meal} + ${extras.join(", ")}${item.quantity > 1 ? " per meal" : ""}`;
+  });
+  return names.length > 2
+    ? `${names.slice(0, 2).join(", ")}, +${names.length - 2} more`
+    : names.join(", ");
+}
+
+function CustomerNotePreview({ message }: { message: string }) {
+  const [typedMessage, setTypedMessage] = useState("");
+
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const finishTimer = window.setTimeout(() => setTypedMessage(message), 0);
+      return () => window.clearTimeout(finishTimer);
+    }
+
+    let visibleCharacters = 0;
+    const timer = window.setInterval(() => {
+      visibleCharacters = Math.min(visibleCharacters + 1, message.length);
+      setTypedMessage(message.slice(0, visibleCharacters));
+      if (visibleCharacters >= message.length) window.clearInterval(timer);
+    }, 20);
+
+    return () => window.clearInterval(timer);
+  }, [message]);
+
+  return (
+    <p
+      role="note"
+      aria-label={`Customer message: ${message}`}
+      className="min-w-0 truncate border-l-2 border-gold pl-2 text-[12px] leading-4 text-ink-muted"
+    >
+      <span aria-hidden="true">
+        <span className="font-bold text-navy">msg:</span> {typedMessage}
+      </span>
+    </p>
+  );
 }
 
 function historyEventDate(order: VendorOrderDto, nowMs: number): string {
@@ -58,7 +117,13 @@ function historyEventDate(order: VendorOrderDto, nowMs: number): string {
   return order.timestamps.paidAt ?? order.timestamps.createdAt;
 }
 
-function QuickAccept({ order }: { order: VendorOrderDto }) {
+function QuickAccept({
+  order,
+  onAcceptanceExpire,
+}: {
+  order: VendorOrderDto;
+  onAcceptanceExpire: () => void;
+}) {
   const { active } = useVendor();
   const queryClient = useQueryClient();
   const { mutateAsync, isPending } = useOrderAction(active.id, order.id);
@@ -106,7 +171,88 @@ function QuickAccept({ order }: { order: VendorOrderDto }) {
       }}
     >
       Accept
+      {order.acceptBy ? (
+        <CountdownPill
+          until={order.acceptBy}
+          purpose={`to accept order ${order.code}`}
+          onExpire={onAcceptanceExpire}
+        />
+      ) : null}
     </NetworkButton>
+  );
+}
+
+/** Keep the next available action on the active-order card for quick service-floor updates. */
+function BoardQuickAction({ order }: { order: VendorOrderDto }) {
+  const { active } = useVendor();
+  const { mutateAsync, isPending } = useOrderAction(active.id, order.id);
+  const [dialog, setDialog] = useState<"complete" | "dispatch" | "delivered" | null>(null);
+  const [deliveryLink, setDeliveryLink] = useState<string | null>(null);
+  const action = vendorActions(order)[0];
+
+  if (!action) return null;
+
+  async function run() {
+    if (action === "complete" || action === "dispatch" || action === "delivered") {
+      setDialog(action);
+      return;
+    }
+
+    if (action !== "preparing" && action !== "ready" && action !== "redispatch") return;
+
+    try {
+      await mutateAsync({ type: action });
+      const message = ACTION_DONE[action];
+      if (message) toast.success(message);
+    } catch (error) {
+      toast.error(error);
+    }
+  }
+
+  return (
+    <>
+      <NetworkButton
+        size="md"
+        className="ml-auto max-w-full px-3 text-[13px]"
+        onClick={() => void run()}
+        loading={isPending}
+        loadingLabel={ACTION_PENDING[action] ?? "Updating…"}
+        disabled={isPending}
+        aria-label={`${ACTION_LABEL[action]} for order ${order.orderNumber ?? order.code}`}
+      >
+        {ACTION_LABEL[action]}
+      </NetworkButton>
+      {deliveryLink ? (
+        <div className="w-full">
+          <DeliveryLinkCard order={order} url={deliveryLink} />
+        </div>
+      ) : null}
+      {dialog === "dispatch" ? (
+        <DispatchSheet
+          order={order}
+          vendorId={active.id}
+          open
+          onOpenChange={(open) => setDialog(open ? "dispatch" : null)}
+          onLink={setDeliveryLink}
+        />
+      ) : null}
+      {dialog === "complete" ? (
+        <CompleteDialog
+          order={order}
+          vendorId={active.id}
+          open
+          onOpenChange={(open) => setDialog(open ? "complete" : null)}
+        />
+      ) : null}
+      {dialog === "delivered" ? (
+        <DeliveredDialog
+          order={order}
+          vendorId={active.id}
+          open
+          onOpenChange={(open) => setDialog(open ? "delivered" : null)}
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -174,25 +320,67 @@ export function BoardCard({ order }: { order: VendorOrderDto }) {
             <ChevronRight size={18} strokeWidth={1.75} aria-hidden />
           </span>
         </div>
-        <p className="line-clamp-2 text-[15px] leading-[22px] text-ink">{itemsSummary(order)}</p>
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge tone="neutral" className="normal-case">
-            {order.fulfilment === "DELIVERY" ? (
-              <Bike size={14} strokeWidth={1.75} aria-hidden />
-            ) : (
-              <ShoppingBag size={14} strokeWidth={1.75} aria-hidden />
-            )}
-            {order.fulfilment === "DELIVERY"
-              ? `Delivery${order.delivery?.area ? ` · ${order.delivery.area}` : ""}`
-              : "Pickup"}
-          </Badge>
-          {order.cancellationRequest ? (
-            <Badge tone="danger" className="normal-case">
-              Customer asks to cancel
-            </Badge>
-          ) : null}
-        </div>
+        <p className="line-clamp-2 text-[15px] leading-[22px] text-ink">{boardItemsSummary(order)}</p>
       </Link>
+      {order.customerNote?.trim() ? (
+        <CustomerNotePreview key={`${order.id}:${order.customerNote}`} message={order.customerNote.trim()} />
+      ) : null}
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge
+          tone="neutral"
+          className={cn("normal-case", order.fulfilment === "DELIVERY" && "bg-brand-navy text-white")}
+        >
+          {order.fulfilment === "DELIVERY" ? (
+            <>
+              <span className="delivery-bike-motion relative inline-flex size-[14px] shrink-0" aria-hidden>
+                <Bike
+                  size={14}
+                  strokeWidth={1.75}
+                  className="absolute inset-0 text-white"
+                  aria-hidden
+                />
+                <Bike
+                  size={14}
+                  strokeWidth={1.75}
+                  className="delivery-bike-red absolute inset-0 text-red-300"
+                  aria-hidden
+                />
+              </span>
+              <span className="relative inline-grid">
+                <span className="col-start-1 row-start-1">Delivery</span>
+                <span
+                  aria-hidden="true"
+                  className="delivery-word-green col-start-1 row-start-1 text-green-300"
+                >
+                  Delivery
+                </span>
+              </span>
+              {order.delivery?.area ? (
+                <span className="relative inline-grid">
+                  <span className="col-start-1 row-start-1">· {order.delivery.area}</span>
+                  <span
+                    aria-hidden="true"
+                    className="delivery-area-yellow col-start-1 row-start-1 text-yellow-200"
+                  >
+                    · {order.delivery.area}
+                  </span>
+                </span>
+              ) : null}
+            </>
+          ) : (
+            <>
+              <ShoppingBag size={14} strokeWidth={1.75} aria-hidden />
+              Pickup
+            </>
+          )}
+        </Badge>
+        {order.cancellationRequest ? (
+          <Badge tone="danger" className="normal-case">
+            Customer asks to cancel
+          </Badge>
+        ) : null}
+        {!isNew && !acceptanceExpired ? <BoardQuickAction order={order} /> : null}
+      </div>
       {acceptanceExpired ? (
         <div
           role="status"
@@ -204,18 +392,13 @@ export function BoardCard({ order }: { order: VendorOrderDto }) {
           <p>You can no longer accept this order. ChooLink will refund the customer.</p>
         </div>
       ) : isNew && order.acceptBy ? (
-        <div className="flex flex-col gap-3">
-          <CountdownPill
-            until={order.acceptBy}
-            purpose={`to accept order ${order.code}`}
-            className="w-fit"
-            onExpire={() => {
-              setOverdue(true);
-              void queryClient.invalidateQueries({ queryKey: vendorKeys.orders(active.id) });
-            }}
-          />
-          <QuickAccept order={order} />
-        </div>
+        <QuickAccept
+          order={order}
+          onAcceptanceExpire={() => {
+            setOverdue(true);
+            void queryClient.invalidateQueries({ queryKey: vendorKeys.orders(active.id) });
+          }}
+        />
       ) : null}
     </Card>
   );

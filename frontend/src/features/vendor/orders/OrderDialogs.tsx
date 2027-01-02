@@ -276,6 +276,7 @@ export function DispatchSheet({
               {...control}
               autoComplete="off"
               maxLength={80}
+              placeholder="e.g. By Force"
               value={name}
               onChange={(event) => setName(event.target.value)}
             />

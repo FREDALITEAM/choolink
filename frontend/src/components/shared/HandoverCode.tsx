@@ -31,12 +31,12 @@ export function HandoverCode({ code, orderNumber, ready = false, className }: Pr
           <div
             role="group"
             aria-label={`Order number ${visibleOrderNumber}`}
-            className="absolute -top-6 right-4 flex size-16 flex-col items-center justify-center rounded-full border-2 border-gold bg-brand-navy text-white shadow-raised"
+            className="absolute -top-6 right-4 flex size-[4.5rem] flex-col items-center justify-center rounded-full border-2 border-gold bg-brand-navy text-white shadow-raised"
           >
             <span className="text-[8px] leading-3 font-bold tracking-[0.04em] uppercase text-white/75">
               Order no.
             </span>
-            <span className="text-[18px] leading-5 font-extrabold tabular-nums">
+            <span className="text-[20px] leading-5 font-extrabold tabular-nums">
               {visibleOrderNumber}
             </span>
           </div>
@@ -46,7 +46,7 @@ export function HandoverCode({ code, orderNumber, ready = false, className }: Pr
         </p>
         <p
           aria-label={`Collection code ${code.split("").join(" ")}`}
-          className="mt-2 text-center text-[clamp(2rem,11vw,3rem)] leading-[1.1] font-extrabold tracking-[0.12em] whitespace-nowrap tabular-nums"
+          className="collection-code-pulse mt-2 text-center text-[clamp(2rem,11vw,3rem)] leading-[1.1] font-extrabold tracking-[0.12em] whitespace-nowrap tabular-nums"
         >
           {code}
         </p>
