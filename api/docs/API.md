@@ -125,6 +125,7 @@ Vendor endpoints accept `X-Vendor-Id` when the user belongs to several vendors. 
 | PUT | `/vendor/meals/{id}/images/order` | vendor member | Reorder photos (first = cover) |
 | GET | `/vendor/orders` | vendor member | Incoming and past orders. Filters: status, bucket, from/to, date (YYYY-MM-DD business day), q (search: daily number, reference, name on the order, meal) |
 | GET | `/vendor/orders/{id}` | vendor member | Order detail |
+| POST | `/vendor/orders/{id}/notifications/read` | vendor member | Mark this vendor member's notifications for an order as read through the order snapshot they opened |
 | POST | `/vendor/orders/{id}/accept` | vendor member | Accept a paid order |
 | POST | `/vendor/orders/{id}/reject` | vendor member | Reject a paid order (refunds the customer) |
 | POST | `/vendor/orders/{id}/cancel` | vendor member | Cancel an accepted order (refunds the customer) |

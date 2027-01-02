@@ -2,7 +2,7 @@ import { respond } from "@/lib/http/response";
 import { paginationFrom } from "@/lib/http/pagination";
 import { RateRules } from "@/lib/rateLimit/rules";
 import { Validator, qsBool, qsUuid } from "@/lib/validation/validator";
-import type { AuthedContext } from "@/middleware/routes";
+import type { AuthedContext, VendorContext } from "@/middleware/routes";
 import { NotificationService } from "./notification.service";
 
 const BASE64URL = /^[A-Za-z0-9_-]+={0,2}$/;
@@ -14,6 +14,15 @@ export const NotificationController = {
   },
   async unreadCount(ctx: AuthedContext) { return respond.ok(await NotificationService.unreadCount(ctx.actor)); },
   async markRead(ctx: AuthedContext) { await NotificationService.markRead(ctx.actor, ctx.id()); return respond.ok(undefined, "Marked as read"); },
+  async acknowledgeVendorOrder(ctx: VendorContext) {
+    const v = new Validator(await ctx.body());
+    const seenThrough = v.dateTime("seenThrough", { required: true })!;
+    v.done();
+    return respond.ok(
+      await NotificationService.markVendorOrderRead(ctx.actor, ctx.id(), seenThrough),
+      "Order notifications marked as read",
+    );
+  },
   async markAllRead(ctx: AuthedContext) { return respond.ok(await NotificationService.markAllRead(ctx.actor), "All marked as read"); },
 
   async pushConfig(ctx: AuthedContext) { void ctx; return respond.ok(NotificationService.pushConfig()); },
